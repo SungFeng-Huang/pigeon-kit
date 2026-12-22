@@ -1,0 +1,1233 @@
+"""The documents and templates must not drift from the program: every command they mention exists, every link
+points somewhere, the example policy really works and the invitation text renders completely."""
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import KIT, MailboxCase, git, isolate_git_env, kit_copy, restore_env  # noqa: E402
+
+from pigeon_kit import cli, gitops, sentinel  # noqa: E402
+
+
+def pull_retry_problems(row):
+    """What a row of a document about a failed `git pull` must say to match `Repo.pull`: every message after which
+    the program tries again, how many tries it makes, and how long it waits between them."""
+    plain = re.sub(r'<[^>]+>', '', row).replace('`', '').lower()
+    problems = ['does not name the message: %s' % sign for sign in gitops.PULL_RACE_SIGNS if sign not in plain]
+    tries = '最多試 %d 次' % gitops.PULL_TRIES
+    pauses = '中間分別等 %s左右' % '、'.join('%g 秒' % (gitops.PULL_RETRY_S * n) for n in range(1, gitops.PULL_TRIES))
+    problems += ['does not say "%s"' % s for s in (tries, pauses) if s not in plain]
+    return problems
+
+
+GET_KIT = 'git clone -n "$KIT_URL" ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
+INSTALL = GET_KIT + (' &&\n'                                       # what a reader pastes in one go: one chain, so that nothing runs after a failure
+                     'mkdir -p ~/.local/bin && ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon &&\n'
+                     'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
+KEEP_PATH = """echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc"""
+UPDATE_KIT = 'git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
+NO_SUCH_COMMIT = 'did not match any file(s) known to git'       # what git says to `checkout <commit>^0` when it does not have it
+
+
+def with_variables(shell, names):
+    """The values that each document writes in its own way (`<...>`, `{{...}}`, a yellow spot of a page) become the shell
+    variables `names`, in that order."""
+    values = iter(names)
+    return re.sub(r'("?)(?:\{\{\w+\}\}|<[^<>]*>)',                    # a value that stands in quotes keeps them
+                  lambda m: '"$%s%s' % (next(values, 'ONE_TOO_MANY'), '' if m.group(1) else '"'), shell)
+
+
+def git_lines(needle, names):
+    """{document: its command lines that hold `needle` and speak of ~/pigeon-kit}, see `with_variables`; the `&&` that joins
+    such a line to the next one of its block is left out."""
+    found = {}
+    for doc, span in doc_spans():
+        for line in span.splitlines():
+            if needle in line and '~/pigeon-kit' in line:
+                found.setdefault(doc, []).append(with_variables(re.sub(r'\s*&&\s*$', '', line.strip()), names))
+    return found
+
+
+def pasted_blocks():
+    """{document: the blocks that a person copies into a terminal}: the ```bash blocks of the documents for people (the ones
+    for an agent, AGENT.md and COORDINATOR.md, are not pasted) and the command cards of the pages."""
+    blocks = {f.relative_to(KIT).as_posix(): [textwrap.dedent(b) for b in re.findall(r'^ *```bash\n(.*?)^ *```', f.read_text(encoding='utf-8'),
+                                                                                     re.S | re.M)]
+              for f in doc_files() if f.name not in ('AGENT.md', 'COORDINATOR.md')}
+    blocks.update((path.name, manual_page(path).cards) for path in MANUALS)
+    return {name: found for name, found in blocks.items() if found}
+
+
+def shell_env(home, **values):
+    """An environment with a home of its own and nothing on the PATH that is called pigeon (the reader has none yet, and
+    the machine that runs the tests may)."""
+    path = [d for d in os.environ.get('PATH', '').split(os.pathsep) if d and not os.path.lexists(os.path.join(d, 'pigeon'))]
+    return dict(os.environ, HOME=str(home), PATH=os.pathsep.join(path), **values)
+
+
+def choices(parser):
+    for act in parser._actions:                      # noqa: SLF001 -- argparse has no public listing
+        if getattr(act, 'choices', None) and isinstance(act.choices, dict):
+            return set(act.choices)
+    return set()
+
+
+def subparsers(parser):
+    for act in parser._actions:                      # noqa: SLF001
+        if getattr(act, 'choices', None) and isinstance(act.choices, dict):
+            return act.choices
+    return {}
+
+
+def all_options(parser):
+    """Every --option of a parser and of all the parsers nested below it."""
+    opts = set()
+    for act in parser._actions:                      # noqa: SLF001
+        opts.update(o for o in act.option_strings if o.startswith('--'))
+        if getattr(act, 'choices', None) and isinstance(act.choices, dict):
+            for sp in act.choices.values():
+                opts |= all_options(sp)
+    return opts
+
+
+def options_by_command(parser, path=''):
+    """{(command, --option)} of a parser and of all the parsers nested below it; the options before any command belong to 全域."""
+    found = set()
+    for act in parser._actions:                      # noqa: SLF001
+        found.update((path or '全域', o) for o in act.option_strings if o.startswith('--') and o != '--help')
+        if getattr(act, 'choices', None) and isinstance(act.choices, dict):
+            for name, sp in act.choices.items():
+                found |= options_by_command(sp, ('%s %s' % (path, name)).strip())
+    return found
+
+
+def doc_files():
+    return sorted(list(KIT.glob('*.md')) + list((KIT / 'templates').rglob('*.md')))
+
+
+def code_spans(text):
+    """Fenced blocks and inline code of a Markdown file."""
+    spans = re.findall(r'```[^\n]*\n(.*?)```', text, re.S)
+    rest = re.sub(r'```[^\n]*\n.*?```', '', text, flags=re.S)
+    spans += re.findall(r'`([^`\n]+)`', rest)
+    return spans
+
+
+MANUAL = KIT / 'MANUAL.html'                    # the manual of the collaborator, the one who is invited
+MANUAL_OWNER = KIT / 'MANUAL-owner.html'        # the manual of the one who invites
+MANUALS = (MANUAL, MANUAL_OWNER)
+MANUAL_NAMES = {p.name for p in MANUALS}
+FIELDS = {'repo', 'id', 'alias', 'project', 'email', 'kiturl', 'kitcommit'}    # what the fill-in panel of the collaborator's page offers
+FIELDS_OWNER = FIELDS | {'other', 'ghuser'}     # the owner's panel also knows the other side's id and GitHub account
+
+
+def quote_state(shell):
+    """Which quote is still open at the end of this piece of shell: '' (none), "'" or '"'. Backslashes are followed; here-documents
+    and `$( )` are not, and the cards that use them do not put the fields below inside a quote either."""
+    state, i = '', 0
+    while i < len(shell):
+        c = shell[i]
+        if state == "'":
+            if c == "'":
+                state = ''
+        elif state == '"':
+            if c == '\\':
+                i += 1
+            elif c == '"':
+                state = ''
+        elif c == '\\':
+            i += 1
+        elif c in '\'"':
+            state = c
+        i += 1
+    return state
+
+
+class ManualPage(HTMLParser):
+    """The facts about MANUAL.html that the tests need. The page is one file: markup, styles and two scripts."""
+    VOID = {'meta', 'br', 'hr', 'img', 'input', 'link', 'col', 'area', 'base', 'wbr', 'source', 'track', 'embed'}
+    LOADING = ('src', 'srcset', 'poster', 'data', 'action', 'formaction', 'background', 'ping', 'manifest')
+
+    def __init__(self, text):
+        HTMLParser.__init__(self, convert_charrefs=True)
+        self.stack, self.problems, self.tags = [], [], {}
+        self.ids, self.links, self.labels_for, self.described_by = [], [], [], []
+        self.loads, self.meta, self.html_attrs = [], {}, {}
+        self.cards, self.samples, self.shell, self.inline = [], [], [], []      # <pre> command cards, <pre> samples
+        self.styles, self.scripts = [], []
+        self.placeholders, self.fields, self.chips, self.sections = [], [], [], []
+        self.copy_buttons = self.card_divs = 0
+        self.copy_labels, self.lists, self.field_attrs = [], [], {}     # aria-label of each copy button; (tag, classes, role)
+        self.placeholder_quotes = []                    # (field, the quote that is open there) of each yellow spot in a command card
+        self.stray_fill_text, self._quiet = [], []      # sentences about the fill-in panel that show without a script
+        self._pre = self._shell = self._code = self._style = self._script = None
+        self._sample = self._in_ph = self._in_nav = False
+        self.feed(text)
+        self.close()
+        if self.stack:
+            self.problems.append('never closed: %s' % self.stack)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        classes = a.get('class', '').split()
+        self.tags[tag] = self.tags.get(tag, 0) + 1
+        if tag == 'html':
+            self.html_attrs = a
+        if tag == 'meta' and 'name' in a:
+            self.meta[a['name']] = a.get('content', '')
+        if 'id' in a:
+            self.ids.append(a['id'])
+        if tag == 'a' and 'href' in a:
+            self.links.append((a['href'], a.get('rel', '')))
+            if self._in_nav:
+                self.chips.append(a['href'])
+        if tag == 'nav' and 'chapters' in classes:
+            self._in_nav = True
+        if tag == 'section' and 'id' in a:
+            self.sections.append(a['id'])
+        if tag == 'label' and 'for' in a:
+            self.labels_for.append(a['for'])
+        if 'aria-describedby' in a:
+            self.described_by.extend(a['aria-describedby'].split())
+        for key in a:
+            if key in self.LOADING or key.startswith('on'):
+                self.loads.append((tag, key))
+        if tag == 'link' or ('style' in a and re.search(r'url\(|@import', a['style'])):
+            self.loads.append((tag, 'link or style attribute'))
+        if 'data-ph' in a:
+            self.placeholders.append(a['data-ph'])
+        if 'data-field' in a:
+            self.fields.append(a['data-field'])
+        if tag == 'button' and 'copy' in classes:
+            self.copy_buttons += 1
+            self.copy_labels.append(a.get('aria-label', ''))
+        if tag == 'div' and 'cmd' in classes:
+            self.card_divs += 1
+        if tag in ('ol', 'ul'):
+            self.lists.append((tag, classes, a.get('role')))
+        if tag == 'input' and 'data-field' in a:
+            self.field_attrs[a['data-field']] = a
+        if tag not in self.VOID:
+            self.stack.append(tag)
+            # a sentence that sends the reader to the fill-in panel is fine inside the panel or marked `js-only`
+            # (hidden when there is no script); anywhere else it would point at something that is not there
+            self._quiet.append((self._quiet[-1] if self._quiet else False) or 'js-only' in classes or a.get('id') == 'fill')
+        if tag == 'pre':
+            self._pre, self._shell, self._sample = [], [], 'sample' in classes
+        elif tag == 'code' and self._pre is None:
+            self._code = (a.get('class', ''), [])
+        elif tag == 'style':
+            self._style = []
+        elif tag == 'script':
+            self._script = []
+        if tag == 'span' and 'ph' in classes and self._pre is not None:
+            self._in_ph = True
+            self._shell.append('PLACEHOLDER')        # for `bash -n`: whatever the reader types is one word
+            if a.get('data-ph'):
+                self.placeholder_quotes.append((a['data-ph'], quote_state(''.join(self._shell[:-1]))))
+
+    def handle_endtag(self, tag):
+        if tag in self.VOID:
+            return
+        if not self.stack or self.stack[-1] != tag:
+            self.problems.append('</%s> closes %s at line %d' % (tag, self.stack[-1:] or 'nothing', self.getpos()[0]))
+            return
+        self.stack.pop()
+        self._quiet.pop()
+        if tag == 'pre' and self._pre is not None:
+            text = ''.join(self._pre)
+            if self._sample:
+                self.samples.append(text)
+            else:
+                self.cards.append(text)
+                self.shell.append(''.join(self._shell))
+            self._pre = self._shell = None
+        elif tag == 'code' and self._code is not None:
+            self.inline.append((self._code[0], ''.join(self._code[1])))
+            self._code = None
+        elif tag == 'style' and self._style is not None:
+            self.styles.append(''.join(self._style))
+            self._style = None
+        elif tag == 'script' and self._script is not None:
+            self.scripts.append(''.join(self._script))
+            self._script = None
+        elif tag == 'span':
+            self._in_ph = False
+        elif tag == 'nav':
+            self._in_nav = False
+
+    def handle_data(self, data):
+        if '填入你的資料' in data and not (self._quiet and self._quiet[-1]):
+            self.stray_fill_text.append(data.strip()[:60])
+        if self._pre is not None:
+            self._pre.append(data)
+            if not self._in_ph:
+                self._shell.append(data)
+        if self._code is not None:
+            self._code[1].append(data)
+        if self._style is not None:
+            self._style.append(data)
+        if self._script is not None:
+            self._script.append(data)
+
+
+def manual_page(path=MANUAL):
+    cache = manual_page.__dict__.setdefault('cache', {})
+    if path not in cache:
+        cache[path] = ManualPage(path.read_text(encoding='utf-8'))
+    return cache[path]
+
+
+def doc_spans():
+    """(document name, text) of everything in the documents that looks like a command: fenced and inline code of the
+    Markdown files, and the command cards and inline code of the pages of the manual."""
+    for f in doc_files():
+        for span in code_spans(f.read_text(encoding='utf-8')):
+            yield f.name, span
+    for path in MANUALS:
+        page = manual_page(path)
+        for span in page.cards + [text for _, text in page.inline]:
+            yield path.name, span
+
+
+class DocLintTests(unittest.TestCase):
+    def test_the_troubleshooting_row_about_a_failed_pull_says_what_the_program_does(self):
+        rows = [line for line in (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8').splitlines()
+                if line.startswith('| 結束碼 1、`git pull failed: …`')]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(pull_retry_problems(rows[0]), [])
+
+    def test_every_command_the_docs_mention_exists(self):
+        top = choices(cli.build_parser())
+        sub = choices(sentinel.build_parser())
+        self.assertIn('send', top)
+        self.assertIn('ensure', sub)
+        # a command: `pigeon` at the start of a line / span, or right after ; & | ( $( and VAR=value prefixes;
+        # program messages quoted in the text ("another pigeon operation has held ...") are not commands
+        pat = re.compile(r'(?:^|[;&|(]|\$\()\s*(?:[A-Z_]+=\S+\s+)*pigeon\s+(?:--(?:home|scope)\s+\S+\s+)*'
+                         r'(sentinel\s+)?([a-z][a-z-]*)\b', re.M)
+        bad = []
+        seen = from_manual = 0
+        for name, span in doc_spans():
+            for m in pat.finditer(span):
+                seen += 1
+                from_manual += name in MANUAL_NAMES
+                word = m.group(2)
+                ok = word in (sub if m.group(1) else top)
+                if not ok:
+                    bad.append('%s: `pigeon %s%s`' % (name, m.group(1) or '', word))
+        self.assertGreater(seen, 40)
+        self.assertGreater(from_manual, 30)
+        self.assertEqual(bad, [])
+
+    def test_every_flag_the_docs_use_exists(self):
+        top_parser = cli.build_parser()
+        glob = {o for act in top_parser._actions for o in act.option_strings if o.startswith('--')}   # noqa: SLF001
+        per_cmd = {name: all_options(sp) | glob for name, sp in subparsers(top_parser).items()}
+        sent = all_options(sentinel.build_parser()) | glob
+        pat = re.compile(r'(?:^|[;&|(]|\$\()\s*(?:[A-Z_]+=\S+\s+)*pigeon\s+(?:--(?:home|scope)\s+\S+\s+)*'
+                         r'(sentinel\s+)?([a-z][a-z-]*)\b([^;&|)\n]*)', re.M)
+        bad = []
+        checked = from_manual = 0
+        for name, span in doc_spans():
+            span = re.sub(r'\\\n\s*', ' ', span)                   # join continuation lines
+            for m in pat.finditer(span):
+                known = sent if m.group(1) else per_cmd.get(m.group(2))
+                if known is None:
+                    continue
+                for flag in re.findall(r'(?<![\w-])(--[a-z][a-z0-9-]*)', m.group(3)):
+                    checked += 1
+                    from_manual += name in MANUAL_NAMES
+                    if flag not in known:
+                        bad.append('%s: `pigeon %s%s ... %s`' % (name, m.group(1) or '', m.group(2), flag))
+        self.assertGreater(checked, 15)
+        self.assertGreater(from_manual, 8)
+        self.assertEqual(bad, [])
+
+    def test_the_sentinel_tunables_in_the_playbook_match_the_code(self):
+        """The table of adjustable numbers must name real settings, state their real defaults, and leave none out."""
+        from pigeon_kit.sentinel_rules import Settings
+        text = (KIT / 'PLAYBOOK.md').read_text(encoding='utf-8')
+        section = text.split('### 可以調的數字', 1)[1].split('\n## ', 1)[0]
+        fields = {f.name for f in dataclasses.fields(Settings)}
+        defaults = Settings()
+        listed = set()
+        rows = [r for r in section.splitlines() if r.startswith('| `')]
+        self.assertGreaterEqual(len(rows), 8)
+        for row in rows:
+            cells = [c.strip() for c in row.strip().strip('|').split('|')]
+            names = re.findall(r'`([a-z_]+)`', cells[0])
+            listed.update(names)
+            for n in names:
+                self.assertIn(n, fields, row)
+            if names == ['sessions_dir']:
+                continue
+            vals = re.findall(r'`([^`]+)`', cells[1])
+            self.assertEqual(len(names), len(vals), row)
+            for n, v in zip(names, vals):
+                cur = getattr(defaults, n)
+                if isinstance(cur, tuple):
+                    nums = [float(x) for x in re.findall(r'\d+(?:\.\d+)?', v)]
+                    if '…' in v:
+                        self.assertEqual(nums[:-1], list(cur[:len(nums) - 1]), (n, v))
+                        self.assertEqual(nums[-1], cur[-1], (n, v))
+                    else:
+                        self.assertEqual(nums, list(cur), (n, v))
+                else:
+                    self.assertEqual(float(v), float(cur), (n, v))
+        rest = section.split('其餘', 1)[1].split('完整清單', 1)[0]
+        listed.update(re.findall(r'`([a-z_]+)`', rest))
+        self.assertEqual(fields - listed, set(), 'settings the playbook never mentions')
+        self.assertEqual(listed - fields, set(), 'names in the playbook that are not settings')
+
+    def test_every_option_of_the_program_is_in_the_reference_table(self):
+        """REFERENCE.md is the page to look a flag up in, and README.md and both manuals say that it has them all: every
+        flag of every command has a row there that names that command, and no row names a flag the command does not have.
+        Only the switches for trying the sentinel out may be left out."""
+        internal = {('sentinel daemon', '--max-cycles'), ('sentinel daemon', '--no-fetch'),
+                    ('sentinel once', '--no-fetch'), ('sentinel ensure', '--announce')}
+        program = options_by_command(cli.build_parser()) | options_by_command(sentinel.build_parser(), 'sentinel')
+        rows = set()
+        for line in (KIT / 'REFERENCE.md').read_text(encoding='utf-8').splitlines():
+            cells = re.split(r'(?<!\\)\|', line)[1:-1]
+            if len(cells) == 3:
+                commands = re.findall(r'`([^`]+)`', cells[0]) or [cells[0].strip()]
+                rows.update((c, o) for c in commands for o in re.findall(r'--[a-z][a-z-]+', cells[1]))
+        self.assertEqual(sorted(program - rows - internal), [], 'flags without a row')
+        self.assertEqual(sorted(rows - program), [], 'rows for flags the command does not have')
+
+    def test_messages_the_documents_quote_exist_in_the_program(self):
+        """The cold readers found three documents quoting messages the program never prints."""
+        quoted = [
+            'This repository contains files that can steer an agent session',
+            'not what this version of the kit writes',
+            'waiting for another pigeon operation on this mailbox',
+            'removed a lock that an earlier run left behind',
+            'git pull failed',
+            'paths must be absolute',
+            'unknown peer',
+            'scoped to',
+            'looks like key material',
+            'PIGEON_SENTINEL_IDLE',
+            'is inside a mailbox clone',
+            'could not be pushed',
+            'blocked by the outbound checks',
+        ]
+        code = '\n'.join(p.read_text(encoding='utf-8') for p in (KIT / 'pigeon_kit').glob('*.py'))
+        docs = '\n'.join(f.read_text(encoding='utf-8') for f in doc_files())
+        for q in quoted:
+            self.assertIn(q, code, 'the program does not print: %s' % q)
+            self.assertIn(q, docs, 'no document quotes: %s' % q)
+
+    def test_the_documents_say_how_long_a_lock_left_behind_lives(self):
+        """gitops.LOCK_STALE_S decides when a lock counts as left behind and gitops.LOCK_WAIT_S how long a command waits
+        for one; the documents that name the times give those (they said 5 minutes when it was 5, and went on saying so
+        after it became 15; and "the longest wait is about 15 minutes" when a command gives up after 10)."""
+        self.assertLess(gitops.LOCK_WAIT_S, gitops.LOCK_STALE_S)
+        minutes = '%d 分鐘' % (gitops.LOCK_STALE_S // 60)
+        waits = '%d 分鐘' % (gitops.LOCK_WAIT_S // 60)
+        for name in ('TROUBLESHOOTING.md', 'ONBOARDING.md'):
+            text = (KIT / name).read_text(encoding='utf-8')
+            lines = [ln for ln in text.splitlines() if '鎖' in ln and '自動清掉' in ln]
+            with self.subTest(name):
+                self.assertEqual(len(lines), 1, lines)
+                self.assertIn(minutes, lines[0])
+                self.assertIn(waits, lines[0])
+                self.assertNotIn('5 分鐘', lines[0].replace(minutes, ''))
+                self.assertNotIn('最久等約', lines[0])
+
+    def test_what_the_commit_cannot_protect_against_is_said_the_same_way_everywhere(self):
+        """The commit pins every file of the kit, and it is only as good as the message it came in: the documents a reader
+        follows say so in one voice."""
+        for name in ('ONBOARDING.md', 'MANUAL.html', 'MANUAL-owner.html'):
+            with self.subTest(name):
+                self.assertIn('本身被換掉（網址和 commit 一起被改）', (KIT / name).read_text(encoding='utf-8'))
+        self.assertIn('擋不住有人把整封邀請信換掉', (KIT / 'SECURITY.md').read_text(encoding='utf-8'))
+
+    def test_the_first_commands_come_from_the_invitation_and_the_kits_own_documents_say_so(self):
+        """A kit that was replaced brings its documents with it: they are no root of trust. The first install and
+        the commit that is checked out are what the invitation says (it does not come out of the kit), and every document
+        that has the same steps says that."""
+        marks = {
+            'ONBOARDING.md': ('第一次安裝，以邀請信裡的指令為準',),
+            'MANUAL.html': ('第一次安裝，以邀請信裡的指令為準',),
+            'MANUAL-owner.html': ('工具箱是別人給你的：以他給你的網址與 commit 為準', '第一次安裝還是照邀請信裡的指令'),
+            'PLAYBOOK.md': ('你自己的安裝以維護者給你的網址與 commit 為準', '說明書不是信任根'),
+            'SECURITY.md': ('第一次安裝的指令以邀請信裡的為準', '也以邀請信為準，不以工具箱裡的文件為準'),
+            'templates/INVITE.zh-TW.md': ('這一步的指令以這封邀請信為準',),
+        }
+        for name, phrases in marks.items():
+            text = (KIT / name).read_text(encoding='utf-8')
+            for phrase in phrases:
+                with self.subTest(name=name, phrase=phrase):
+                    self.assertIn(phrase, text)
+
+    def test_no_document_runs_pigeon_before_the_checkout_that_verifies_it(self):
+        """The checkout of the named commit is the verification of a new kit: in every document that has the steps it comes
+        before the first run of `pigeon`."""
+        for name in ('ONBOARDING.md', 'PLAYBOOK.md', 'MANUAL.html', 'MANUAL-owner.html', 'templates/INVITE.zh-TW.md'):
+            text = (KIT / name).read_text(encoding='utf-8')
+            with self.subTest(name):
+                self.assertLess(text.index('checkout -q'), text.index('pigeon --version'))
+
+    def test_the_security_notes_describe_what_the_push_gate_and_the_deny_list_really_do(self):
+        from pigeon_kit import guard
+        text = (KIT / 'SECURITY.md').read_text(encoding='utf-8')
+        for phrase in ('每個 commit 各自檢查', '從 commit 本身再掃一次', 'pigeon push <別名> --allow-internal', '一個一個', 're.IGNORECASE',
+                       '重疊 %d 位元組' % guard.OVERLAP, 'PYTHONPATH', '`?` 或 `#`', 'refusing to write', '<U+XXXX>'):
+            with self.subTest(phrase):
+                self.assertIn(phrase, text)
+        self.assertNotIn('Unicode 大小寫也算同一個字', text)           # not so: no full case folding (ß is not SS)
+        self.assertNotIn('`__pycache__`、`.pyc` 這類多出來的檔', text)   # an empty folder is not a file: it is not listed
+
+    def test_both_manuals_say_what_seen_all_without_a_mailbox_does(self):
+        """Without --peer, --all marks the default mailbox when one is set and every mailbox when none is: the guest's
+        manual said "every mailbox", whatever was set."""
+        for name in ('MANUAL.html', 'MANUAL-owner.html'):
+            text = (KIT / name).read_text(encoding='utf-8')
+            rows = [r for r in re.findall(r'<tr>(.*?)</tr>', text, re.S) if '--all [--peer' in r]
+            with self.subTest(name):
+                self.assertEqual(len(rows), 1)
+                self.assertIn('default_peer', rows[0])
+
+    def test_the_inviters_documents_say_what_a_missing_invite_option_leaves_behind(self):
+        """`pigeon invite` leaves a <placeholder> in the text and warns on stderr when it does not know the address of the
+        kit, its commit or the GitHub account; an invitation is not to be sent like that (without the commit the other side
+        cannot check what it got)."""
+        for name in ('PLAYBOOK.md', 'MANUAL-owner.html'):
+            text = (KIT / name).read_text(encoding='utf-8')
+            with self.subTest(name):
+                self.assertIn('佔位', text)
+                self.assertIn('不要把留著佔位的邀請傳出去', text)
+                for opt in ('--kit-url', '--kit-commit', '--github-user'):
+                    self.assertIn(opt, text)
+
+    def test_relative_links_point_to_files_that_exist(self):
+        bad = []
+        for f in doc_files():
+            for target in re.findall(r'\]\(([^)#\s]+)(?:#[^)]*)?\)', f.read_text(encoding='utf-8')):
+                if re.match(r'^[a-z]+://', target):
+                    continue
+                if not (f.parent / target).exists():
+                    bad.append('%s -> %s' % (f.name, target))
+        self.assertEqual(bad, [])
+
+    def test_every_document_is_listed_in_the_readme(self):
+        readme = (KIT / 'README.md').read_text(encoding='utf-8')
+        missing = [f.name for f in list(KIT.glob('*.md')) + list(MANUALS) if f.name != 'README.md' and f.name not in readme]
+        self.assertEqual(missing, [])
+
+    def test_no_document_leaves_a_placeholder_template_unfinished(self):
+        for f in KIT.glob('*.md'):
+            self.assertNotIn('TODO', f.read_text(encoding='utf-8'), f.name)
+
+
+class GetTheKitTests(unittest.TestCase):
+    """The one line that gets the kit, and the one that updates it: the same in every document, and tried out."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='pigeon-docs-'))
+        isolate_git_env(self.tmp)
+
+    def tearDown(self):
+        restore_env()
+        shutil.rmtree(str(self.tmp), ignore_errors=True)
+
+    def test_every_document_gets_and_updates_the_kit_with_the_same_line(self):
+        """One way to get the kit (clone it, check out the commit that was named) and one way to update it. `-n` is a part of
+        the first: git puts no file in place before that commit is known to be there."""
+        found = git_lines('git clone', ('KIT_URL', 'KIT_COMMIT'))
+        self.assertEqual(found, {name: [GET_KIT] for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'INVITE.zh-TW.md',
+                                                              'MANUAL.html', 'MANUAL-owner.html')})
+        found = git_lines('pigeon-kit fetch', ('KIT_COMMIT',))
+        self.assertEqual(found, {name: [UPDATE_KIT] for name in ('ONBOARDING.md', 'PLAYBOOK.md', 'SECURITY.md', 'MANUAL.html',
+                                                                 'MANUAL-owner.html')})
+        blocks = pasted_blocks()
+        for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'templates/INVITE.zh-TW.md', 'MANUAL.html', 'MANUAL-owner.html'):
+            with self.subTest(name):                  # and one block around it, plus one line for the terminals opened later
+                self.assertEqual([with_variables(b.strip() + '\n', ('KIT_URL', 'KIT_COMMIT')) for b in blocks[name] if 'git clone' in b],
+                                 [INSTALL])
+                self.assertEqual([b.strip() for b in blocks[name] if '.bashrc' in b], [KEEP_PATH])
+        for f in doc_files() + list(MANUALS):         # nothing is left of the way before it, a tarball and a list of hashes
+            text = f.read_text(encoding='utf-8')
+            for gone in ('SHA256SUMS', 'sha256sum', 'shasum', 'pigeon-staging', 'kit-sha256', 'same file list'):
+                self.assertNotIn(gone, text, f.name)
+
+    def test_the_line_that_gets_the_kit_gives_the_named_commit_or_nothing_at_all(self):
+        """The commit is the only check of a new kit, and git does it. Whatever the repository has on its branch by then, the
+        reader gets the commit that was named; when it is not there, no file is left behind that could be run. git's own two
+        messages are the ones the documents tell the reader to look for."""
+        tmp = self.tmp
+        with kit_copy(tmp, name='source') as source:
+            named = git(source, 'rev-parse', 'HEAD').strip()
+            marker = tmp / 'the later version ran'
+            (source / 'bin' / 'pigeon').write_text('#!/bin/sh\n: > "%s"\n' % marker, encoding='utf-8')
+            git(source, '-c', 'user.name=kit', '-c', 'user.email=kit@example.invalid', '-c', 'commit.gpgsign=false',
+                'commit', '-q', '-a', '-m', 'a later version')
+            later = git(source, 'rev-parse', 'HEAD').strip()
+            bare = tmp / 'kit.git'
+            subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
+
+            def run(home, line, commit):
+                home.mkdir(exist_ok=True)
+                return subprocess.run(['bash', '-c', line], env=shell_env(home, KIT_URL=bare.as_uri(), KIT_COMMIT=commit, LC_ALL='C'),
+                                      capture_output=True, text=True, cwd=str(home))
+
+            # 1. the commit that was named, although the branch has moved on
+            home = tmp / 'reader'
+            r = run(home, GET_KIT, named)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            kit = home / 'pigeon-kit'
+            self.assertEqual(git(kit, 'rev-parse', 'HEAD').strip(), named)
+            r = run(home, '~/pigeon-kit/bin/pigeon verify', named)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn('every file is exactly commit %s' % named, r.stdout)
+            self.assertFalse(marker.exists())
+            # 2. a folder in the way: loud, and what is there stays as it is; moved aside, the same line works
+            r = run(home, GET_KIT, later)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('already exists', r.stderr)
+            self.assertEqual(git(kit, 'rev-parse', 'HEAD').strip(), named)
+            r = run(home, 'mv ~/pigeon-kit ~/pigeon-kit.old && ' + GET_KIT, named)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            # 3. a commit that is not there: no file at all, only git's own folder
+            other = tmp / 'another-reader'
+            r = run(other, GET_KIT, 'ab' * 20)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn(NO_SUCH_COMMIT, r.stderr)
+            self.assertEqual([p.name for p in (other / 'pigeon-kit').iterdir()], ['.git'])
+            # 4. the update: a commit that is not there changes nothing, the one that is named is what is there afterwards
+            r = run(home, UPDATE_KIT, 'ab' * 20)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(git(kit, 'rev-parse', 'HEAD').strip(), named)
+            r = run(home, UPDATE_KIT, later)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(git(kit, 'rev-parse', 'HEAD').strip(), later)
+            self.assertFalse(marker.exists())
+            # 5. a server that calls its default branch what the commit is called: clone makes a local branch of that name,
+            #    and a plain `git checkout <commit>` takes the branch
+            git(bare, 'update-ref', 'refs/heads/' + named, later)
+            git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/' + named)
+            third = tmp / 'a-third-reader'
+            r = run(third, GET_KIT, named)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(git(third / 'pigeon-kit', 'rev-parse', 'HEAD').strip(), named)
+            r = run(third, '~/pigeon-kit/bin/pigeon --version', named)
+            self.assertEqual((r.returncode, marker.exists()), (0, False), r.stderr)
+
+    def test_the_line_for_later_terminals_goes_into_the_start_files_of_bash_and_zsh(self):
+        """Into both, whichever of the two a new terminal opens ($SHELL names the login shell, which can be the other one),
+        and after what is there already. (Read with bash here: whether a new zsh reads its file is not tried.)"""
+        home = self.tmp / 'home'
+        (home / '.local' / 'bin').mkdir(parents=True)
+        (home / '.local' / 'bin' / 'pigeon').symlink_to(KIT / 'bin' / 'pigeon')
+        (home / '.bashrc').write_text('MINE=1\n', encoding='utf-8')
+        subprocess.run(['bash', '-c', KEEP_PATH], env=shell_env(home), check=True, stdout=subprocess.DEVNULL)
+        self.assertEqual(sorted(p.name for p in home.iterdir() if p.is_file()), ['.bashrc', '.zshrc'])
+        self.assertTrue((home / '.bashrc').read_text(encoding='utf-8').startswith('MINE=1\nexport PATH='))
+        for start_file in ('.bashrc', '.zshrc'):
+            with self.subTest(start_file):
+                r = subprocess.run(['bash', '-c', '. ~/%s && pigeon --version' % start_file], env=shell_env(home), capture_output=True, text=True)
+                self.assertEqual((r.returncode, r.stdout.split(' ')[0]), (0, 'pigeon-kit'), r.stderr)
+
+    def test_nothing_that_a_person_pastes_has_a_comment_in_it(self):
+        """zsh, the shell of macOS, takes no `#` for a comment on the command line: what follows it becomes arguments of the
+        command, and a `<placeholder>` in it a file to read from."""
+        blocks = pasted_blocks()
+        for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'TROUBLESHOOTING.md', 'templates/INVITE.zh-TW.md') + tuple(MANUAL_NAMES):
+            self.assertTrue(blocks.get(name), name)
+        for name, found in blocks.items():
+            for block in found:
+                for line in block.splitlines():
+                    if re.search(r'(?:^|\s)#', line):
+                        self.fail('%s: %s' % (name, line.strip()))
+
+    def test_the_documents_say_what_to_do_when_git_refuses(self):
+        for name in ('ONBOARDING.md', 'TROUBLESHOOTING.md', 'MANUAL.html', 'MANUAL-owner.html', 'templates/INVITE.zh-TW.md'):
+            text = (KIT / name).read_text(encoding='utf-8')
+            for message in ('already exists', NO_SUCH_COMMIT, 'mv ~/pigeon-kit ~/pigeon-kit.old'):
+                with self.subTest(name=name, message=message):
+                    self.assertIn(message, text)
+
+
+PROBE = r'''
+const fs = require('fs'), vm = require('vm');
+const box = { module: { exports: {} } };
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), box);
+const a = box.module.exports;
+console.log(JSON.stringify([
+  a.validate('alias', ''), a.validate('alias', 'bad name') !== '', a.usable('email', '12345+bob@users.noreply.github.com'),
+  a.usable('email', 'bob@example.com'), a.usable('kiturl', 'pigeon-kit'), a.usable('kiturl', 'https://example.org/a/pigeon-kit.git'),
+  a.pickChapter([0, 500, 900], 600, false), a.pickChapter([0, 500, 900], 10, true), a.cleanCopy('a\n\n'),
+  // the shapes git or a shell would not take for a plain address or path
+  a.usable('repo', 'git@github.com:alice/demo.git'), a.usable('repo', '~root/x'), a.usable('repo', 'ext::sh/x'),
+  a.usable('repo', 'https://tok@github.com/a/b'), a.usable('repo', '-x/y'),
+  a.usable('email', '-x@users.noreply.github.com'), a.usable('kiturl', '/srv/pigeon-kit.git'), a.usable('kiturl', 'file:///srv/pigeon-kit.git'),
+  // a commit is given in full: 40 (or, with SHA-256, 64) hexadecimal digits
+  a.usable('kitcommit', 'ab'.repeat(20)), a.usable('kitcommit', 'AB'.repeat(32)), a.usable('kitcommit', 'abcdef1'),
+  a.usable('kitcommit', 'ab'.repeat(20) + 'c'), a.usable('kitcommit', 'xy'.repeat(20)),
+]));
+'''
+PROBE_EXPECTED = ['', True, True, False, False, True, 1, 2, 'a', True, False, False, False, False, False, False, True,
+                  True, True, False, False, False]
+
+
+PROBE_OWNER = r'''
+const fs = require('fs'), vm = require('vm');
+const box = { module: { exports: {} } };
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), box);
+const a = box.module.exports;
+console.log(JSON.stringify([
+  a.usable('other', 'bob'), a.usable('other', '-bob'), a.usable('other', 'bad name'),
+  // a GitHub account: letters, digits and single hyphens inside; at most 39 characters
+  a.usable('ghuser', 'octo-cat'), a.usable('ghuser', '-octo'), a.usable('ghuser', 'octo-'), a.usable('ghuser', 'oc--to'),
+  a.usable('ghuser', 'a'.repeat(39)), a.usable('ghuser', 'a'.repeat(40)), a.usable('ghuser', 'bob_x'),
+  a.usable('ghuser', ''), a.validate('ghuser', '') === '', a.validate('ghuser', 'bad name') !== '',
+]));
+'''
+PROBE_OWNER_EXPECTED = [True, False, False, True, False, False, False, True, False, False, False, True, True]
+
+
+class ManualChecks:
+    """What every page of the manual must satisfy. A page is one file that works offline. The machines that build the
+    kit have no browser, so what can be checked is checked here: the markup is sound, nothing is loaded or sent, every
+    command and message the page quotes is real, and the script parses and its helpers do what the page says. How it
+    looks on a screen is not covered (dev/manual_dom_test.js exercises the script against a made-up DOM when node is
+    installed). The subclasses name the page and say what is particular to it."""
+    PATH = AUDIENCE = FIELD_SET = None
+    SECTIONS = STEPS = OUTSIDE = LISTS = POINTED_TO_BY = EXTRA_PROBES = ()
+    MIN_MESSAGES = MIN_CARDS = 0
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = cls.PATH.read_text(encoding='utf-8')
+        cls.page = manual_page(cls.PATH)
+
+    def test_the_markup_is_sound(self):
+        p = self.page
+        self.assertEqual(p.problems, [])
+        self.assertTrue(self.text.startswith('<!DOCTYPE html>'))
+        self.assertEqual(p.html_attrs.get('lang'), 'zh-Hant-TW')
+        self.assertIn('viewport', p.meta)
+        self.assertEqual(p.tags.get('h1'), 1)
+        self.assertEqual(sorted({i for i in p.ids if p.ids.count(i) > 1}), [], 'ids used twice')
+        for href, _ in p.links:
+            if href.startswith('#'):
+                self.assertIn(href[1:], p.ids, 'a link to nowhere: %s' % href)
+        for ref in p.labels_for + p.described_by:
+            self.assertIn(ref, p.ids, 'a label or aria-describedby that points to nothing: %s' % ref)
+
+    def test_the_page_says_who_it_is_for(self):
+        """Two pages, two readers: the title, the heading and the bar at the top must each say whose page this is."""
+        title = re.search(r'<title>(.*?)</title>', self.text, re.S).group(1)
+        h1 = re.search(r'<h1[^>]*>(.*?)</h1>', self.text, re.S).group(1)
+        brand = re.search(r'class="brand">(.*?)</div>', self.text, re.S).group(1)
+        for where, part in (('title', title), ('heading', h1), ('bar', brand)):
+            self.assertIn(self.AUDIENCE, part, where)
+
+    def test_a_glossary_term_is_defined_once(self):
+        """A term listed twice is two definitions that can drift apart: the second one is where a reader stops."""
+        terms = [re.sub(r'<[^>]+>|\s+', '', t) for t in re.findall(r'<dt>(.*?)</dt>', self.text, re.S)]
+        self.assertGreaterEqual(len(terms), 8, 'the glossary is gone or nearly empty')
+        self.assertEqual(sorted({t for t in terms if terms.count(t) > 1}), [], 'terms defined twice')
+
+    def test_the_chapter_bar_lists_every_section_in_order(self):
+        p = self.page
+        self.assertEqual(p.sections, list(self.SECTIONS))
+        self.assertEqual(p.chips, ['#' + s for s in p.sections])
+        for step in self.STEPS:
+            self.assertIn(step, p.ids)
+
+    def test_the_page_loads_nothing_and_sends_nothing(self):
+        p = self.page
+        self.assertEqual(p.loads, [], 'markup that would fetch something, or an inline event handler')
+        for tag in ('iframe', 'object', 'embed', 'frame', 'form', 'base', 'link', 'img', 'video', 'audio', 'canvas', 'svg'):
+            self.assertNotIn(tag, p.tags)
+        outside = [(h, rel) for h, rel in p.links if not h.startswith('#')]
+        self.assertEqual([h for h, _ in outside], list(self.OUTSIDE))
+        for _, rel in outside:
+            self.assertIn('noopener', rel)
+        for css in p.styles:
+            self.assertNotRegex(css, r'url\(|@import|@font-face|https?:')
+        self.assertEqual(len(p.scripts), 2)           # the one-line `js` marker in <head>, and the page's own script
+        for js in p.scripts:
+            self.assertNotRegex(js, r'\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|\beval\s*\(|new\s+Function|'
+                                    r'importScripts|\bimport\s*\(|document\.write|\.innerHTML|\.outerHTML|'
+                                    r'insertAdjacentHTML|https?://|\.src\s*=|\.href\s*=|location\.')
+
+    def test_the_page_carries_no_data_of_one_collaboration(self):
+        for needle in ('{{', '⟦', '⟧', 'TODO', '<cmd', '<sample'):
+            self.assertNotIn(needle, self.text)
+        self.assertNotRegex(self.text, r'\b[0-9a-f]{40}(?:[0-9a-f]{24})?\b')     # no commit: that is in the invitation
+        self.assertNotRegex(self.text, r'git@github\.com:[A-Za-z0-9_.-]+/')      # no repository address
+        self.assertNotRegex(self.text, r'https://github\.com/(?!settings/emails|new\b)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
+
+    def test_the_version_is_the_programs(self):
+        from pigeon_kit import __version__
+        self.assertEqual(self.page.meta.get('pigeon-kit-version'), __version__)
+        found = re.findall(r'(?:pigeon-kit[ -]|kit |版本 )(\d+\.\d+\.\d+)', self.text)
+        self.assertGreaterEqual(len(found), 3)                    # the bar at the top, what `pigeon --version` prints, the footer
+        self.assertEqual(sorted(set(found)), [__version__])
+
+    def test_the_messages_it_quotes_exist_in_the_program(self):
+        """Inline code marked class="msg" is a line the program prints; pieces the page abbreviates (…, 'x', 3.x) are
+        left out, and a message that the source writes as several adjacent string literals is joined first."""
+        source = '\n'.join(p.read_text(encoding='utf-8') for p in (KIT / 'pigeon_kit').glob('*.py'))
+        source = re.sub(r"""['"]\s*\n\s*['"]""", '', source)
+        quoted = [text for cls, text in self.page.inline if 'msg' in cls.split()]
+        self.assertGreater(len(quoted), self.MIN_MESSAGES)
+        missing = []
+        for text in quoted:
+            body = re.sub(r'^blocked:\s*', '', text)                    # cli.py puts that prefix in front on its own
+            for part in re.split(r"…|'[^']*'|%[rs]|3\.x", body):
+                part = part.strip()
+                if len(part) >= 10 and part not in source:
+                    missing.append(part)
+        self.assertEqual(missing, [])
+
+    def test_the_row_about_a_failed_pull_says_nothing_the_program_does_not_do(self):
+        """The trouble table has one row for `git pull failed`. It need not explain the retry of a pull that lost a race
+        (TROUBLESHOOTING.md does, and is tested for it); if it gives the numbers, they are the ones of Repo.pull
+        (gitops.PULL_RACE_SIGNS, PULL_TRIES, PULL_RETRY_S)."""
+        rows = [r for r in re.findall(r'<tr>(.*?)</tr>', self.text, re.S) if '<code class="msg">git pull failed</code>' in r]
+        self.assertEqual(len(rows), 1)
+        if '最多試' in rows[0]:
+            self.assertEqual(pull_retry_problems(rows[0]), [])
+
+    def test_every_command_card_is_valid_shell(self):
+        bash = shutil.which('bash')
+        if not bash:
+            self.skipTest('no bash')
+        checked, bad = 0, []
+        with tempfile.TemporaryDirectory() as d:
+            for i, text in enumerate(self.page.shell):
+                if not text.strip() or not text.lstrip()[0].isascii():     # the paste for an agent is prose, not shell
+                    continue
+                f = Path(d) / ('card%d.sh' % i)
+                f.write_text(text, encoding='utf-8')
+                r = subprocess.run([bash, '-n', str(f)], capture_output=True, text=True)
+                checked += 1
+                if r.returncode != 0:
+                    bad.append('%s -> %s' % (text.strip().splitlines()[0], r.stderr.strip()))
+        self.assertGreater(checked, self.MIN_CARDS)
+        self.assertEqual(bad, [])
+
+    def test_the_hooks_of_the_script_exist_in_the_markup(self):
+        p = self.page
+        self.assertEqual(set(p.placeholders) - self.FIELD_SET, set())
+        self.assertEqual(set(p.fields), self.FIELD_SET)
+        self.assertEqual(len(p.fields), len(self.FIELD_SET))
+        for name in self.FIELD_SET:
+            self.assertIn('f-' + name, p.ids)
+            self.assertIn('e-' + name, p.ids)
+        for needed in ('main', 'top', 'fill', 'fill-clear', 'live'):
+            self.assertIn(needed, p.ids)
+        self.assertGreater(p.card_divs, self.MIN_CARDS)
+        self.assertEqual(p.copy_buttons, p.card_divs)
+        self.assertEqual(len(p.cards), p.card_divs)
+
+    def test_the_hooks_for_readers_who_cannot_see_the_page_are_there(self):
+        p = self.page
+        self.assertEqual(len(p.copy_labels), p.copy_buttons)
+        for label in p.copy_labels:
+            self.assertRegex(label, r'^複製：.+', 'a copy button must say which card it copies')
+        have = {(tag, c) for tag, classes, role in p.lists if role == 'list' for c in classes}
+        self.assertEqual(set(self.LISTS) - have, set(), 'lists whose markers the style sheet draws must say they are lists')
+        for tag, classes, role in p.lists:              # and none of them may be left without the role
+            if {'route', 'loop', 'three', 'checks'} & set(classes):
+                self.assertEqual(role, 'list', (tag, classes))
+        self.assertEqual(set(p.field_attrs), self.FIELD_SET)
+        for name, attrs in p.field_attrs.items():
+            for key, value in (('autocapitalize', 'none'), ('autocorrect', 'off'), ('spellcheck', 'false')):
+                self.assertEqual(attrs.get(key), value, '%s: %s' % (name, key))
+        self.assertEqual(p.stray_fill_text, [], 'sentences about the fill-in panel must vanish when there is no script')
+
+    def test_every_copy_button_has_a_name_of_its_own(self):
+        """A list of buttons that says "複製：Linux" three times does not say which card each one copies."""
+        names = self.page.copy_labels
+        self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [], 'copy buttons with the same name')
+
+    def test_a_fields_message_is_not_part_of_its_label(self):
+        """A label's text is the field's name for a screen reader: a message inside it would become part of the name (and be
+        read a second time as the description)."""
+        for label in re.findall(r'<label[^>]*>(.*?)</label>', self.text, re.S):
+            self.assertNotIn('class="err"', label)
+        for name, attrs in self.page.field_attrs.items():
+            self.assertIn(attrs.get('id'), self.page.labels_for, '%s has no label of its own' % name)
+            self.assertEqual(attrs.get('aria-describedby'), 'e-' + name)
+
+    def test_the_fields_that_may_start_with_a_tilde_are_never_inside_quotes(self):
+        """The address of the repository and that of the kit may start with ~/ because every command card writes them as a bare
+        word, where the shell expands it. In quotes the ~ would stay a ~ and the command would look for a folder with that name."""
+        seen = {f for f, _ in self.page.placeholder_quotes}
+        self.assertTrue({'repo', 'kiturl'} <= seen, 'the cards no longer use the fields this test is about')
+        for field, quote in self.page.placeholder_quotes:
+            if field in ('repo', 'kiturl'):
+                self.assertEqual(quote, '', '%s is inside quotes in a command card' % field)
+
+    def test_the_script_is_plain_es5(self):
+        """The page is sent to people as a file and opened in whatever browser they have. `node --check` accepts all of the below,
+        so it cannot tell: arrow functions, let/const, template strings, optional chaining, classes, spread, for-of, async."""
+        code = re.sub(r'/\*.*?\*/', '', self.page.scripts[-1], flags=re.S)
+        code = re.sub(r"'(?:[^'\\\n]|\\.)*'", "''", code)
+        for what, rx in (('an arrow function', r'=>'), ('let or const', r'\b(?:let|const)\b'), ('a template string', '`'),
+                         ('optional chaining or ??', r'\?\.[A-Za-z_$(\[]|\?\?'), ('a class', r'\bclass\b'), ('spread or rest', r'\.\.\.'),
+                         ('for-of', r'\bfor\s*\([^)]*\bof\b'), ('async or await', r'\b(?:async|await)\b'), ('a Promise of its own', r'\bPromise\b')):
+            self.assertIsNone(re.search(rx, code), 'the script uses ' + what)
+
+    def test_printing_keeps_long_lines_and_hides_what_needs_a_script(self):
+        css = '\n'.join(self.page.styles)
+        self.assertIn('@media print', css)
+        printed = css.split('@media print', 1)[1]
+        self.assertRegex(printed, r'pre\.sample[^{]*\{[^}]*white-space:\s*pre-wrap')
+        self.assertRegex(printed, r'\.js-only[^{]*\{[^}]*display:\s*none')
+        rules = re.findall(r'([^{}]+)\{([^}]*)\}', printed)
+        self.assertTrue(any('.cmd' in [x.strip() for x in sel.split(',')] and re.search(r'overflow:\s*visible', body) for sel, body in rules),
+                        'a card must not cut off what does not fit on the paper')
+        self.assertRegex(css, r'\.cmd code\{[^}]*overflow-wrap:\s*inherit', 'the code in a card must wrap the way its card does')
+
+    def test_a_card_that_rewrites_authors_stops_at_the_first_failure(self):
+        """With a yellow spot left unfilled, `git config user.email "<…>"` still succeeds: the rewrite after it must not run."""
+        cards = [c for c in self.page.cards if '--reset-author' in c]
+        self.assertLessEqual(len(cards), 1)              # the pages leave the rewrite to TROUBLESHOOTING.md
+        for card in cards:
+            lines = card.strip().splitlines()
+            self.assertGreaterEqual(len(lines), 3)
+            for line in lines[:-1]:
+                self.assertTrue(line.rstrip().endswith('&&'), line)
+        text = (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8')
+        blocks = [b for b in re.findall(r'```bash\n(.*?)```', text, re.S) if '--reset-author' in b]
+        self.assertEqual(len(blocks), 1)
+        for line in blocks[0].strip().splitlines()[:-1]:
+            self.assertTrue(line.rstrip().endswith('&&'), line)
+
+    def test_the_script_parses_and_its_helpers_work(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed')
+        with tempfile.TemporaryDirectory() as d:
+            page_js = Path(d) / 'page.js'
+            page_js.write_text(self.page.scripts[-1], encoding='utf-8')
+            r = subprocess.run([node, '--check', str(page_js)], capture_output=True, text=True, cwd=d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for n, (probe_source, expected) in enumerate(((PROBE, PROBE_EXPECTED),) + tuple(self.EXTRA_PROBES)):
+                probe = Path(d) / ('probe%d.js' % n)
+                probe.write_text(probe_source, encoding='utf-8')
+                r = subprocess.run([node, str(probe), str(page_js)], capture_output=True, text=True, cwd=d)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout), expected, 'probe %d' % n)
+
+    def test_the_documents_point_to_the_page(self):
+        for name in self.POINTED_TO_BY:
+            self.assertIn(self.PATH.name, (KIT / name).read_text(encoding='utf-8'), name)
+
+
+class QuoteScannerTests(unittest.TestCase):
+    def test_it_knows_which_quote_is_open(self):
+        for shell, state in (('a b', ''), ('a "b', '"'), ('a "b" c', ''), ("a 'b", "'"), ("a 'b\"c' d", ''), ('a "b\\"c', '"'),
+                             ('a \\"b', ''), ('x --git-email "', '"'), ("cat <<'EOF'\nx", ''), ('', '')):
+            self.assertEqual(quote_state(shell), state, shell)
+
+
+class GuestManualTests(ManualChecks, unittest.TestCase):
+    """MANUAL.html: the manual of the collaborator, the one who is invited."""
+    PATH = MANUAL
+    AUDIENCE = '被邀請的一方'
+    FIELD_SET = FIELDS
+    SECTIONS = ('overview', 'quickstart', 'daily', 'rules', 'agent', 'trouble', 'reference')
+    STEPS = tuple('stop-%d' % n for n in range(1, 6))
+    OUTSIDE = ('https://github.com/settings/emails',)
+    LISTS = (('ol', 'route'), ('ol', 'loop'), ('ul', 'three'), ('ul', 'checks'))
+    POINTED_TO_BY = ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'templates/INVITE.zh-TW.md')
+    MIN_MESSAGES = 10
+    MIN_CARDS = 13
+
+
+class OwnerManualTests(ManualChecks, unittest.TestCase):
+    """MANUAL-owner.html: the manual of the one who invites. It has two fields more (the other side's id and GitHub
+    account), links to GitHub's page for a new repository, and a table of the sentinel's events to keep honest."""
+    PATH = MANUAL_OWNER
+    AUDIENCE = '邀請人'
+    FIELD_SET = FIELDS_OWNER
+    SECTIONS = ('overview', 'setup', 'new', 'daily', 'rules', 'multi', 'trouble', 'reference')
+    STEPS = tuple('new-%d' % n for n in range(1, 8))
+    OUTSIDE = ('https://github.com/settings/emails', 'https://github.com/new')
+    LISTS = (('ol', 'route'), ('ol', 'loop'), ('ul', 'three'), ('ul', 'checks'))
+    POINTED_TO_BY = ('README.md', 'PLAYBOOK.md')
+    EXTRA_PROBES = ((PROBE_OWNER, PROBE_OWNER_EXPECTED),)
+    MIN_MESSAGES = 12
+    MIN_CARDS = 25
+
+    def test_the_event_table_matches_the_program(self):
+        """The events the page teaches the inviter to handle are the ones the sentinel can raise, no more and no fewer,
+        and the two spans of days the rows speak of are the ones the program really uses (the thresholds themselves
+        are in PLAYBOOK.md, which is tested for them)."""
+        from pigeon_kit.sentinel_rules import Settings, TEXT
+        kinds = {k for k in TEXT['en'] if k.isupper()}                      # NEW, STALE, ...: the other keys are lower case
+        variants = {'CHANGED_NOBASE'}                                       # a second wording of CHANGED (no baseline was ever
+        self.assertLessEqual(variants, kinds)                               # reviewed, so there is no file to name), not an event
+        kinds -= variants
+        self.assertEqual(len(kinds), 9, kinds)
+        tables = [t for t in re.findall(r'<table[^>]*>.*?</table>', self.text, re.S) if '<code>NEW_PROJECT</code>' in t]
+        self.assertEqual(len(tables), 1, 'the table of events')
+        when = {}
+        for row in re.findall(r'<tr>(.*?)</tr>', tables[0], re.S):
+            cells = re.findall(r'<td>(.*?)</td>', row, re.S)
+            if cells:
+                name = re.sub(r'<[^>]+>', '', cells[0])
+                self.assertNotIn(name, when, 'listed twice')
+                when[name] = re.sub(r'<[^>]+>', '', ' '.join(cells[1:]))
+        self.assertEqual(set(when), kinds)
+        s = Settings()
+        self.assertIn('最久一天', when['STALE'])
+        self.assertEqual(int(s.stale[-1]), 24 * 60)
+        self.assertIn('最久到 7 天', when['OWNER_DOWN'])
+        self.assertEqual(int(s.owner[-1]), 7 * 24 * 60)
+
+    def test_the_command_that_prints_the_invitation_is_the_playbooks(self):
+        """One card, with nothing to look up first: the address and the commit of the kit fill themselves in."""
+        shape = lambda text: re.sub(r'<[^<>]*>', '<>', text.strip())
+        cards = [shape(c) for c in self.page.cards if 'pigeon invite' in c]
+        self.assertEqual(cards, ['pigeon invite <> --github-user <>'])
+        playbook = (KIT / 'PLAYBOOK.md').read_text(encoding='utf-8')
+        self.assertIn(cards[0], [shape(line) for line in playbook.splitlines()])
+
+
+class OwnerRouteTests(unittest.TestCase):
+    """What running the inviter's whole route literally found wrong, kept right: each test ties a sentence of the pages
+    to the thing the sentence is about (a card that is run, an exit code, a list in the program)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = MANUAL_OWNER.read_text(encoding='utf-8')
+        cls.page = manual_page(MANUAL_OWNER)
+
+    def test_the_cards_that_make_files_under_the_pigeon_home_leave_nothing_other_users_can_read(self):
+        """`pigeon doctor` warns about every file under the home that other users can read. The webhook url is made by the
+        reader with one card: with the usual umask, in a home that has no .config yet, nothing is left loose, and the url
+        never has to be typed into the command line."""
+        bash = shutil.which('bash')
+        if not bash:
+            self.skipTest('no bash')
+        hook = [c for c in self.page.cards if 'webhook.url' in c and 'url_file' not in c]
+        self.assertEqual(len(hook), 1)
+        self.assertNotIn('https://', hook[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            home.mkdir()
+            (home / 'pigeon-kit').symlink_to(KIT)                    # the cards say ~/pigeon-kit
+            env = dict(os.environ, HOME=str(home))
+            r = subprocess.run([bash, '-c', 'umask 022; ' + hook[0]], env=env, input='https://example.invalid/hook\n',
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            pigeon_home = home / '.config' / 'pigeon'
+            self.assertEqual((pigeon_home / 'webhook.url').read_text().strip(), 'https://example.invalid/hook')
+            self.assertEqual(cli.loose_permissions(pigeon_home), [])
+
+    def test_without_a_mailbox_the_sentinel_says_so_and_the_tables_do_not_call_it_a_refusal(self):
+        """`pigeon sentinel ensure|status|test-notify` with nothing set up is exit 1, `no peers configured yet`: not the 4 of
+        a refusal. The rows that list the reasons for a 4 must not claim otherwise, and the case has a row of its own."""
+        from helpers import run_cli
+        with tempfile.TemporaryDirectory() as tmp:
+            for cmd in ('ensure', 'status', 'test-notify'):
+                code, _, err = run_cli(Path(tmp) / 'nothing-yet', 'sentinel', cmd)
+                self.assertEqual(code, 1, cmd)
+                self.assertIn('no peers configured yet', err, cmd)
+        rows = re.findall(r'<tr>(.*?)</tr>', self.text, re.S)
+        four = [r for r in rows if '<code>pigeon sentinel ensure</code> 結束碼 4' in r]
+        one = [r for r in rows if 'no peers configured yet' in r and '結束碼 1' in r]
+        self.assertEqual((len(four), len(one)), (1, 1))
+        self.assertNotIn('還沒有任何信箱', four[0])
+        shared = [l for l in (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8').splitlines()
+                  if l.startswith('| `pigeon sentinel ensure` 結束碼 4')]
+        self.assertEqual(len(shared), 1)
+        self.assertNotIn('還沒有任何信箱', shared[0])
+
+    def test_the_security_document_names_the_archives_the_outbound_check_opens_and_the_limit_it_keeps(self):
+        """SECURITY.md teaches what the scan looks into; the list is the one in guard.py, and so is the size it stops at."""
+        from pigeon_kit import guard
+        source = (KIT / 'pigeon_kit' / 'guard.py').read_text(encoding='utf-8')
+        opened = re.search(r'lower\.endswith\(\(([^)]*)\)\)', source)
+        self.assertIsNotNone(opened)
+        exts = set(re.findall(r"'(\.[a-z0-9.]+)'", opened.group(1)))
+        self.assertTrue({'.tgz', '.tar.gz'} <= exts, exts)
+        text = (KIT / 'SECURITY.md').read_text(encoding='utf-8')
+        for ext in sorted(exts):
+            self.assertIn('`%s`' % ext, text, ext)
+        self.assertIn('解開後合計上限 %d MB' % (guard.ARCHIVE_SCAN_LIMIT // 1_000_000), text)
+        for path in MANUALS:                                       # the pages say the members are scanned, one level deep
+            self.assertIn('tar、zip 裡面的檔也掃', path.read_text(encoding='utf-8'), path.name)
+
+    def test_the_exit_code_of_wait_comes_with_the_time_it_takes(self):
+        """`pigeon sentinel wait` says the sentinel is down only after it has failed to start one for wait_down_s."""
+        from pigeon_kit.sentinel_rules import Settings
+        self.assertEqual(Settings().wait_down_s, 180)
+        for path in MANUALS:
+            rows = re.findall(r'<tr>(.*?)</tr>', path.read_text(encoding='utf-8'), re.S)
+            about = [r for r in rows if 'PIGEON_SENTINEL_DOWN' in r or r.startswith('<td><code>5</code>')]
+            if path == MANUAL_OWNER:
+                self.assertGreaterEqual(len(about), 1, path.name)   # the row of the exit codes (the guest page has no code 5)
+            for r in about:
+                self.assertIn('連續約 3 分鐘', r, path.name)
+        shared = [l for l in (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8').splitlines()
+                  if l.startswith('結束碼：') or 'PIGEON_SENTINEL_DOWN' in l]
+        self.assertEqual(len(shared), 2)
+        for l in shared:
+            self.assertIn('連續約 3 分鐘', l)
+
+    def test_a_mailbox_with_a_channel_of_its_own_is_tested_with_peer(self):
+        for path in (MANUAL_OWNER, KIT / 'PLAYBOOK.md'):
+            self.assertRegex(path.read_text(encoding='utf-8'), r'test-notify --peer\b', path.name)
+
+    def test_the_help_of_send_does_not_contradict_the_scope_check(self):
+        send = subparsers(cli.build_parser())['send']
+        helps = [a.help for a in send._actions if '--allow-clone-path' in a.option_strings]      # noqa: SLF001
+        self.assertEqual(len(helps), 1)
+        self.assertNotIn('does not stop it', helps[0])
+        self.assertIn('scoped', helps[0])
+
+
+class ManualsTogetherTests(unittest.TestCase):
+    """The two manuals are two files and one design. A change to the shared part that reaches only one of them fails here."""
+
+    @staticmethod
+    def parts(path):
+        """(style blocks, script blocks with the page's own parts blanked out, STORE keys, how many were blanked)."""
+        text = path.read_text(encoding='utf-8')
+        styles = re.findall(r'<style[^>]*>(.*?)</style>', text, re.S)
+        scripts = re.findall(r'<script[^>]*>(.*?)</script>', text, re.S)
+        keys, n_rules, n_store, plain = [], 0, 0, []
+        for script in scripts:
+            keys += re.findall(r"var STORE = '([^']+)';", script)
+            script, r = re.subn(r'var RULES = \{.*?\n  \};', 'var RULES = {};', script, flags=re.S)
+            script, s = re.subn(r"var STORE = '[^']+';", "var STORE = '';", script)
+            n_rules, n_store = n_rules + r, n_store + s
+            plain.append(script)
+        return styles, plain, keys, (n_rules, n_store)
+
+    def test_they_share_one_style_sheet_and_one_script(self):
+        guest, owner = self.parts(MANUAL), self.parts(MANUAL_OWNER)
+        for name, page in (('guest', guest), ('owner', owner)):
+            self.assertEqual(page[3], (1, 1), 'the %s page: one RULES table and one STORE key, nothing else is its own' % name)
+            self.assertEqual(len(page[0]), 1, 'the %s page: one style sheet' % name)
+        self.assertEqual(len(guest[1]), len(owner[1]), 'the pages carry a different number of scripts')
+        self.assertEqual(guest[0], owner[0], 'the style sheets differ: a colour or a layout rule was changed in one page only')
+        self.assertEqual(guest[1], owner[1], 'the scripts differ apart from the field rules and the storage key')
+
+    def test_each_page_saves_the_readers_details_under_its_own_key(self):
+        """Opened from the same place, two pages with one key would overwrite each other's fields."""
+        guest, owner = self.parts(MANUAL), self.parts(MANUAL_OWNER)
+        self.assertEqual(len(guest[2]), 1)
+        self.assertEqual(len(owner[2]), 1)
+        self.assertNotEqual(guest[2], owner[2])
+
+
+class TemplateTests(MailboxCase):
+    def setUp(self):
+        super().setUp()
+        self.make_mailbox()
+
+    def test_example_policy_allows_exactly_a_fixed_format_status_letter(self):
+        policy = json.loads((KIT / 'templates' / 'policy.example.json').read_text(encoding='utf-8'))
+        self.assertTrue(policy['auto']['allow'])
+        state = self.alice.home / 'state' / 'demo'
+        state.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(KIT / 'templates' / 'policy.example.json'), str(state / 'policy.json'))
+        good = self.alice.write('good.md', '摘要：第 3 輪完成\n進度：3 / 10（30%）\n開始：2026-12-01 09:00\n'
+                                           '預估結束：2026-12-03 18:30\n')
+        self.assertIn('sent ', self.alice.ok('send', 'demo/hello', 'status-auto-r3', '-', good, '--auto'))
+        free = self.alice.write('free.md', '摘要：第 4 輪完成\n順便說一下，結果出來了，你看看。\n')
+        code, o, e = self.alice.run('send', 'demo/hello', 'status-auto-r4', '-', free, '--auto')
+        self.assertEqual(code, 1)
+        self.assertIn('does not match', e)
+
+    def test_example_policy_does_not_let_a_free_text_summary_through(self):
+        """The summary line is a line of the letter like the others, and the only place of an A-level letter where words
+        of the writer's own could stand: the example accepts a few fixed sentences there, not any sentence."""
+        state = self.alice.home / 'state' / 'demo'
+        state.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(KIT / 'templates' / 'policy.example.json'), str(state / 'policy.json'))
+        rest = '進度：5 / 10（50%）\n開始：2026-12-01 09:00\n預估結束：2026-12-03 18:30\n'
+        free = self.alice.write('free-summary.md', '摘要：這次實驗的分數是 82，內部主機 gpu-7 上跑的。\n' + rest)
+        code, o, e = self.alice.run('send', 'demo/hello', 'status-auto-r5', '-', free, '--auto')
+        self.assertEqual(code, 1)
+        self.assertIn('does not match', e)
+        fixed = self.alice.write('fixed-summary.md', '摘要：第 5 輪執行中\n' + rest)
+        self.assertIn('sent ', self.alice.ok('send', 'demo/hello', 'status-auto-r5', '-', fixed, '--auto'))
+
+    def invitation(self, url, commit):
+        return self.alice.ok('invite', 'demo', '--github-user', 'bob-gh', '--project', 'hello', '--kit-url', url,
+                             '--kit-commit', commit)
+
+    def test_invitation_renders_completely(self):
+        text = self.invitation('https://example.invalid/pigeon-kit.git', 'ab' * 20)
+        self.assertNotIn('{{', text)
+        for needle in (str(self.bare), '--alias demo', '--me bob', 'bob-gh', 'demo/hello', 'MANUAL.html'):
+            self.assertIn(needle, text)
+        lines = [ln.strip() for ln in text.splitlines()]
+        want = INSTALL.splitlines()[0].replace('"$KIT_URL"', 'https://example.invalid/pigeon-kit.git').replace('$KIT_COMMIT', 'ab' * 20)
+        self.assertEqual(lines.count(want), 1)
+
+    def test_step_one_of_the_invitation_works_as_printed_when_it_is_pasted_in_one_go(self):
+        """The reader copies the whole block of step 1. With the right commit it ends with a `pigeon` that runs. With a commit that
+        is not in the repository, or with an older kit in the way, it stops there: nothing is run, nothing is linked, and no
+        version is printed that would look like a success."""
+        with kit_copy(self.tmp, name='kit-source') as source:
+            commit = git(source, 'rev-parse', 'HEAD').strip()
+            bare = self.tmp / 'kit.git'
+            subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
+
+            def step_one(home, commit):
+                blocks = re.findall(r'```bash\n(.*?)```', self.invitation(bare.as_uri(), commit), re.S)
+                block = textwrap.dedent(blocks[0])
+                self.assertIn('git clone -n', block)
+                self.assertIn('pigeon --version', block)
+                home.mkdir(exist_ok=True)
+                return subprocess.run(['bash'], input=block, env=shell_env(home, LC_ALL='C'), capture_output=True, text=True,
+                                      cwd=str(home))
+
+            r = step_one(self.tmp / 'reader', commit)
+            self.assertEqual((r.returncode, r.stdout), (0, 'pigeon-kit %s\n' % self.version()), r.stderr)
+            r = step_one(self.tmp / 'another-reader', 'ab' * 20)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(r.stdout, '')
+            self.assertIn(NO_SUCH_COMMIT, r.stderr)
+            self.assertEqual([p.name for p in (self.tmp / 'another-reader' / 'pigeon-kit').iterdir()], ['.git'])
+            self.assertFalse((self.tmp / 'another-reader' / '.local').exists())
+
+            home, marker = self.tmp / 'a-third-reader', self.tmp / 'the older kit ran'
+            older = home / 'pigeon-kit' / 'bin' / 'pigeon'
+            older.parent.mkdir(parents=True)
+            older.write_text('#!/bin/sh\n: > "%s"\necho pigeon-kit 0.0.1\n' % marker, encoding='utf-8')
+            older.chmod(0o755)
+            r = step_one(home, commit)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual((r.stdout, marker.exists(), (home / '.local').exists()), ('', False, False))
+            self.assertIn('already exists', r.stderr)
+
+    @staticmethod
+    def version():
+        from pigeon_kit import __version__
+        return __version__
+
+    def test_the_mailbox_repository_template_names_both_sides(self):
+        readme = (self.alice.box / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('alice', readme)
+        self.assertIn('bob', readme)
+        self.assertNotIn('{{', readme)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Launcher for pigeon-kit. The `pigeon_kit` package is loaded from the kit's own directory by explicit path; neither
+the kit directory, this `bin` directory nor the current directory is on sys.path. A stray file in any of them (a
+`json.py` next to the kit that is not part of its commit, one in the folder you happen to be in) therefore cannot take
+the place of a standard module.
+
+Compiled Python is never used for the kit's own code either: what runs is the source of the commit, not a `.pyc`
+that somebody left in a `__pycache__` folder next to it (Python trusts such a file when its recorded time and size
+match the source; a plain `git status` does not show it, because the kit's .gitignore hides it, but `pigeon verify`
+does)."""
+import importlib.util
+import os
+import sys
+
+_here = os.path.dirname(os.path.realpath(__file__))
+_kit = os.path.dirname(_here)
+sys.path[:] = [p for p in sys.path if p not in ('', '.', _here, _kit)]
+sys.dont_write_bytecode = True
+
+# The standard library is imported first, from its own compiled files: with the cache prefix below set, every module
+# that is imported later is compiled from its source on each run, which is about three times slower to start. A module
+# that is missing from this list, or from this Python, only costs that time once; tests/test_hardening.py checks the list.
+_STDLIB = ('argparse', 'array', 'ast', 'atexit', 'base64', 'binascii', 'bisect', 'bz2', 'calendar', 'collections',
+           'concurrent.futures', 'contextlib', 'copy', 'copyreg', 'dataclasses', 'datetime', 'dis', 'email.message',
+           'enum', 'errno', 'fcntl', 'filecmp', 'fnmatch', 'functools', 'gettext', 'grp', 'hashlib', 'http.client',
+           'inspect', 'ipaddress', 'json', 'linecache', 'locale', 'logging', 'lzma', 'math', 'opcode', 'pathlib',
+           'pwd', 'quopri', 'random', 're', 'select', 'selectors', 'shlex', 'shutil', 'signal', 'socket', 'ssl', 'stat',
+           'string', 'struct', 'subprocess', 'tarfile', 'tempfile', 'textwrap', 'threading', 'time', 'token',
+           'tokenize', 'traceback', 'typing', 'unicodedata', 'urllib.error', 'urllib.parse', 'urllib.request',
+           'weakref', 'zipfile', 'zlib')
+for _name in _STDLIB:
+    try:
+        __import__(_name)
+    except ImportError:
+        pass
+sys.pycache_prefix = os.path.join(os.devnull, 'pigeon-no-bytecode')      # a place that cannot exist: no .pyc is read
+
+_pkg = os.path.join(_kit, 'pigeon_kit')
+_spec = importlib.util.spec_from_file_location('pigeon_kit', os.path.join(_pkg, '__init__.py'),
+                                               submodule_search_locations=[_pkg])
+_mod = importlib.util.module_from_spec(_spec)
+sys.modules['pigeon_kit'] = _mod
+_spec.loader.exec_module(_mod)
+
+from pigeon_kit.cli import main  # noqa: E402
+
+if __name__ == '__main__':
+    sys.exit(main())
