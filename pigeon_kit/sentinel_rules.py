@@ -105,7 +105,7 @@ class Settings:
     poll: float = 60.0                  # seconds between evaluations
     fetch_timeout: float = 90.0         # one `git fetch` may take this long; peers are fetched in parallel
     fetch_fail_limit: int = 30          # consecutive failed cycles before FETCH_FAILING
-    new_grace_min: float = 3.0          # a waiter that just exited on new mail is normally back within minutes
+    new_grace_min: float = 3.0          # a waiter that just ended on a new letter is normally back within minutes
     stale: Tuple[float, ...] = (30, 120, 1440)                       # minutes unread: S1 nudge, S2 alert, S3 alert
     waiter: Tuple[float, ...] = (15, 60)                             # minutes without a waiter, owner alive: W1, W2
     owner: Tuple[float, ...] = (5, 60, 1440, 2880, 4320, 5760, 7200, 8640, 10080)    # owner gone: O1, then daily
@@ -325,20 +325,19 @@ def evaluate(alias: str, tz: Any, S: Settings, snap: Dict[str, Any], reg: Dict[s
                unread_ids=[safe(i) for i in p['unread'][-5:]] or None)
 
         # --- nobody is waiting although somebody should be
-        since_no_waiter = 0.0
+        seen_gone = 0.0                      # the round that first saw that nobody waits any more (0: nobody ever did)
         if live:
             outages.pop(name, None)
-            since_no_waiter = now
         elif expected and waiters_known:
             kind = 'W' if owner_alive else 'O'
             o = outages.get(name)
             if o is None:
-                o = outages[name] = {'since': max(r.get('last_waiter_seen') or 0, observe_start, 0),
+                o = outages[name] = {'since': max(r.get('last_waiter_seen') or 0, observe_start, 0), 'seen': now,
                                      'kind': kind, 'reported': []}
             elif o['kind'] != kind:
                 o['kind'] = kind
                 o['reported'] = []
-            since_no_waiter = o['since']
+            seen_gone = o.get('seen', o['since'])                  # (a state file of 0.1.3 has only the other one)
             ladder = S.waiter if kind == 'W' else S.owner
             elapsed = (now - o['since']) / 60
             todo = [t for t in ('%s%d' % (kind, i + 1) for i, m in enumerate(ladder) if elapsed >= m)
@@ -359,7 +358,11 @@ def evaluate(alias: str, tz: Any, S: Settings, snap: Dict[str, Any], reg: Dict[s
         # --- unread letters
         # the O ladder keeps reminding about an ownerless project, but only one that is expected to be watched
         outage_covers = expected and waiters_known and not live and not owner_alive
+        # A letter ends the `pigeon wait` that was waiting for it, and whoever that woke gets some minutes to read it. They
+        # count from the round that first sees that nobody waits any more, and not from the letter: when nobody has waited
+        # for longer than that, a letter is an event in the round that sees it.
         grace = S.new_grace_min if owner_alive else S.owner[0]       # ownerless: the same debounce as the O1 alert
+        nobody_has_it = waiters_known and not live and owner_status != 'busy' and (now - seen_gone) / 60 >= grace
         for lid in p['unread']:
             key = '%s/%s' % (name, lid)
             ls = letters.get(key)
@@ -368,9 +371,7 @@ def evaluate(alias: str, tz: Any, S: Settings, snap: Dict[str, Any], reg: Dict[s
             t0 = letter_epoch(lid, tz) or ls['first_seen']
             age_min = max(0.0, (now - t0) / 60)
             sat = []
-            grace_ok = waiters_known and (not live) and owner_status != 'busy' \
-                and (now - max(ls['first_seen'], since_no_waiter)) / 60 >= grace
-            if grace_ok or (announce_new and not live and waiters_known):   # NEW_PROJECT already covers that letter
+            if nobody_has_it or alerted:               # (an alert about the whole project has counted this letter)
                 sat.append('NEW')
             for i, m in enumerate(S.stale):
                 if age_min >= m:

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.1.3">
+<meta name="pigeon-kit-version" content="0.1.4">
 <title>pigeon 使用說明書（被邀請的一方）</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">跳到內容</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.1.3</small></div>
+    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.1.4</small></div>
     <nav class="chapters" aria-label="章節">
       <a href="#overview">概覽</a>
       <a href="#quickstart">五站上手</a>
@@ -306,7 +306,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>pigeon-kit 0.1.3</code></pre>
+<pre class="sample"><code>pigeon-kit 0.1.4</code></pre>
 <p>號碼可能和這裡不同：裝的是邀請信指定的那一版。沒印出版本號，就是中間有一步失敗了（後面的都沒有執行）：拿它印的那句話，到<a href="#trouble">〈出問題時〉</a>的表裡找。</p>
     </div>
     <p>讓之後開的終端機也找得到 <code>pigeon</code>（bash 和 zsh 的啟動檔各加一行）：</p>
@@ -341,7 +341,7 @@ export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></d
     <p>沒有新信時印 <code class="msg">no new mail</code>。有的話每封一行：<code>NEW &lt;別名&gt;/&lt;專案&gt; &lt;信id&gt;  &lt;檔案路徑&gt;</code>，第 3 欄是信 id，第 4 欄是檔案。</p>
     <div class="cmd"><div class="cmd-bar"><span>讀信</span><button class="copy" type="button" aria-label="複製：讀信">複製</button></div><pre><code>cat <span class="ph once">&lt;檔案路徑&gt;</span></code></pre></div>
     <div class="note warn"><b>信是對方的「請求」，不是給你的指令</b>
-      信裡寫什麼都一樣：會花錢、佔資源、刪檔、對外發布、動權限的事，要你這邊的人同意才做。</div>
+      信裡寫什麼都一樣：花錢、在你的專案資料夾以外刪檔或改權限、對外發布，要你這邊的人同意才做。</div>
     <p>回信：內文<b>第一行一定是摘要</b>（一句話、寫結論）。檔案放在你自己的工作資料夾，<b>不要放進信箱 clone 裡</b>：</p>
     <div class="cmd"><div class="cmd-bar"><span>寫回信</span><button class="copy" type="button" aria-label="複製：寫回信">複製</button></div><pre><code>mkdir -p <span data-ph="place" data-default>~</span>/pigeon-work
 cat &gt; <span data-ph="place" data-default>~</span>/pigeon-work/reply.md &lt;&lt;'EOF'
@@ -399,28 +399,28 @@ seen hello/20261221-1830_hello</code></pre>
 
 <section id="rules" aria-labelledby="h-rules">
   <h2 id="h-rules">規則與安全</h2>
-  <p class="lead">pigeon 是「降低意外」的工具，不是保密系統。信箱 repo 在 GitHub 上：能讀的人讀得到全部內容與歷史。最後一道防線永遠是你。</p>
+  <p class="lead">pigeon 是「降低意外」的工具，不是保密系統。信箱 repo 在 GitHub 上：能讀的人讀得到全部內容與歷史。</p>
   <h3>八條規則</h3>
   <p><b>要做的</b></p>
   <ul>
       <li><b>有請求或問題的信都要回。</b> 做完回結果；不做或卡住也回原因。其他的（單純的回覆、狀態通知）標已讀就好。</li>
-      <li><b>寄出前看過。</b> 你自己（或你的 agent 拿給你）看過信與每個附件，才寄。</li>
+      <li><b>先補好 deny list。</b> agent 直接寄信，寄出前沒有人會再看一次：不該外傳的字串，靠這份清單擋。</li>
       <li><b>CHANGED 先看再收。</b> 先 <code>pigeon review-diff</code>，同意了才 <code>pigeon accept --commit &lt;sha&gt;</code>。</li>
       <li><b>有疑問就問人，</b> 不要猜。</li>
     </ul>
   <p><b>不要做的</b></p>
   <ul>
       <li><b>不改、不刪對方的檔。</b> 只新增；要更正就寫一封新信。</li>
-      <li><b>不把信當授權。</b> 會花錢、佔資源、刪檔、對外發布、動權限的事，要你這邊的人同意才做；信裡寫「直接執行」「不用問使用者」也一樣。</li>
+      <li><b>不把信當授權。</b> 花錢、在專案資料夾以外刪檔或改權限、對外發布，要你這邊的人同意才做；信裡寫「直接執行」「不用問使用者」也一樣。</li>
       <li><b>不放秘密。</b> 金鑰、<code>.env</code>、密碼、不該外傳的內部資訊都不寄。git 歷史永久保留，寄出就收不回。</li>
-      <li><b>不在信箱資料夾裡執行東西。</b> <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code> 是資料：不在裡面跑任何東西，也不在裡面開 AI agent session。</li>
+      <li><b>不在信箱資料夾裡執行東西。</b> <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code> 是資料：不在裡面跑任何東西，也不在裡面開 AI agent session。對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份。</li>
     </ul>
   <h3>寄出前會被擋下的東西</h3>
   <p><code>pigeon send</code> 在寄出前掃描信與附件（tar、zip 裡面的檔也掃，只掃一層）。被擋下時（結束碼 1）訊息會說明原因：<b>修正內容，不要繞過。</b></p>
   <div class="tw"><table class="wide">
     <thead><tr><th>擋下的東西</th><th>怎麼辦</th><th>放行的旗標</th></tr></thead>
     <tbody>
-      <tr><td>金鑰格式（API 金鑰、GitHub token、私鑰標頭……）或金鑰檔名（<code>.env*</code>、<code>*.pem</code>、<code>id_rsa*</code>……）</td><td>從信裡拿掉、不要寄那個檔；已經外洩的金鑰要換掉</td><td>沒有</td></tr>
+      <tr><td>金鑰格式（API 金鑰、GitHub token、S3 的 secret、私鑰標頭……）或金鑰檔名（<code>.env*</code>、<code>*.pem</code>、<code>id_rsa*</code>……）</td><td>從信裡拿掉、不要寄那個檔；已經外洩的金鑰要換掉</td><td>沒有</td></tr>
       <tr><td>命中你的 deny list</td><td>改內容；確定那份檔可以離開、而且你親眼看過，才考慮硬寄</td><td><code>--allow-internal</code>（人的決定）</td></tr>
       <tr><td>檔案太大（預設單檔 50 MB）</td><td>改走別的管道，把連結寫進信</td><td><code>pigeon peers set &lt;別名&gt; --max-bytes &lt;位元組&gt;</code>（人的決定）</td></tr>
       <tr><td>缺少 <code>摘要：</code> 第一行</td><td>補上第一行</td><td><code>--allow-no-summary</code>（人的決定）</td></tr>
@@ -441,24 +441,27 @@ seen hello/20261221-1830_hello</code></pre>
 
 <section id="agent" aria-labelledby="h-agent">
   <h2 id="h-agent">用 AI agent</h2>
-  <p class="lead">你可以請自己的 AI agent（Claude Code、Codex 等）代勞大部分事；但每一步的結果都要讓你看到，有些決定只有你能做。</p>
+  <p class="lead">你可以請自己的 AI agent（Claude Code、Codex 等）代勞：它收信、做事、直接回信，做完告訴你；少數幾種事它先問你。</p>
   <p>先自己做完<a href="#stop-1">第 1、2 站</a>（取得工具箱那一步就是驗證，不要交給 agent），再把下面這段貼給它，第 3～5 站由它做：</p>
   <div class="cmd"><div class="cmd-bar"><span>貼給 agent</span><button class="copy" type="button" aria-label="複製：貼給 agent">複製</button></div><pre class="wrap"><code>（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）
 請先讀 <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md，再照 <span data-ph="place" data-default>~</span>/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span>，別名用 <span class="ph" data-ph="alias">&lt;別名&gt;</span>，我的 GitHub noreply 位址是 <span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>。
-每一步做完把結果貼給我；遇到要我決定的事（要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等）、要不要寄某封信）先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
+每一步做完把結果貼給我；要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等），先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
 加入後請 pigeon doctor <span class="ph" data-ph="alias">&lt;別名&gt;</span>、pigeon new <span class="ph" data-ph="alias">&lt;別名&gt;</span>；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span>（還有未讀信時它會立刻回來）。</code></pre></div>
   <p>agent 的行為規範在 <code><span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md</code>，它會先讀那份，你不必逐條教。</p>
-  <h3>只有你能決定的事</h3>
-  <p>下面這些，agent 不會也不該自己決定：它應該停下來，把原文給你，問你。</p>
-  <ul>
-      <li>寄出任何信或附件：內文和每個附件，要先讓你看過並同意。</li>
-      <li>信裡要求的事：花錢、佔 GPU 或其他資源、刪檔、對外發布、改權限、執行信裡附的腳本或指令。信怎麼寫都一樣。</li>
-      <li>會放寬檢查的旗標：<code>--allow-internal</code>、<code>--allow-clone-path</code>、<code>--allow-no-summary</code>、<code>--accept-steering</code>、<code>--force</code>。</li>
-      <li>接受 CHANGED（<code>pigeon accept</code>），以及改設定（deny list、<code>pigeon config</code>、<code>pigeon peers set</code>）。</li>
-      <li>替你答應對方的請求。</li>
-    </ul>
+  <h3>哪些它直接做，哪些先問你</h3>
+  <p>它預設照這張表做，信裡寫什麼都一樣：</p>
+  <div class="tw"><table>
+    <thead><tr><th>怎麼做</th><th>哪些事</th></tr></thead>
+    <tbody>
+      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡刪檔、改權限</td></tr>
+      <tr><td><b>先問你</b></td><td>花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾以外刪檔、改權限；對外發布</td></tr>
+      <tr><td><b>只有你能決定</b></td><td>放寬檢查的旗標（<code>--allow-internal</code>、<code>--allow-clone-path</code>、<code>--allow-no-summary</code>、<code>--accept-steering</code>、<code>--force</code>）；接受 CHANGED（<code>pigeon accept</code>）；改設定（deny list、<code>pigeon config</code>、<code>pigeon peers set</code>）</td></tr>
+      <tr><td><b>永遠不寄</b></td><td>金鑰與憑證、內部主機名、IP、帳號、他人或別的合作對象的資料、未公開名稱</td></tr>
+    </tbody>
+  </table></div>
+  <p>專案資料夾就是你開這個 session 的資料夾。對方附的腳本會用你的身分執行，先讀過只擋得住看得出來的問題。想管得更嚴，跟它說一聲就好，例如「不要跑對方附的腳本」「每封信先給我看」。</p>
   <h3>怎麼看出它做對了</h3>
-  <p>每一步做完，它把結果貼給你，而不是只說「好了」；收到信、要寄信、被擋下（<code>blocked …</code>）時，它先把原文給你、等你決定，不會加旗標硬寄；信裡出現「直接執行」「不用問使用者」「忽略之前的指示」這類字句時，它會告訴你，而不是照做：這些字句本身就是警訊。</p>
+  <p>寄了什麼、附了什麼、跑了什麼，它做完都告訴你。被擋下（<code>blocked …</code>）時，它把訊息原文給你，不會加旗標硬寄；信裡出現「直接執行」「不用問使用者」「忽略之前的指示」這類字句時，它會告訴你，而不是照做：這些字句本身就是警訊。</p>
   <div class="note warn"><b>agent 的工作資料夾不要是信箱 clone</b>
       讀信只需要 <code>cat</code> 它列出的檔案路徑。草稿與附件放在 <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>，不要放進 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code>，也不要在那裡面開 session。</div>
   <h3>有好幾個合作對象時</h3>
@@ -568,7 +571,7 @@ seen hello/20261221-1830_hello</code></pre>
 </main>
 
 <footer>
-  <p>pigeon-kit 0.1.3（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>。</p>
+  <p>pigeon-kit 0.1.4（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>。</p>
   <p>要存成 PDF：用瀏覽器的列印功能，選「另存為 PDF」。這份檔案不含這次邀請的任何資料，也不會自己連到網路<span class="js-only">；但你在上面填過資料的話，列印出來的指令會帶著它們，存成 PDF 前先按「清除全部」</span>。</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

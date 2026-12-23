@@ -22,6 +22,7 @@ import ast
 import contextlib
 import errno
 import io
+import itertools
 import json
 import marshal
 import os
@@ -733,9 +734,20 @@ class IdentityAndCredentialsTests(Case):
         secret = 'https://alice:%s@github.com/alice/box.git' % SECRET_URL_PART
         self.assertTrue(url_has_credentials(secret))
         self.assertTrue(url_has_credentials('https://%s@github.com/alice/box.git' % SECRET_URL_PART))   # a bare token
+        for bad in ('https://alice:a/%s@h/x', 'https://alice:a?%s@h/x', 'ssh://git:a/%s@h/x', 'ssh://git%%3aa/%s@h/x',
+                    'alice.b:%s@github.com/alice/box.git'):
+            # (a password that has no place in an address: git prints the whole of it. And https:// that was not typed)
+            self.assertTrue(url_has_credentials(bad % SECRET_URL_PART), bad)
         for ok in ('git@github.com:alice/box.git', 'ssh://git@github.com/alice/box.git', 'https://github.com/alice/box.git',
-                   '/srv/box.git', 'file:///srv/box.git'):
+                   '/srv/box.git', 'file:///srv/box.git', 'https://h:8443/@team/box.git', 'https://h:/@team/box.git',
+                   'ssh://h:2222/~/team@work', 'ssh://h%3A2222/~/team@work', 'ssh://[::1]/team@work/box.git',
+                   'h:/home/team@work/box.git', '/srv/a?b=c.git'):
             self.assertFalse(url_has_credentials(ok), ok)
+            self.assertEqual(util.url_may_hold_secret(ok), ok == 'https://h:/@team/box.git', ok)   # (is `h` a server?)
+        for ok in ('https://git.example.org/@team/box.git', 'https://Git.example.org./@team/box.git',
+                   'file:///srv/release%231/a@b?c#d/kit.git'):                                 # (a folder has any name)
+            self.assertFalse(util.url_may_hold_secret(ok), ok)
+            self.assertIsNone(cli.kit_url_problem(ok), ok)
         self.assertEqual(redact_url(secret), 'https://***@github.com/alice/box.git')
         self.assertEqual(redact_url('git@github.com:alice/box.git'), 'git@github.com:alice/box.git')
         text = "fatal: unable to access '%s': Could not resolve host; ssh://git@github.com/x/y" % secret
@@ -754,6 +766,314 @@ class IdentityAndCredentialsTests(Case):
         for ok in ('git@github.com:alice/box.git', 'ssh://git@github.com/alice/box.git'):
             repo.run('remote', 'set-url', 'origin', ok)
             self.assertIn(ok, self.alice.ok('invite', 'demo'))
+
+    def ssh_that_knows(self, *names):
+        """A program `ssh` at the front of PATH that answers `ssh -G [-p <port>] [user@]<name>` as ssh does when
+        ~/.ssh/config gives GitHub these other names, and does nothing else. For another server a name is (name, server[,
+        port]). A name with a user in it holds for that user only, one with a port at its end for that port only. (ssh
+        itself reads the file of the real user, whatever HOME says.)"""
+        folder = self.tmp / 'ssh-bin'
+        folder.mkdir(exist_ok=True)
+        program = folder / 'ssh'
+        entries = [(n + ('22',))[:3] if isinstance(n, tuple) else (n, 'GitHub.com', '22') for n in names]
+        for i, (n, server, port) in enumerate(entries):
+            n += '' if ':' in n else ':*'
+            entries[i] = '%s) h=%s p=%s ;;\n' % (n if '@' in n else '%s|*@%s' % (n, n), server, port)
+        program.write_text('#!/bin/sh\n[ "$1" = -G ] && shift || exit 255\nasked=\n[ "$1" = -p ] && asked=${2#"${2%%%%[1-9]*}"} && shift 2\n'
+                           '[ $# = 1 ] || exit 255\np=22\ncase "$1:$asked" in\n%s*) h=${1#*@} ;;\nesac\n'
+                           'printf "user git\\nhostname %%s\\nport %%s\\nforwardagent no\\n" "$h" "${asked:-$p}"\n'
+                           % ''.join(entries))
+        program.chmod(0o755)
+        gitops.ssh_settings.cache_clear()
+        self.addCleanup(gitops.ssh_settings.cache_clear)
+        return mock.patch.dict(os.environ, {'PATH': '%s%s%s' % (folder, os.pathsep, os.environ['PATH'])})
+
+    def test_an_invitation_carries_an_address_the_other_side_can_use(self):
+        """What git makes of an address with the rules of this machine is not what somebody else can use: it said
+        git@github-work:..., a name from the ~/.ssh/config of somebody with two GitHub accounts."""
+        self.make_mailbox()
+        repo = Repo(self.alice.box, 'main')
+        ssh, web = 'git@github.com:alice/box.git', 'https://github.com/alice/box.git'
+        token, dotted = 'https://alice:%s@github.com/' % SECRET_URL_PART, 'github.com-work'
+        with_query = 'ssh://git@github-work/alice/box.git?token=' + SECRET_URL_PART
+        cases = (                                                   # (given to git, (instead of, git uses), in the invitation)
+            (ssh, ('git@github.com:', 'git@github-work:'), ssh),
+            (ssh, ('git@github.com:', 'https://github.com/'), ssh),                  # the invitation asks for an ssh key ...
+            (web, ('https://github.com/', 'git@github.com:'), ssh),                  # ... so the ssh address goes first
+            (web, ('https://github.com/', token), web),
+            ('gh:alice/box.git', ('gh:', 'git@github.com:'), ssh),                   # nothing without the rule
+            ('gh:alice/box.git', ('gh:', 'git@github-work:'), ssh),
+            ('git@github-work:alice/box.git', None, ssh),                            # no rule: typed like that
+            ('ssh://git@%s/alice/box.git' % dotted, None, ssh),
+            ('ssh://git@github-work%2Falice/%62ox.git', None, ssh),                  # git decodes this one, and not host:path
+            ('git@gitlab.example.org:alice/box.git', None, 'git@gitlab.example.org:alice/box.git'),
+            ('git@gitlab.example.org:alice/box.git', ('git@gitlab.example.org:', 'git@gitlab-work:'),
+             'git@gitlab.example.org:alice/box.git'),
+            (token + 'alice/box.git', (token, 'https://github.com/'), web),
+            ('https://gitlab.example.org/alice/box.git',
+             ('https://', 'https://alice:%s@' % SECRET_URL_PART), 'https://gitlab.example.org/alice/box.git'),
+            (with_query, (with_query, ssh), ssh),
+        )
+        with kit_copy(self.tmp, origin='https://example.invalid/pigeon-kit.git', pushed=True), \
+                self.ssh_that_knows('github-work', 'github.com-work', ('gitlab-work', 'gitlab.example.org')):
+            for given, rule, want in cases:
+                with self.subTest(given=given, rule=rule):
+                    repo.run('remote', 'set-url', 'origin', given)
+                    if rule:
+                        repo.run('config', 'url.%s.insteadOf' % rule[1], rule[0])
+                        self.assertEqual(repo.remote_url(), given.replace(*rule))    # (what git uses)
+                    code, o, e = self.alice.run('invite', 'demo')
+                    self.assertEqual((code, e), (0, ''))
+                    self.assertIn('pigeon join %s --alias demo' % want, o)
+                    self.assertNotIn(SECRET_URL_PART, o)
+                    if rule:
+                        repo.run('config', '--unset-all', 'url.%s.insteadOf' % rule[1])
+            for given, rule in (('gh:alice/box.git', ('gh:', token)),                    # no address without the token
+                                (web, (web, with_query)), (with_query, None),
+                                (ssh + '?token=' + SECRET_URL_PART, None),
+                                ('alice:%s@github.com/alice/box.git' % SECRET_URL_PART, None),
+                                ('https:///alice:%s@github.com/alice/box.git' % SECRET_URL_PART, None)):
+                with self.subTest(given=given, rule=rule):
+                    repo.run('remote', 'set-url', 'origin', given)
+                    if rule:
+                        repo.run('config', 'url.%s.insteadOf' % rule[1], rule[0])
+                    code, o, e = self.alice.run('invite', 'demo')
+                    self.assertEqual((code, o), (1, ''))
+                    self.assertIn('Change it to an address without credentials first', e)
+                    self.assertNotIn(SECRET_URL_PART, e)
+                    if rule:
+                        repo.run('config', '--unset-all', 'url.%s.insteadOf' % rule[1])
+
+    def test_an_invitation_names_the_repository_that_is_used_here_and_no_other(self):
+        """A rule of git can also lead to another place: a server that has moved, or a copy inside this network. The address
+        as it was given may then be the old mailbox, and which one the other side needs is for the sender to say."""
+        self.make_mailbox()
+        repo = Repo(self.alice.box, 'main')
+        old, new = 'https://old.example.org/team/%s.git', 'https://forge.example.org/current/%s.git'
+        repo.run('remote', 'set-url', 'origin', old % 'box')
+        repo.run('config', 'url.%s.insteadOf' % (new % 'box'), old % 'box')
+        with self.ssh_that_knows(), kit_copy(self.tmp, 'moved', old % 'pigeon-kit', pushed=True) as kit:
+            git(kit, 'config', 'url.%s.insteadOf' % (new % 'pigeon-kit'), old % 'pigeon-kit')
+            code, o, e = self.alice.run('invite', 'demo')
+            self.assertEqual(code, 0, e)
+            self.assertIn('pigeon join %s --alias demo' % (new % 'box'), o)
+            self.assertIn('git clone -n %s pigeon-kit &&' % (new % 'pigeon-kit'), o)
+            self.assertNotIn('old.example.org', o)
+            self.assertIn('the address of the mailbox is %s: that is what git uses here' % (new % 'box'), e)
+            self.assertIn('the address of the kit is %s: that is what git uses here' % (new % 'pigeon-kit'), e)
+            self.assertIn('in the place of %s. If' % (old % 'box'), e)
+            self.assertEqual(e.count('warning'), 2)
+            code, o, e = self.alice.run('invite', 'demo', '--kit-url', old % 'pigeon-kit')
+            self.assertEqual((code, e.count('warning')), (0, 1))                      # said by hand: that is the one
+            self.assertIn('git clone -n %s pigeon-kit &&' % (old % 'pigeon-kit'), o)
+        repo.run('config', '--unset-all', 'url.%s.insteadOf' % (new % 'box'))
+        lab = 'git@gitlab.example.org:'
+        repo.run('remote', 'set-url', 'origin', lab + 'team/box.git')
+        repo.run('config', 'url.git@mirror:.insteadOf', lab)
+        for port, want, warnings in (('22', lab, 0), ('2222', 'git@mirror:', 2)):    # one name with two doors: two servers
+            with self.subTest(port=port), self.ssh_that_knows(('mirror', 'gitlab.example.org', port)), \
+                    kit_copy(self.tmp, 'port' + port, 'https://example.invalid/pigeon-kit.git', pushed=True):
+                code, o, e = self.alice.run('invite', 'demo')
+                self.assertEqual((code, e.count('warning')), (0, warnings), e)
+                self.assertIn('pigeon join %steam/box.git --alias demo' % want, o)
+
+    def test_the_address_of_the_kit_in_an_invitation_is_one_the_other_side_can_use(self):
+        self.make_mailbox()
+        Repo(self.alice.box, 'main').run('remote', 'set-url', 'origin', 'git@github.com:alice/box.git')
+        web, ssh = 'https://github.com/alice/pigeon-kit.git', 'git@github.com:alice/pigeon-kit.git'
+        with self.ssh_that_knows('github-work'):
+            for i, (given, rule, want) in enumerate((
+                    (web, ('https://github.com/', 'git@github-work:'), web),         # public: no ssh key needed for this one
+                    (web, ('https://github.com/', 'git@github.com:'), web),
+                    ('gh:alice/pigeon-kit.git', ('gh:', 'https://github.com/'), web),
+                    ('git@github-work:alice/pigeon-kit.git', None, ssh))):
+                with self.subTest(given=given, rule=rule), kit_copy(self.tmp, 'kit%d' % i, given, pushed=True) as kit:
+                    if rule:
+                        git(kit, 'config', 'url.%s.insteadOf' % rule[1], rule[0])
+                    code, o, e = self.alice.run('invite', 'demo')
+                    self.assertEqual((code, e), (0, ''))
+                    self.assertIn('git clone -n %s pigeon-kit &&' % want, o)
+
+    def test_a_server_that_only_this_network_knows_by_that_name_is_pointed_out(self):
+        self.make_mailbox()
+        repo = Repo(self.alice.box, 'main')
+        with self.ssh_that_knows():
+            repo.run('remote', 'set-url', 'origin', 'git@gitserver:team/box.git')
+            with kit_copy(self.tmp, 'one', 'https://example.invalid/pigeon-kit.git', pushed=True):
+                code, o, e = self.alice.run('invite', 'demo')
+            self.assertEqual(code, 0, e)
+            self.assertIn('git@gitserver:team/box.git', o)
+            self.assertRegex(e, r'^warning: the address of the mailbox calls the server `gitserver`: a name without a dot')
+            self.assertEqual(e.count('warning'), 1)
+            repo.run('remote', 'set-url', 'origin', 'git@gitlab.example.org:team/box.git')
+            with kit_copy(self.tmp, 'two', 'git@gitserver:team/pigeon-kit.git', pushed=True):
+                code, o, e = self.alice.run('invite', 'demo')
+            self.assertRegex(e, r'^warning: the address of the kit calls the server `gitserver`')
+            self.assertEqual(e.count('warning'), 1)
+            with kit_copy(self.tmp, 'three', 'https://example.invalid/pigeon-kit.git', pushed=True):
+                for numbers in ('ssh://git@[2001:db8::1]/team/box.git', 'ssh://192.0.2.1/team/box.git'):    # not a name
+                    repo.run('remote', 'set-url', 'origin', numbers)
+                    code, o, e = self.alice.run('invite', 'demo')
+                    self.assertEqual((code, e), (0, ''))
+                    self.assertIn('pigeon join %s --alias demo' % numbers, o.replace("'", ''))
+
+    def test_the_identity_rule_holds_for_github_by_whatever_name_this_machine_has_for_it(self):
+        """With a second account GitHub is `github-work` here. The rule that its commits carry a noreply address was off then,
+        without a word: `auto` did not see that this is GitHub."""
+        peer, repo = self.github_clone()
+        with self.ssh_that_knows('github-work', 'github.com-work'):
+            for address in ('git@%s:someone/box.git' % name for name in ('github-work', 'github.com-work')):
+                repo.run('remote', 'set-url', 'origin', address)
+                self.assertIn('bob@example.invalid', noreply_problem(peer, repo) or '', address)
+            repo.run('remote', 'set-url', 'origin', 'git@gitserver:someone/box.git')
+            self.assertIsNone(noreply_problem(peer, repo))                              # another server is another server
+            repo.run('remote', 'set-url', '--push', 'origin', 'git@github-work:someone/box.git')
+            self.assertIn('bob@example.invalid', noreply_problem(peer, repo) or '')     # only pushed there
+            repo.run('remote', 'set-url', '--push', 'origin', 'git@gitserver:someone/box.git')
+            repo.run('remote', 'set-url', 'origin', 'gh:someone/box.git')
+            repo.run('config', 'url.git@github-work:.insteadOf', 'gh:')
+            self.assertIn('bob@example.invalid', noreply_problem(peer, repo) or '')     # only fetched there, by a rule
+            repo.run('config', '--unset-all', 'remote.origin.pushurl')
+            repo.run('config', '--unset-all', 'url.git@github-work:.insteadOf')
+        with self.ssh_that_knows('git@work'):                                           # an entry for that user alone
+            repo.run('remote', 'set-url', 'origin', 'git@work:someone/box.git')
+            self.assertIn('bob@example.invalid', noreply_problem(peer, repo) or '')
+            repo.run('remote', 'set-url', 'origin', 'work:someone/box.git')
+            self.assertIsNone(noreply_problem(peer, repo))
+            repo.run('remote', 'set-url', 'origin', 'git@github.com:someone/box.git')
+            repo.run('config', 'url.git@gitlab.example.org:.insteadOf', 'git@github.com:')
+            self.assertIsNone(noreply_problem(peer, repo))                              # nothing of it goes to GitHub
+            repo.run('config', '--unset-all', 'url.git@gitlab.example.org:.insteadOf')
+        with self.ssh_that_knows(('other', '2001:db8::1')):                             # (a number is not a name without a dot)
+            repo.run('config', 'url.git@other:.insteadOf', 'git@github.com:')
+            self.assertIsNone(noreply_problem(peer, repo))
+            repo.run('config', '--unset-all', 'url.git@other:.insteadOf')
+        with self.ssh_that_knows():                                                     # a rule of git, and ssh knows nothing
+            repo.run('remote', 'set-url', 'origin', 'git@github.com:someone/box.git')
+            repo.run('config', 'url.git@elsewhere:.insteadOf', 'git@github.com:')
+            self.assertEqual(repo.remote_url(), 'git@elsewhere:someone/box.git')
+            self.assertIn('bob@example.invalid', noreply_problem(peer, repo) or '')
+            repo.run('config', '--unset-all', 'url.git@elsewhere:.insteadOf')
+        repo.run('config', 'url.git@gitlab.example.org:.insteadOf', 'git@github.com:')
+        with self.ssh_that_knows():
+            self.assertIsNone(noreply_problem(peer, repo))
+        with self.ssh_that_knows() as env, mock.patch.dict(env, {'PATH': str(self.tmp / 'no-ssh')}), \
+                mock.patch.object(Repo, 'remote_url', return_value='git@gitlab.example.org:someone/box.git'), \
+                mock.patch.object(Repo, 'push_urls', return_value=[]), \
+                mock.patch.object(Repo, 'given_url', return_value='git@github.com:someone/box.git'):
+            self.assertEqual(repo.remote_hosts(), ['gitlab.example.org', 'github.com'])    # ssh cannot say: it could be GitHub
+
+    def test_the_identity_rule_holds_in_whatever_way_the_address_is_written(self):
+        """For git ssh://git@github.com%2Fsomeone/box.git leads to GitHub, and `auto` saw another server there. What cannot be
+        the name of a server counts as GitHub as well: nobody knows where that leads to."""
+        peer, repo = self.github_clone()
+        with self.ssh_that_knows('GitHub-Work', '_gh', 'be:e:f:*', 'beef', ('dot', 'github.com.')):
+            for address in ('git@_gh:someone/box.git', 'git@[be:e:f]:someone/box.git', 'git@-gh:someone/box.git',
+                            'ssh://git@beef:%s22/someone/box.git' % ('0' * 19), 'ssh://git@beef:%2022/someone/box.git',
+                            'ssh://git@beef:99999/someone/box.git', 'ssh://git@cafe:99999/someone/box.git', 'git@dot:someone/box.git',
+                            'ssh://git@github.com%2Fsomeone/box.git', 'ssh://git@%67ithub.com/someone/box.git',
+                            'ssh://git@github.com%3A443/someone/box.git', 'git@[github.com]:someone/box.git',
+                            '[git@github.com:22]:someone/box.git', 'ssh://git@[github.com]:22/someone/box.git',
+                            'a@b@github.com:someone/box.git', 'git@github.com.:someone/box.git', 'git@GitHub-Work:someone/box.git',
+                            'https://%67ithub.com/someone/box.git', 'https:///github.com/someone/box.git',
+                            'https://github.com./someone/box.git', 'https://alice:a%2Fb@github.com/someone/box.git',
+                            'https::https://github.com/someone/box.git', 'https://\uff47ithub.com/someone/box.git',
+                            'ssh://git@github.com?x/someone/box.git'):
+                with self.subTest(address):
+                    repo.run('remote', 'set-url', 'origin', address)
+                    self.assertIn('bob@example.invalid', noreply_problem(peer, repo) or '')
+            for address in ('https://gitlab.example.org./github.com/box.git', 'ssh://git@gitlab.example.org/x%40github.com/box.git',
+                            'ssh://git@[2001:db8::1]:22/box.git', 'https://[2001:db8::1]/box.git', '/srv/github.com/box.git',
+                            'https://user%40github.com@gitlab.example.org/box.git', 'file:///srv/github.com/box.git',
+                            'git@gitserver:github.com/box.git'):
+                with self.subTest(address):
+                    repo.run('remote', 'set-url', 'origin', address)
+                    self.assertIsNone(noreply_problem(peer, repo))
+
+    def test_asking_ssh_for_a_server_never_gets_in_the_way(self):
+        with self.ssh_that_knows('github-work', ('dot', 'GitLab.example.org.')):
+            for address, answer in (
+                    ('git@dot:o/r.git', ('gitlab.example.org', 'ssh://git@gitlab.example.org.:22/~/o/r.git', True)),
+                    ('git@github-work:o/r.git', ('github.com', 'ssh://git@github.com:22/~/o/r.git', True)),
+                    ('github-work:/o/r.git', ('github.com', 'ssh://git@github.com:22/o/r.git', True)),
+                    ('ssh://git@github-work:2222/o/r.git', ('github.com', 'ssh://git@github.com:2222/o/r.git', True)),
+                    ('ssh://%67it@github%2Dwork/o/%72.git', ('github.com', 'ssh://git@github.com:22/o/r.git', True)),
+                    ('ssh://git@github-work%2Fo/r.git', ('github.com', 'ssh://git@github.com:22/o/r.git', True)),
+                    ('ssh://git@github-work/~/o/r.git', ('github.com', 'ssh://git@github.com:22/~/o/r.git', True)),
+                    ('git@github-work:~bob/r.git', ('github.com', 'ssh://git@github.com:22/~bob/r.git', True)),
+                    ('git@github-work:o/%72.git', ('github.com', 'ssh://git@github.com:22/~/o/%2572.git', True)),
+                    ('git@gitlab.example.org:o/r.git',
+                     ('gitlab.example.org', 'ssh://git@gitlab.example.org:22/~/o/r.git', True)),
+                    ('git@[2001:db8::1]:o/r.git', ('2001:db8::1', 'ssh://git@[2001:db8::1]:22/~/o/r.git', True)),
+                    ('git@elsewhere:o/r.git', ('elsewhere', 'ssh://git@elsewhere:22/~/o/r.git', False))):
+                self.assertEqual(gitops.by_its_server(address), answer)
+            with mock.patch.object(gitops.subprocess, 'run', side_effect=AssertionError('asked')):
+                for odd in ('-oProxyCommand=x', '', 'a b', 'x;y', 'host\n', 'user:word@host', '-l@host', 'a@-v'):
+                    self.assertEqual(gitops.ssh_settings(odd), {})                    # not a name: ssh does not get to see it
+                for address, host, certain in (
+                        ('https://github-work/o/r.git', 'github-work', False), ('https://example.org/r.git', 'example.org', True),
+                        ('/srv/github-work/r.git', None, True), ('git@github.com:o/r.git', 'github.com', True),
+                        ('ssh://u:word@github-work/r.git', 'github-work', False)):
+                    self.assertEqual(gitops.by_its_server(address), (host, address, certain))  # nothing to ask ssh about
+                self.assertTrue(gitops.by_its_server('https://[::1]/o/r.git').certain)    # (a number is not a name)
+            with mock.patch.object(gitops.subprocess, 'run', side_effect=OSError('asked')) as ask:
+                rnd, asked = random.Random(20261223), 0
+                for i in range(4000):            # what the noreply rule takes for the name of a server is a name to ask about
+                    name = ''.join(rnd.choices('az09_-.:+@% ', k=rnd.randint(1, 4)))
+                    if util.PLAIN_SERVER_RE.match(name):
+                        asked += 1
+                        gitops.ssh_settings('git@' + name, str(i))
+                        self.assertEqual(ask.call_count, asked, name)
+                self.assertGreater(asked, 400)
+        for problem in (FileNotFoundError('ssh'), subprocess.TimeoutExpired('ssh', 10)):
+            gitops.ssh_settings.cache_clear()
+            with mock.patch.object(gitops.subprocess, 'run', side_effect=problem):
+                self.assertEqual(gitops.by_its_server('git@github-work:o/r')[0], 'github-work')
+        for code, text in ((255, b'hostname x\nuser git\nport 22\n'), (0, b'hostname x\n')):
+            gitops.ssh_settings.cache_clear()
+            with mock.patch.object(gitops.subprocess, 'run', return_value=subprocess.CompletedProcess([], code, text, b'')):
+                self.assertEqual(gitops.by_its_server('git@github-work:o/r')[0], 'github-work')
+
+    def test_two_addresses_are_one_repository_only_when_that_is_certain(self):
+        """Then the invitation may carry the one instead of the other, without a word about it."""
+        lab, web = 'git@gitlab.example.org:o/r.git', 'https://gitlab.example.org/o/r.git'
+        with self.ssh_that_knows('github-work', ('lab', 'gitlab.example.org'), ('lab2', 'gitlab.example.org', '2222'),
+                                 ('gate:443', 'gitlab.example.org'), ('six', '2001:db8::1')):
+            for a, b, want in (
+                    (lab, 'git@lab:o/r.git', True), (lab, 'lab:o/r.git', True), (lab, 'ssh://git@lab/~/o/r.git', True),
+                    (lab, 'git@lab2:o/r.git', False), ('ssh://git@gitlab.example.org:2222/~/o/r.git', 'git@lab2:o/r.git', True),
+                    (lab, 'git@lab:o/other.git', False), (lab, 'git@lab:/o/r.git', False), (lab, 'someone.example.org:o/r.git', False),
+                    ('ssh://git@gitlab.example.org:443/o/r.git', 'ssh://git@gate:443/o/r.git', True),      # (the port decides
+                    ('ssh://git@gitlab.example.org/o/r.git', 'ssh://git@gate/o/r.git', False),             # which server it is)
+                    ('git@gitlab.example.org:o/a%2Db.git', 'ssh://git@lab/~/o/a%2Db.git', False),          # git decodes one
+                    ('git@gitlab.example.org:o/a%2Db.git', 'git@lab:o/a%2Db.git', True),
+                    ('git@gitlab.example.org:/o/a-b.git', 'ssh://git@lab/o/a%2Db.git', True),
+                    (web, 'https://someone@gitlab.example.org/o/r.git', True), (web, lab, False),
+                    ('git@six:o/r.git', 'ssh://git@[2001:db8::1]/~/o/r.git', True),
+                    ('https://github.com/o/r', 'git@github-work:o/r.git', True)):
+                with self.subTest(a=a, b=b):
+                    self.assertIs(cli.one_repository(a, b), want)
+                    self.assertIs(cli.one_repository(b, a), want)
+
+    def test_join_again_finds_its_clone_when_a_rule_of_git_changes_the_address(self):
+        """The second run (another --git-email, say) compared what was typed with what git makes of it, and refused."""
+        self.make_mailbox()
+        address, rules = 'git@github.com:alice/box.git', self.tmp / 'gitconfig'
+        rules.write_text('[url "%s"]\n\tinsteadOf = %s\n' % (self.bare, address))
+        args = ('--alias', 'demo', '--me', 'bob', '--dir', str(self.tmp / 'carol-box'), '--require-noreply', 'yes')
+        carol = Party(self.tmp, 'carol')
+        with mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(rules)}):
+            code, o, e = carol.run('join', address, *args, '--git-email', 'bob@example.invalid')
+            self.assertEqual(code, 4, e)
+            self.assertIn('bob@example.invalid', e)
+            o = carol.ok('join', address, *args, '--git-email', '1+bob@users.noreply.github.com')
+            self.assertIn('reusing the existing clone', o)
+            o = carol.ok('join', str(self.bare), *args, '--git-email', '1+bob@users.noreply.github.com', '--force')
+            self.assertIn('reusing the existing clone', o)                              # typed as git uses it: the same clone
+            code, o, e = carol.run('join', 'git@github.com:alice/other.git', *args, '--force',
+                                   '--git-email', '1+bob@users.noreply.github.com')
+            self.assertEqual(code, 1)
+            self.assertIn('is a clone of git@github.com:alice/box.git, not of git@github.com:alice/other.git', e)
 
     def test_an_invitation_with_placeholders_says_which(self):
         """An invitation that still has to be filled in is not mistaken for a finished one: a kit that is not a clone cannot
@@ -1371,15 +1691,16 @@ class SecretsInAddressesTests(Case):
     """A token is not only the user part of an address: it is also what follows a `?`."""
 
     def test_a_token_in_a_query_string_is_masked_and_refused(self):
-        url = 'https://github.com/alice/box.git?token=%s' % SECRET_URL_PART
-        self.assertTrue(util.url_has_query(url))
-        self.assertTrue(util.url_may_hold_secret(url))
-        self.assertEqual(redact_url(url), 'https://github.com/alice/box.git?***')
-        self.assertEqual(redact_url('https://github.com/alice/box.git#%s' % SECRET_URL_PART), 'https://github.com/alice/box.git#***')
-        self.assertNotIn(SECRET_URL_PART, redact_text("fatal: unable to access '%s': nope" % url))
-        problem = util.repo_url_problem(url)
-        self.assertIsNotNone(problem)
-        self.assertNotIn(SECRET_URL_PART, problem)
+        for start, mark, name in itertools.product(('https://github.com/', 'ssh://git@github.com/', 'git@github.com:'),
+                                                   ('?', '#', '%3F', '%3f', '%23'), ('token=', '')):       # (git decodes a %3F)
+            url = start + 'alice/box.git' + mark + name + SECRET_URL_PART
+            with self.subTest(url):
+                self.assertTrue(util.url_may_hold_secret(url))
+                self.assertEqual(redact_url(url), start + 'alice/box.git' + mark + '***')
+                self.assertNotIn(SECRET_URL_PART, redact_text("fatal: unable to access '%s': nope" % url))
+                problem = util.repo_url_problem(url)
+                self.assertIsNotNone(problem)
+                self.assertNotIn(SECRET_URL_PART, problem)
         for fine in ('git@github.com:alice/box.git', 'https://github.com/alice/box.git', '/srv/a?b#c.git'):
             self.assertIsNone(util.repo_url_problem(fine), fine)                       # a path may hold such characters
         code, o, e = self.bob.run('join', url, '--alias', 'demo', '--me', 'bob', '--dir', str(self.bob.box))
@@ -1390,17 +1711,92 @@ class SecretsInAddressesTests(Case):
         self.assertEqual(code, 1)
         self.assertNotIn(SECRET_URL_PART, o + e)
 
+    def test_a_secret_that_makes_a_broken_address_is_not_passed_on_either(self):
+        """A password with a / or a # in it, a mark in front of the address: git cannot open such an address, but it can be
+        in .git/config all the same, and an invitation is sent on."""
+        for shape, mark in itertools.product(
+                ('https://%s@h/x.git', 'https://alice:%s@h/x.git', 'ssh://git:%s@h/x.git', 'ssh://git%%3A%s@h/x.git',
+                 '"https://alice:%s@h/x.git', '1.https://%s@example.org/x.git', 'git@h:x.git?%s', 'ssh://git@h/x.git%%23%s',
+                 'https://a.b!c/%s@h/x.git'),
+                ('', '/', ':', '@', '?', '#', '%2F', '%3A', '%40', '%3F', '%', '=', "'", ']')):
+            url = shape % ('s3cr3t' + mark + 'T0ken')
+            with self.subTest(url):
+                self.assertTrue(util.url_may_hold_secret(url))
+                self.assertNotRegex(redact_url(url), 's3cr3t|T0ken')
+                said = "'%s/': no. Could not resolve host: %s" % (url, 's3cr3t' if mark else 's3cr3tT0ken')
+                self.assertNotRegex(redact_text(said, [url]), 's3cr3t|T0ken')
+                self.assertIsNotNone(cli.kit_url_problem(url))
+
+    def test_doctor_does_not_pass_on_what_ssh_and_the_server_say_about_an_address(self):
+        """ssh names `user:password@host`, and the server repeats the path alone: neither is a whole address."""
+        self.make_mailbox()
+        ssh = self.tmp / 'ssh-that-talks'
+        ssh.write_text('#!/bin/sh\nfor word; do case "$word" in -*|SendEnv*) ;; *) echo "$word: no" >&2 ;; esac; done\nexit 255\n')
+        ssh.chmod(0o755)
+        repo = Repo(self.alice.box, 'main')
+        with mock.patch.dict(os.environ, {'GIT_SSH_COMMAND': str(ssh), 'GIT_ALLOW_PROTOCOL': 'ssh'}):
+            for address, said in (('ssh://git:%s@gitlab.example.org/r.git?token=%s', ('git:***@gitlab.example.org: no', "'/r.git?***")),
+                                  ('ssh://git@gitlab.example.org/r.git?%s', ('git@gitlab.example.org: no', "'/r.git?***'")),
+                                  ('ssh://git@gitlab.example.org/r.git%%3F%s', ("'/r.git?***'",)),       # (what git decoded)
+                                  ('git@gitlab.example.org:r.git#%s', ("'r.git#***'",)),
+                                  ('ssh://git:a/%s@gitlab.example.org/r.git', ('git:a: no', "/***@gitlab.example.org/r.git'"))):
+                with self.subTest(address):
+                    repo.run('remote', 'set-url', 'origin', address % ((SECRET_URL_PART,) * address.count('%s')))
+                    code, o, e = self.alice.run('doctor', 'demo')
+                    for part in said:
+                        self.assertIn(part, o)
+                    self.assertNotIn(SECRET_URL_PART, o + e)
+                    for command in ('new', 'push'):
+                        code, o, e = self.alice.run(command, 'demo')
+                        self.assertNotEqual(code, 0)
+                        self.assertIn(': no', o + e)
+                        self.assertNotIn(SECRET_URL_PART, o + e)
+                    for call in (lambda: repo.run('ls-remote', 'origin'), lambda: repo._stream(['ls-remote', 'origin'], len)):
+                        with self.assertRaises(PigeonError) as cm:
+                            call()
+                        self.assertIn(': no', str(cm.exception))
+                        self.assertNotIn(SECRET_URL_PART, str(cm.exception))
+                    with mock.patch.object(repo, 'pull'):
+                        self.assertFalse(repo.push_with_retry(tries=1))
+                    self.assertIn(': no', repo.last_push_problem)
+                    self.assertNotIn(SECRET_URL_PART, repo.last_push_problem)
+            with self.assertRaises(PigeonError) as cm:
+                cli.clone_repo('ssh://git:a/%s@gitlab.example.org/r.git' % SECRET_URL_PART, self.tmp / 'nowhere')
+            self.assertIn("/***@gitlab.example.org/r.git': no", str(cm.exception))
+            home = Path(os.environ['HOME'])                             # the same through a rule of git: another address is used
+            rule = '[url "ssh://git:a/%s@gitlab.example.org/"]\n\tinsteadOf = ex:\n' % SECRET_URL_PART
+            (home / 'rule').write_text(rule)
+            with mock.patch.dict(os.environ):
+                del os.environ['GIT_CONFIG_GLOBAL']
+                rules = [(rule, 'nowhere'), ('[includeIf "gitdir:%s/"]\n\tpath = rule\n' % (self.tmp / 'work'), 'work')]
+                if tuple(map(int, re.findall(r'\d+', git(self.tmp, '--version'))[:2])) >= (2, 36):         # (it is new there)
+                    rules.append(('[includeIf "hasconfig:remote.*.url:ex:*"]\n\tpath = rule\n', 'nowhere'))
+                for config, clone in rules:
+                    (home / '.gitconfig').write_text(config)
+                    code, o, e = self.alice.run('join', 'ex:r.git', '--me', 'alice', '--alias', 'other', '--dir', str(self.tmp / clone / 'box'))
+                    self.assertEqual(code, 1)
+                    self.assertIn("/***@gitlab.example.org/r.git': no", e)
+                    self.assertNotIn(SECRET_URL_PART, o + e)
+                (home / '.gitconfig').write_text(rule + '[includeIf "gitdir:~/x/"]\n\tpath = x\n')
+                with self.assertRaises(PigeonError) as cm:              # (git cannot be told to be in a folder that is not there)
+                    cli.clone_repo('ex:r.git', self.tmp / 'not' / 'there')
+            self.assertIn("/***@gitlab.example.org/r.git': no", str(cm.exception))
+        repo.run('config', 'url.git@example.org:.insteadOf', 'ex:')
+        repo.run('remote', 'set-url', 'origin', 'ex:r.git')
+        repo.run('config', 'remote.origin.pushurl', 'ex:p.git')
+        self.assertEqual(repo.addresses(), ['git@example.org:r.git', 'ex:r.git', 'git@example.org:p.git'])
+
     def test_invite_and_doctor_do_not_pass_on_a_token_in_the_query_of_the_remote(self):
         self.make_mailbox()
-        Repo(self.alice.box, 'main').run('remote', 'set-url', 'origin',
-                                         'https://%s:9/box.git?token=%s' % (LOOPBACK, SECRET_URL_PART))
-        code, o, e = self.alice.run('invite', 'demo')
-        self.assertEqual(code, 1)
-        self.assertEqual(o, '')
-        self.assertNotIn(SECRET_URL_PART, o + e)
-        code, o, e = self.alice.run('doctor', 'demo')
-        self.assertNotIn(SECRET_URL_PART, o + e)
-        self.assertIn('holds a user name and password or a token', o)
+        for address in ('https://%s:9/box.git?token=%s', 'https://%s:9/box.git%%3Ftoken=%s'):
+            Repo(self.alice.box, 'main').run('remote', 'set-url', 'origin', address % (LOOPBACK, SECRET_URL_PART))
+            code, o, e = self.alice.run('invite', 'demo')
+            self.assertEqual(code, 1)
+            self.assertEqual(o, '')
+            self.assertNotIn(SECRET_URL_PART, o + e)
+            code, o, e = self.alice.run('doctor', 'demo')
+            self.assertNotIn(SECRET_URL_PART, o + e)
+            self.assertIn('holds a user name and password or a token', o)
 
     def test_a_token_near_the_cut_of_a_git_message_does_not_survive_it(self):
         repo = Repo(self.tmp, 'main')
@@ -1412,6 +1808,14 @@ class SecretsInAddressesTests(Case):
             with self.assertRaises(PigeonError) as cm:
                 repo.run('fetch', 'origin')
         self.assertNotIn(SECRET_URL_PART[:5], str(cm.exception))                      # not even the start of it is left
+
+    def test_what_git_said_is_not_lost_when_the_addresses_cannot_be_told(self):
+        repo = Repo(self.tmp / 'no-clone', 'main')
+        self.assertEqual(repo.addresses(), ['', ''])
+        done = subprocess.CompletedProcess([], 128, '', "no 'https://u:%s@example.org/r.git/'\n" % SECRET_URL_PART)
+        with mock.patch.object(gitops.subprocess, 'run', side_effect=subprocess.TimeoutExpired('git', 9)):
+            self.assertEqual(repo.said(done), "no 'https://***@example.org/r.git/'")
+            self.assertEqual(gitops.rewritten('ex:r.git', self.tmp / 'no-clone'), '')
 
     def test_a_failed_clone_says_what_git_said_without_the_secret(self):
         said = "fatal: repository 'https://u:%s@example.org/r.git/' not found\n" % SECRET_URL_PART
@@ -2220,7 +2624,7 @@ class AddressKeyTests(unittest.TestCase):
                      ('/srv/x/box.git', 'file:///srv/x/box.git'),
                      ('/srv/x/box.git/', '/srv/x//box.git'),
                      ('git@gitlab.example.org:o/r.git', 'ssh://git@gitlab.example.org/~/o/r.git'),
-                     ('git@gitlab.example.org:/o/r.git', 'ssh://git@gitlab.example.org:22/o/r.git'),
+                     ('git@gitlab.example.org:/o/r.git', 'ssh://git@gitlab.example.org/o/r.git/'),
                      ('https://gitlab.example.org/o/r.git', 'https://GITLAB.example.org:443/o/r.git/')):
             with self.subTest(a + ' / ' + b):
                 self.assertEqual(util.address_key(a), util.address_key(b))
@@ -2236,9 +2640,17 @@ class AddressKeyTests(unittest.TestCase):
                      ('git@gitlab.example.org:o/r.git', 'git@gitlab.example.org:o/r'),
                      ('ssh://git@gitlab.example.org:2222/o/r.git', 'ssh://git@gitlab.example.org:2200/o/r.git'),
                      ('ssh://git@gitlab.example.org:2222/o/r.git', 'ssh://git@gitlab.example.org/o/r.git'),
+                     # (`Port`, `Host Lab` or `Host lab.` in ~/.ssh/config can make another server of one of the two)
+                     ('ssh://git@gitlab.example.org:22/o/r.git', 'ssh://git@gitlab.example.org/o/r.git'),
+                     ('git@Lab:o/r.git', 'git@lab:o/r.git'), ('git@gitlab.example.org.:o/r.git', 'git@gitlab.example.org:o/r.git'),
+                     ('https://gitlab.example.org./o/r.git', 'https://gitlab.example.org/o/r.git'),
                      ('git@gitlab.example.org:/o/r.git', 'git@gitlab.example.org:o/r.git'),       # absolute, and below the home
                      ('alice@gitlab.example.org:o/r.git', 'bob@gitlab.example.org:o/r.git'),
-                     ('https://gitlab.example.org/o/r.git', 'git@gitlab.example.org:o/r.git')):
+                     ('https://alice@gitlab.example.org/o/r.git', 'https://bob@gitlab.example.org/o/r.git'),
+                     ('https://gitlab.example.org/o/r.git', 'git@gitlab.example.org:o/r.git'),
+                     ('ssh://git@[2001:db8::1]:2222/o/r.git', 'ssh://git@[2001:db8::1:2222]/o/r.git'),
+                     ('[git@github.com:22]:o/r.git', 'git@github.com:22]:o/r.git'),
+                     ('https::https://github.com/o/r.git', 'https://github.com/o/r.git')):       # (a helper program: who knows)
             with self.subTest(a + ' / ' + b):
                 self.assertNotEqual(util.address_key(a), util.address_key(b))
 
@@ -2256,16 +2668,83 @@ class AddressKeyTests(unittest.TestCase):
 
     def test_what_git_reads_in_another_way_than_a_plain_path_counts_as_it_is_written(self):
         """A relative path is relative to the clone (git runs there, this process does not), git expands a `~` and decodes
-        %XX in a file:// address: the place cannot be told from here, so such addresses are one only when they are the
-        same text."""
+        %XX in an address with :// (and not in host:path): the place cannot be told from here, so such addresses are one only
+        when they are the same text."""
         for a, b in (('box.git', '/work/box.git'), ('~/box.git', '/srv/x/box.git'), ('./box.git', 'box.git'),
                      ('../a/box.git', '../b/box.git'), ('file:///srv/%62ox.git', '/srv/%62ox.git'),
-                     ('file:///srv/%62ox.git', 'file:///srv/box.git')):
+                     ('file:///srv/%62ox.git', 'file:///srv/box.git'),
+                     ('git@gitlab.example.org:o/%62ox.git', 'ssh://git@gitlab.example.org/~/o/%62ox.git'),
+                     ('ssh://git@gitlab.example.org/o/%62ox.git', 'ssh://git@gitlab.example.org/o/box.git')):
             with self.subTest(a + ' / ' + b):
                 self.assertNotEqual(util.address_key(a), util.address_key(b))
         for same in ('box.git', '~/box.git', 'file:///srv/%62ox.git'):
             with self.subTest(same):
                 self.assertEqual(util.address_key(same), util.address_key(same))
+
+
+class TakeApartTests(Case):
+    """Which server an address leads to is worked out in one place, as the program does it that opens the address: git for
+    ssh, git and file addresses, curl for web addresses."""
+
+    def test_the_parts_of_an_address(self):
+        """(What curl makes of a web address was looked up with curl 7.81: which server it asked a proxy for.)"""
+        for url, want in (
+                ('git@github.com:o/r.git', ('ssh', 'git', 'github.com', '', 'o/r.git')),
+                ('ssh://git@github.com%2Fowner/repo.git', ('ssh', 'git', 'github.com', '', '/owner/repo.git')),
+                ('ssh://git@%67ithub.com:22/o/%72.git', ('ssh', 'git', 'github.com', '22', '/o/r.git')),
+                ('git@%67ithub.com:o/%72.git', ('ssh', 'git', '%67ithub.com', '', 'o/%72.git')),     # nothing is decoded here
+                ('ssh://git@[2001:db8::1]:2222/~/x', ('ssh', 'git', '2001:db8::1', '2222', '~/x')),
+                ('ssh://git@h:%s22/x' % ('0' * 5000), ('ssh', 'git', 'h', '0' * 5000 + '22', '/x')),
+                ('ssh://git@h:%20+22/x', ('ssh', 'git', 'h', ' +22', '/x')), ('ssh://h:65536/x', ('ssh', '', 'h:65536', '', '/x')),
+                ('ssh://h:-1/x', ('ssh', '', 'h:-1', '', '/x')), ('ssh://h:+/x', ('ssh', '', 'h:+', '', '/x')),
+                ('[git@github.com:22]:o/r.git', ('ssh', 'git', 'github.com', '22', 'o/r.git')),
+                ('a@b@GitHub-Work:o/r.git', ('ssh', 'a@b', 'GitHub-Work', '', 'o/r.git')),
+                ('https://alice:a%2Fb@%67ithub.com:8443/o/%72.git', ('https', 'alice:a%2Fb', 'github.com', '8443', '/o/%72.git')),
+                ('https:///github.com/o/r.git', ('https', '', 'github.com', '', '/o/r.git')),
+                ('https://[2001:db8::1]:8443/x', ('https', '', '2001:db8::1', '8443', '/x')),
+                ('https://github.com?x', ('https', '', 'github.com', '', '?x')),
+                ('https::https://github.com/o/r.git', ('', '', '?', '', 'https::https://github.com/o/r.git')),
+                ('file://localhost/srv/%62ox.git', ('file', '', '', '', '/srv/box.git')),
+                ('/srv/a:b/%62ox.git', ('', '', '', '', '/srv/a:b/%62ox.git')), ('./a:b', ('', '', '', '', './a:b')),
+                ('box.git', ('', '', '', '', 'box.git')), ('', ('', '', '', '', ''))):
+            with self.subTest(url):
+                self.assertEqual(tuple(util.take_apart(url)), want)
+
+    def said_by_git(self, url):
+        """How git takes an address apart: `fetch-pack --diag-url` prints that and connects to nothing. {}: it refuses it."""
+        r = subprocess.run(['git', '-C', str(self.tmp), 'fetch-pack', '--diag-url', url], stdin=subprocess.DEVNULL,
+                           capture_output=True, env=dict(os.environ, GIT_ALLOW_PROTOCOL='ssh:git:file', GIT_SSH_COMMAND='false'))
+        return dict(re.findall(r'(?s)Diag: (\w+)=(.*?)\n(?=Diag: |\Z)', os.fsdecode(r.stdout))) if r.returncode == 0 else {}
+
+    def test_git_takes_an_address_apart_in_the_same_way(self):
+        git(self.tmp, 'init', '-q')
+        if self.said_by_git('ssh://u@h:22/p').get('userandhost') != 'u@h':
+            self.skipTest('this git says it in other words')
+        rnd = random.Random(20261223)
+        starts = ('ssh://', 'ssh://git@', 'git://', 'git+ssh://', '', 'git@', 'git@h:', 'ssh://git@h/')
+        pieces = ('git', 'h', 'github.com', 'GitHub.com', 'a-b', 'x.y', '@', '@', ':', '/', '/', '~', '[', ']', '%', '%2F', '%2f',
+                  '%40', '%3A', '%5B', '%5D', '%67', '%7E', '%25', '%00', '%zz', '%E5%B0%88', ':22', ':0', ':65536', ':022', '.',
+                  ':+22', ':-0', ': 22', ':%0922', ':%C2%A022', ':-7', ':00000000000000000000022', ':\u0662',
+                  '?', '#', '=', '-', '_', 'o/r.git', '/~/o', ':o/r', '::1', '@[', ']:', '專', "'", '"')
+        compared, bad = 0, []
+        for _ in range(500):
+            url = rnd.choice(starts) + ''.join(rnd.choice(pieces) for _ in range(rnd.randint(1, 7)))
+            said, at = self.said_by_git(url), util.take_apart(url)
+            if not said or at.host == '?' and not at.scheme:             # (fetch-pack does not know of helper programs)
+                continue
+            compared += 1
+            if said['protocol'] == 'file':
+                same = (at.scheme, at.host) == ('', '')
+            else:
+                server, port = said.get('userandhost'), said.get('port')
+                if server is None:                                       # git://: the port is still in it
+                    server, port = util._without_port(said['hostandport'])
+                user, _, host = server.rpartition('@')
+                same = at[1:] == (user, host, '' if port == 'NONE' else port, said['path'])
+            if not same:
+                bad.append((url, said, at))
+        self.assertEqual(bad[:3], [])
+        self.assertGreater(compared, 250)
 
 
 class PushAddressUnknownTests(Case):
@@ -2279,28 +2758,80 @@ class PushAddressUnknownTests(Case):
         self.assertIsNone(mail.push_address_problem(repo))                                   # git can tell: it is fine
 
 
-OLD_USERINFO = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*)(://)([^\s/?#]*)@')
-OLD_QUERY = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*://[^\s?#]*[?#])\S*')
-OLD_URL = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*://[^\s\'"<>`]+')
-
-
-def reference_redact_text(text):
-    """What `redact_text` did before it was made linear in the length of the text: three regular expressions in a row
-    (and no mask for a key outside an address). It stays here as the statement of what everything but a key becomes."""
-    def userinfo(m):
-        secret = util._userinfo_is_secret(m.group(1), m.group(3))
-        return '%s%s***@' % (m.group(1), m.group(2)) if secret else m.group(0)
-    text = OLD_USERINFO.sub(userinfo, text or '')
-    text = OLD_QUERY.sub(r'\1***', text)
-    return OLD_URL.sub(lambda m: util.redact_url(m.group(0)), text)
-
-
 class RedactionTests(unittest.TestCase):
     def test_a_key_in_an_scp_style_address_or_anywhere_in_the_text_is_masked(self):
         text = "fatal: repository 'git@gitlab.example.org:alice/%s/box.git' does not exist" % KEY_GH
         self.assertNotIn(KEY_GH, redact_text(text))
         self.assertNotIn(KEY_GH, redact_text('the header said: token %s, then nothing' % KEY_GH))
         self.assertIn('fatal: repository', redact_text(text))                                # and the rest stays
+
+    def test_the_query_of_an_address_is_masked_whatever_else_is(self):
+        """The mask of a key took the `host:` of the address with it, and what was left did not look like an address."""
+        for start in ('git@secretkey:' + 'aB3dE6gH9jK2' * 3, 'https://example.org/' + KEY_GH, 'git@gitlab.example.org:o/' + KEY_GH):
+            for mark in '?#':
+                with self.subTest(start=start, mark=mark):
+                    address = '%s/box.git%stoken=%s' % (start, mark, SECRET_URL_PART)
+                    for shown in (redact_url(address), redact_text(address), redact_text("fatal: '%s' does not exist" % address)):
+                        self.assertNotIn(SECRET_URL_PART, shown)
+                        self.assertNotIn(KEY_GH, shown)
+
+    def test_a_secret_is_masked_in_every_form_that_git_and_ssh_print(self):
+        shapes = ('https://%s@h/x', 'HTTPS://%s@h/x', 'git@\u4e3b\u6a5f:o/r?%s', 'https://alice:%s@h/x', 'HTTP://a:%s@h', 'https:///a:%s@h/x', 'ssh://git:%s@h/x', 'git:%s@h',
+                  'alice:%s@github.com/o/r.git', 'https:/alice:%s@h/x', 'ssh://git%%3a%s%%40h/x', 'https://a%%3A%s%%40h/x', 'https://%s%%40h', 'h:o/r?%s',
+                  'git@h:o/r#%s', 'https://h/x?%s', 'https://h/x?a=b&c=%s', 'x://h/x#%s', "'/o/r.git?token=%s'",
+                  'o/r%%3Faccess_token=%s', '***:%s@h', 'alice:p@%s@h', 'https://alice:p@%s@h/x',        # (an @ in the password)
+                  'https://alice:p/%s@h/x', 'ssh://git:p@/%s@h/x', 'https://alice:12/%s@h/x', 'a:p?#%s@h',        # (and a /)
+                  'https://a/%s@h/x', 'https://h:9/o/r?token=a@%s', 'h:r?token=a@%s', 'https://a:p?b@%s@h/x',   # (does the ? go
+                  '/o/r?secret_key=' + 'aB3dE6gH9jK2' * 3 + '&token=%s')      # with the user, or the @ with the query?)
+        before = ('', ' ', ' \'', ' "', ' (', '\n', 'fatal: ', '專案 ', ' a:b ', ' ? ', ' *** ', ' https://h/y ', ' a/', '\u200b ')
+        after = ('', '\'', '"', ')', ',', ':', ': no', ' x', '/', '\n', '@', '?', '#x', '專案')
+        rnd = random.Random(20261223)
+        texts = [b + shape % SECRET_URL_PART + a for shape in shapes for b in before for a in after]
+        texts += [' '.join(rnd.sample(texts, 3)) for _ in range(1500)]
+        self.assertEqual([t for t in texts if SECRET_URL_PART in redact_text(t)][:3], [])
+        self.assertEqual([t for t in texts if SECRET_URL_PART in util.shown(t, 999)][:3], [])
+        self.assertEqual([t for t in texts if redact_text(redact_text(t)) != redact_text(t)][:3], [])
+        for shape in ('https://%s@h/x', 'https://a:%s@h/x', 'https://a:/%s@h/x', 'ssh://git:%s@h/x', 'a:%s@h/x', 'git@h:o/r#%s',
+                      'https://h/x?%s'):
+            with self.subTest(shape):                                       # an address on its own can have a space in it
+                self.assertNotIn(SECRET_URL_PART, redact_url(shape % (SECRET_URL_PART + ' ' + SECRET_URL_PART)))
+
+    def test_what_a_secret_of_a_known_address_looks_like_does_not_matter(self):
+        """The words of git about a clone: its addresses are known, and what they hide is hidden there as well."""
+        for address, said, want in (
+                ('ssh://git@h/x/box.git?%s', "'/x/box.git?%s' does not exist", "'/x/box.git?***' does not exist"),
+                ('ssh://git@h/x/box.git%%3Fa%%2Db%s', "'/x/box.git?a-b%s': no", "'/x/box.git?***': no"),
+                ('https://%s#more@h/box.git', 'Could not resolve host: %s', 'Could not resolve host: ***'),
+                ('https://%s/more@h/box.git', 'Could not resolve host: %s', 'Could not resolve host: ***'),
+                ('https://s3cr/%s@h/box.git', 'Could not resolve host: %s', 'Could not resolve host: ***'),
+                ('git@h:x/box.git?a%%2Db%s', "'x/box.git?a%%2Db%s': no", "'x/box.git?a%***': no"),
+                ('https://alice@github.com/alice/box.git', 'denied to alice', 'denied to alice'),      # (it is no secret: the
+                ('git@h:o/r.git', 'o/r.git: %s', 'o/r.git: ' + SECRET_URL_PART), ('', '%s', SECRET_URL_PART)):    # path has it)
+            with self.subTest(address):
+                address, said = (t % ((SECRET_URL_PART,) * t.count('%s')) for t in (address, said))
+                self.assertEqual(redact_text(said, [address]), want)
+                self.assertEqual(redact_text(said.upper(), ['x', address]).lower(), want.lower())
+
+    def test_what_holds_no_secret_is_shown_as_it_is(self):
+        for text in ("fatal: repository 'git@github.com:alice/box.git' does not exist", '專案/files/a?b.txt', 'a@b:c', '',
+                     'fatal: gitlab.example.org:/srv/team@work/box.git', 'files/logo@2x', 'main:dir/a@b',
+                     'To github.com:alice/box.git\n ! [rejected]        main -> main (fetch first)', '摘要：見 issue#12，要改嗎？',
+                     'ssh://git@gitlab.example.org:2222/~/o/r.git', 'https://gitlab.example.org:8443/o/r.git/info/refs',
+                     'git@gitlab.example.org: Permission denied (publickey).', '2026-12-23 08:03 alice@example.invalid',
+                     'ssh: connect to host gitlab.example.org port 22: Connection timed out',
+                     'Are you sure you want to continue connecting (yes/no/[fingerprint])?'):
+            with self.subTest(text):
+                self.assertEqual(redact_text(text), text)
+        for text, want in (("fatal: unable to access 'https://user:pw@example.org/x.git/': nope",
+                            "fatal: unable to access 'https://***@example.org/x.git/': nope"),
+                           ("see https://u@h/p#frag and ssh://git@github.com/o/r.git, then ftp://a:b@c/d?e=f g",
+                            'see https://***@h/p#*** and ssh://git@github.com/o/r.git, then ftp://***@c/d?*** g'),
+                           ('git:pw@h: Permission denied', 'git:***@h: Permission denied'),
+                           ("'/o/r.git?a=https://u:pw@h' is no repository", "'/o/r.git?*** is no repository"),
+                           ('https://u:p?w@h/x#y z', 'https://***?*** z'),
+                           ('https://h/@team/box.git', 'https://***@team/box.git')):         # (rather too much than too little)
+            with self.subTest(text):
+                self.assertEqual(redact_text(text), want)                                    # the rest of it stays
 
     def test_shown_masks_a_key_before_it_cuts(self):
         out = util.shown('x' * 50 + KEY_GH, 60)
@@ -2318,28 +2849,15 @@ class RedactionTests(unittest.TestCase):
                  ('schemes with a host', 'a://a' * (n // 5)), ('a query mark, then schemes', '?' + 'a://' * (n // 4)),
                  ('schemes, a space, the rest', 'a://' * (n // 4) + ' x'), ('schemes between spaces', 'a:// ' * (n // 5)),
                  ('schemes with user parts', 'a://x@' * (n // 6)), ('at signs, then a scheme', 'x@' * (n // 2) + 'a://'),
-                 ('one scheme, long user part', 'a://' + 'b@' * (n // 2)))
+                 ('one scheme, long user part', 'a://' + 'b@' * (n // 2)), ('colons', 'a:' * (n // 2)),
+                 ('coded colons', '%3a' * (n // 3)), ('coded colons, then letters', '%3a' + 'a%3' * (n // 3)),
+                 ('one long password', 'a:' + 'b' * n), ('passwords', 'a:b@/' * (n // 5)), ('query marks', '?a' * (n // 2)),
+                 ('named values', '%3fa=' * (n // 5)), ('a long name', '?' + 'a' * n), ('slashes', 'https:' + '/' * n))
         for name, text in cases:
             t0 = time.time()
             redact_text(text)
             took = time.time() - t0
             self.assertLess(took, 3.0, '%s: %.1f s for %d characters' % (name, took, len(text)))
-
-    def test_the_linear_redaction_says_what_the_three_expressions_said(self):
-        rnd = random.Random(20261222)
-        pieces = ['a', 'b', 'http', 'https', 'git', 'ssh', 'x1', '1', '+', '.', '-', '://', ':', '/', '@', '?', '#', ' ', '"',
-                  "'", '<', '>', '`', 'user', 'pw', '\n', 'host.example', '=', '%', '~', '..', '://', '@', '?']
-        bad = []
-        for _ in range(6000):
-            s = ''.join(rnd.choice(pieces) for _ in range(rnd.randint(1, 18)))
-            if redact_text(s) != reference_redact_text(s):
-                bad.append((s, redact_text(s), reference_redact_text(s)))
-        self.assertEqual(bad[:3], [])
-        for s in ("fatal: unable to access 'https://user:pw@example.org/x.git/': nope",
-                  "fatal: unable to access 'https://host.example/x.git?token=ab'cd': nope",
-                  'see https://u@h/p#frag and ssh://git@github.com/o/r.git, then ftp://a:b@c/d?e=f g',
-                  '1https://u:p@h/x', 'plain text without an address', ''):
-            self.assertEqual(redact_text(s), reference_redact_text(s), s)
 
     def test_shown_masks_the_password_of_an_address_before_it_cuts(self):
         """`shown` is what an error message uses for text that came from elsewhere (a bad trailer, the message of a commit
@@ -3399,6 +3917,8 @@ class TestEnvironmentTests(unittest.TestCase):
                 for away in ('git@github.com:someone/box.git', 'https://example.invalid/box.git'):      # and no git of a test gets out
                     r = subprocess.run(['git', 'ls-remote', away], capture_output=True, text=True, cwd=str(d), env=dict(os.environ, LC_ALL='C'))
                     self.assertRegex(r.stderr, "^fatal: transport '(?:ssh|https)' not allowed$")
+                gitops.ssh_settings.cache_clear()
+                self.assertEqual(gitops.ssh_settings('git@github.com'), {})         # `ssh -G` would read the caller's ~/.ssh/config
                 helpers.restore_env()
                 for k, v in wanted.items():
                     self.assertEqual(os.environ.get(k), v, k)                           # and they are all put back

@@ -17,9 +17,9 @@ from .config import (Config, PROJECT_RE, Peer, TRAILER_RE, all_clone_paths, insi
 from .gitops import Commit, DIFF_LIMIT, PushBlocked, Repo
 from .guard import (Finding, KEYFILE_NAME_RE, check_summary, load_deny, scan_bytes, scan_file, size_finding)
 from .letters import (LETTER_ID_RE, SLUG_RE, format_letter, make_id, parse_tree, steering_files)
-from .util import (PigeonError, address_key, append_text_nofollow, check_plain_path, copy_new, ensure_plain_dir, for_shell,
-                   is_abs, odd_character, parse_offset, read_bounded, read_id_set, read_json, redact_text, redact_url, shown,
-                   write_new, write_text_atomic)
+from .util import (PLAIN_SERVER_RE, PigeonError, address_key, append_text_nofollow, check_plain_path, copy_new,
+                   ensure_plain_dir, for_shell, is_abs, odd_character, on_github, parse_offset, read_bounded, read_id_set,
+                   read_json, redact_text, redact_url, shown, write_new, write_text_atomic)
 
 NOREPLY_SUFFIX = '@users.noreply.github.com'
 NOREPLY_RE = re.compile(r'^(?:[0-9]+\+)?([A-Za-z0-9][A-Za-z0-9_-]{0,38})' + re.escape(NOREPLY_SUFFIX) + r'\Z')
@@ -247,10 +247,12 @@ def push_address_problem(repo: Repo) -> Optional[str]:
 
 def noreply_needed(repo: Repo, mode: str) -> bool:
     """Whether commits of this clone must carry a GitHub noreply address: always with `yes`, never with `no`, and with
-    `auto` when the remote (the address that is fetched from, or any that is pushed to) is on GitHub."""
+    `auto` when the remote (the address that is fetched from, or any that is pushed to) is on GitHub, whatever this
+    machine calls it. A name that no server can have counts as GitHub: where that leads to is not known, and an address
+    that is in the history stays there."""
     if mode == 'no':
         return False
-    return mode == 'yes' or any(h == 'github.com' or h.endswith('.github.com') for h in repo.remote_hosts())
+    return mode == 'yes' or any(on_github(h) or not PLAIN_SERVER_RE.match(h) for h in repo.remote_hosts())
 
 
 def identity_problem(repo: Repo, mode: str, alias: str, clone: Path, rerun: Optional[str] = None,

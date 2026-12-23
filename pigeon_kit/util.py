@@ -13,7 +13,8 @@ import tempfile
 import time
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
+from urllib.parse import unquote
 
 
 class PigeonError(Exception):
@@ -312,6 +313,22 @@ def write_new(path: Any, data: bytes, mode: int = 0o600) -> None:
 
 # ------------------------------------------------------------------------------------------ repository addresses
 
+def _after_its_name(name: str, least: int) -> Tuple[str, str]:
+    """The patterns for a secret that has no format of its own, only a name in front of it: the name (it starts with an `s`,
+    in any case), then what stands between a name and its value in a settings file, JSON, code or a letter, then at least
+    `least` characters that look drawn at random. That is: a digit between two letters (how-to-rotate-it-2026 and
+    /srv/Prod/tenant1 have none), and letters of both cases or nothing but letters and digits. Two things look like it and
+    are not: the name of a secret (s3SecretKeyOfTenantA: it has `key`, `secret` ... in it), and code (a name that goes on
+    with `.x`, `(x` or `[x`). (Two patterns, each starting with a letter as it is: the search skips to the first letters of
+    the patterns, and `(?i:s)` would cost it that.)"""
+    c = '[A-Za-z0-9/+_-]'
+    value = (r'(?!%s*(?i:secret|key|token|cred|passw)|[A-Za-z0-9_]*(?:\??\.[A-Za-z_]|[(\[][!-~]))' % c
+             + '(?=%s*[A-Za-z][0-9]+[A-Za-z])' % c
+             + '(?:(?=[a-z0-9/+_-]*[A-Z])(?=[A-Z0-9/+_-]*[a-z])%s{%d,}|[A-Za-z0-9]{%d,})' % (c, least, least))
+    between = r'''[\s"'`*\\\](:=>,|''' + '\uff1a]+'
+    return 's(?i:%s)' % name[1:] + between + value, 'S(?i:%s)' % name[1:] + between + value
+
+
 # Formats that are very unlikely to be anything but a credential. Deliberately specific: a noisy scanner gets ignored.
 # (The outbound checks of guard.py look for them in everything that is sent; an address is looked at with the same ones.)
 KEY_PATTERNS = (
@@ -325,25 +342,102 @@ KEY_PATTERNS = (
     r'xox[abprs]-[A-Za-z0-9-]{10,}',
     r'AIza[0-9A-Za-z_-]{35}',
     r'-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----',
+    # the secret half of an S3 key pair: 40 random characters, or as many as the maker of an S3-compatible storage liked.
+    # (Next to it there need not be an AKIA... id: with S3-compatible storage that is a name somebody chose.)
+    *_after_its_name('secret[ _-]?access[ _-]?key', 20),
+    *_after_its_name('secret(?:[ _-]?key)?', 30),
 )
 KEY_TEXT_RE = re.compile('|'.join('(?:%s)' % p for p in KEY_PATTERNS))
 KEY_MASK_RE = re.compile('(?:%s)[A-Za-z0-9_-]*' % '|'.join('(?:%s)' % p for p in KEY_PATTERNS))   # and the rest of the token
 URL_SCHEME_RE = re.compile(r'^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)')
 TRANSPORT_HELPER_RE = re.compile(r'^[A-Za-z0-9+.-]+::')
 WEB_SCHEMES = ('http', 'https', 'ftp', 'ftps')
-
-
-def _userinfo_is_secret(scheme: str, userinfo: str) -> bool:
-    """`user:password`, or any user name in a web address (a token goes there when there is no password to put it in);
-    the `git` of git@github.com or ssh://git@host is only a name."""
-    return ':' in userinfo or scheme.lower() in WEB_SCHEMES
-
-
-HOST_ALIASES = {'ssh.github.com': 'github.com', 'www.github.com': 'github.com'}     # the same server by another name
 SSH_SCHEMES = ('ssh', 'ssh+git', 'git+ssh')
-DEFAULT_PORTS = {'ssh': '22', 'https': '443', 'http': '80', 'git': '9418', 'ftp': '21', 'ftps': '990'}
-SCP_ADDRESS_RE = re.compile(r'^(?:([^@/:]+)@)?([^/:@]+):(.*)\Z', re.DOTALL)                  # [user@]host:path
-HOST_PORT_RE = re.compile(r'^(\[[^\]]*\]|[^:]*)(?::(\d*))?\Z')
+DEFAULT_PORTS = {'https': '443', 'http': '80', 'git': '9418', 'ftp': '21', 'ftps': '990'}
+HOST_ALIASES = {'ssh.github.com': 'github.com', 'www.github.com': 'github.com'}     # the same server by another name
+SHORT_NAME_RE = re.compile(r'^[a-z0-9_-]+\Z')                        # a server called by a name without a dot
+PLAIN_SERVER_RE = re.compile(                                          # what a server can be called: a name, or a number
+    r'^(?:[a-z0-9_][a-z0-9_-]*(?:\.[a-z0-9_-]+)*|[0-9a-f]*:[0-9a-f]*:[0-9a-f.:]*)\Z')
+
+
+class Parts(NamedTuple):
+    """The parts of an address, as `take_apart` finds them."""
+    scheme: str                    # lower case; `ssh` for user@host:path as well; '' for a path of this machine
+    user: str
+    host: str                      # as it is written (a name in ~/.ssh/config can have capitals); '' when there is none
+    port: str
+    path: str
+
+
+def _brackets(text: str) -> Tuple[int, int]:
+    """Where git looks for the [...] that a number with colons stands in (it can stand around any name of a server): the
+    places of the `[` and of the `]`. The second is -1 when there is none."""
+    start = text.find('@[') + 1
+    return start, text.find(']', start) if text.startswith('[', start) else -1
+
+
+def _is_port(text: str) -> bool:
+    """Whether git takes this for the number of a port. It is as generous as the function of C it uses: with spaces, a sign
+    and any number of zeros in front."""
+    m = re.match(r'[ \t-\r]*([+-]?)0*([0-9]{0,5})\Z', text)
+    return bool(m) and text[-1:].isdigit() and 0 <= int(m.group(1) + (m.group(2) or '0')) < 65536
+
+
+def _without_port(server: str) -> Tuple[str, str]:
+    """`server[:port]` in its two parts, as git splits it."""
+    start, close = _brackets(server)
+    after = server[close + 1:]                                       # (all of it when there are no brackets)
+    host, _, port = after.partition(':')
+    if port and not _is_port(port):
+        host, port = after, ''
+    if close >= 0:
+        host = server[:start] + server[start + 1:close]
+    if not port:                                                     # [host:port]
+        name, _, number = host.partition(':')
+        if _is_port(number):
+            host, port = name, number
+    return host, port
+
+
+def take_apart(url: str) -> Parts:
+    """The parts of an address as the program finds them that opens it. Whatever pigeon wants to know about the server of an
+    address comes from here. In an address with :// git decodes every %XX and looks for the parts after that (so `%2F` ends
+    the name of a server); in user@host:path it decodes nothing. A web address goes to curl: the parts first, and then the
+    %XX in the name of the server. An address for a helper program (`name::address`) has the server `?`: where that leads
+    to cannot be told from here. (TakeApartTests in tests/test_hardening.py asks git itself and compares.)"""
+    if TRANSPORT_HELPER_RE.match(url):
+        return Parts('', '', '?', '', url)
+    m = URL_SCHEME_RE.match(url)
+    scheme = m.group(1).lower() if m else 'ssh'
+    rest = url[m.end(1) + 3:] if m else url
+    if scheme in WEB_SCHEMES:
+        rest = rest.lstrip('/')                                      # (curl takes https:///host/path as well)
+        server = re.split(r'[/?#]', rest, maxsplit=1)[0]
+        path = rest[len(server):]
+        user, _, server = server.rpartition('@')
+        host, port = _without_port(server)
+        return Parts(scheme, user, unquote(host), port, path)
+    if m:
+        rest = unquote(rest.replace('%00', '%2500'), errors='surrogateescape')                 # (git leaves a %00 as it is)
+    colon, slash = rest.find(':'), rest.find('/')
+    if scheme == 'file':
+        return Parts('file', '', '', '', rest[max(slash, 0):])
+    if not m and (colon < 0 or 0 <= slash < colon):
+        return Parts('', '', '', '', url)
+    end = rest.find('/' if m else ':', max(_brackets(rest)[1], 0))
+    if end < 0:                                                      # no path: git refuses such an address
+        end = len(rest)
+    path = rest[end if m else end + 1:]
+    if path[1:2] == '~':                                             # ssh://host/~/path: below the home there
+        path = path[1:]
+    server, port = _without_port(rest[:end])
+    user, _, host = server.rpartition('@')
+    return Parts(scheme, user, host, port, path)
+
+
+def server_name(host: str) -> str:
+    """The name of a server for comparing: lower case, without the dot that can stand at the end of a full name."""
+    return re.sub(r'\.\Z', '', host.lower())
 
 
 def _local_key(path: str) -> str:
@@ -359,165 +453,135 @@ def address_key(url: str) -> str:
     one only when that is certain. On GitHub the user name, the protocol, the port (22, and the 443 of ssh.github.com),
     the case of the names and a trailing `.git` are not part of the name: https://github.com/o/r.git, git@github.com:o/r
     and ssh://ssh.github.com:443/O/R/ are one repository. Anywhere else an address counts as it is written (the user, the
-    port unless it is the default of the protocol, the case, `.git`; only the slashes at the end do not count), and a path
-    below the home (`host:o/r`) is not the absolute one (`host:/o/r`). An absolute local path, or a file:// address, is the
+    port, the case, `.git`; only the slashes at the end do not count, and in a web address neither do the case of the server
+    and the port that it has anyway): `Host Lab`, `Host lab.` or a `Port` in ~/.ssh/config can make another server of it. A
+    path below the home (`host:o/r`) is not the absolute one (`host:/o/r`). An absolute local path, or a file:// address, is the
     place it leads to, links followed; a path that is not absolute (it is relative to the clone), a `~` path (git expands
-    it) and a file:// address with a %XX in it (git decodes it) count as they are written."""
+    it) and an address with a %XX in it that git decodes (file://, ssh://) count as they are written."""
     u = url or ''
-    if u != u.strip():
-        # git keeps the spaces at the ends of an address as part of it (`box.git ` is not the folder `box.git`): such an
-        # address is not worked out here, it counts as it is written
-        return 'text:' + u
     m = URL_SCHEME_RE.match(u)
-    if m:
-        scheme, authority, path = m.group(1).lower(), m.group(2), u[m.end():]
-        if scheme == 'file':
-            host = authority.lower()
-            if host not in ('', 'localhost'):
-                return 'file://%s%s' % (host, path)
-            # git decodes %XX in a file:// address (and not in a bare path): with one in it the place is not worked out here
-            return _local_key(path) if '%' not in path else 'text:' + u
-        user, _, hostport = authority.rpartition('@')
-        if path.startswith('/~'):                       # ssh://host/~/path: below the home, as `host:path` is
-            path = path[1:]
-    else:
-        s = SCP_ADDRESS_RE.match(u) if not u.startswith(('/', '.')) else None
-        if not s:
-            # a path that does not start with "/" is relative to the clone (git runs there, this process does not) and git
-            # expands a leading `~`: from here the place cannot be told, so such an address counts as it is written
-            return _local_key(u) if u.startswith('/') else 'text:' + u
-        scheme, user, hostport, path = 'ssh', s.group(1) or '', s.group(2), s.group(3)
-        if not path.startswith('/'):
-            path = '~/' + path
-    if scheme in SSH_SCHEMES:
-        scheme = 'ssh'
-    hp = HOST_PORT_RE.match(hostport)
-    host, port = (hp.group(1), hp.group(2) or '') if hp else (hostport, '')
-    host = HOST_ALIASES.get(host.lower(), host.lower())
+    scheme = m.group(1).lower() if m else ''
+    if u != u.strip() or (m and '%' in u and scheme not in WEB_SCHEMES):
+        # git keeps the spaces at the ends of an address as part of it (`box.git ` is not the folder `box.git`), and it decodes
+        # %XX in an address with :// (not in a bare path, nor in `host:path`): such an address is not worked out here, it
+        # counts as it is written
+        return 'text:' + u
+    if m and scheme == 'file':
+        host, path = m.group(2).lower(), u[m.end():]
+        return _local_key(path) if host in ('', 'localhost') else 'file://%s%s' % (host, path)
+    at = take_apart(u)
+    if not at.scheme:
+        # a path that does not start with "/" is relative to the clone (git runs there, this process does not) and git
+        # expands a leading `~`: from here the place cannot be told, so such an address counts as it is written
+        return _local_key(u) if u.startswith('/') else 'text:' + u
+    scheme = 'ssh' if at.scheme in SSH_SCHEMES else at.scheme
+    name, path = server_name(at.host), at.path
+    if scheme == 'ssh' and not path.startswith(('/', '~')):
+        path = '~/' + path                              # host:path is below the home, as ssh://host/~/path is
     path = re.sub(r'/+\Z', '', path)
-    if host == 'github.com':
-        name = re.sub(r'(?:\.git)?\Z', '', re.sub(r'\A(?:~/|/)+', '', path)).lower()
-        return 'github.com%s/%s' % (':' + port if port not in ('', '22', '443') else '', name)
-    return '%s://%s%s%s%s' % (scheme, user + '@' if user else '', host,
-                              ':' + port if port and port != DEFAULT_PORTS.get(scheme) else '', path)
+    if HOST_ALIASES.get(name, name) == 'github.com':
+        path = re.sub(r'(?:\.git)?\Z', '', re.sub(r'\A(?:~/|/)+', '', path)).lower()
+        return '\0'.join(('github.com', '' if at.port in ('22', '443') else at.port, path))
+    if scheme == 'ssh':
+        return '\0'.join((scheme, at.user, at.host, at.port, path))
+    return '\0'.join((scheme, at.user, at.host.lower(), '' if at.port == DEFAULT_PORTS.get(scheme) else at.port, path))
+
+
+def is_ssh_address(url: str) -> bool:
+    """[user@]host:path or ssh://host/path: an address that git reaches through ssh."""
+    at = take_apart(url or '')
+    return at.scheme in SSH_SCHEMES and bool(at.host)
+
+
+def on_github(host: Optional[str]) -> bool:
+    return bool(host) and (host == 'github.com' or str(host).endswith('.github.com'))
+
+
+# What a secret in an address looks like, in the address itself and in what git and ssh say about it. (In an address with
+# :// the `:` and the `@` can also be written %3A and %40.) In a web address any user name can be a token; elsewhere the
+# `git` of git@github.com is only a name, and what follows it after a `:` is a password. A password with a `/` in it has no
+# place in an address, but somebody pastes one all the same, and git then prints the whole of it.
+CREDENTIALS_RE = re.compile(
+    r'(?is)\A(?:(?:https?|ftps?)://+[^/?#]*'
+    r'|(?:[a-z][a-z0-9+.-]*://)?(?:(?!%3a)[^/?#:@])*(?::|%3a)[^/?#]*'
+    r'|[a-z][a-z0-9+.-]*://+(?:(?!%3a)[^/?#:@\[])*(?::|%3a)(?![0-9]*(?:[/?#]|\Z)).*)(?:@|%40)')    # (after the `:` is no port)
+USER_RE = re.compile(r'(?i)(?:https?|ftps?)://+'                                       # what is in front of a user or a password:
+                     r'|:/+(?:(?!%3a)[^/:@])*(?::|%3a)'                              # https://  ssh://git:
+                     r'|(?<![^/])[^/:@]*:(?=[^/]*@)')                                # user:  (in what ssh says)
+SERVER_COLON_RE = re.compile(r'[\w.\]-]:')                                           # `https:`, `host:`
+QUERY_RE = re.compile(r'(?i)[?#]|%3f|%23')
+NAMED_VALUE_RE = re.compile(r'(?i)(?:[?#]|%3f|%23)[a-z0-9_.-]*=')                       # `?token=`
 
 
 def url_has_credentials(url: str) -> bool:
-    """A password or token inside an address: https://user:token@host/..., or any user name in an http(s) address."""
-    m = URL_SCHEME_RE.match((url or '').strip())
-    if not m or '@' not in m.group(2):
-        return False
-    return _userinfo_is_secret(m.group(1), m.group(2).rsplit('@', 1)[0])
+    """A password or token inside an address: https://user:token@host/..., or any user name in an http(s) address. (Also
+    without the https://, which git takes for the ssh address of a server called `user`.)"""
+    return bool(CREDENTIALS_RE.match((url or '').strip()))
 
 
 def url_has_query(url: str) -> bool:
-    """A `?...` or `#...` part in a URL-style address. Nothing in a git address needs one, and it is where an access
-    token goes when there is no user name to put it in."""
+    """A `?...` or `#...` part in the address of a server (in the name of a folder, file:///... as well, it is a character like
+    any other). Nothing in a git address needs one, and it is where an access token goes when there is no user name to put
+    it in. (host:path counts as well: a rule of git can make one out of https://host/path?token.)"""
     u = (url or '').strip()
-    m = URL_SCHEME_RE.match(u)
-    return bool(m and re.search(r'[?#]', u[m.end():]))
+    return bool(take_apart(u).host and QUERY_RE.search(u))
 
 
 def url_may_hold_secret(url: str) -> bool:
-    return url_has_credentials(url) or url_has_query(url)
+    """Whether an address is not for passing on. What is hidden in it when it is shown (`redact_url`) counts as well, unless
+    there is a server in front that cannot be anything else (it has a dot in its name, or a port): then that is the path."""
+    u = (url or '').strip()
+    at = take_apart(u)
+    server = PLAIN_SERVER_RE.match(server_name(at.host)) and (at.port or re.search(r'[.:]', at.host)) and at.path[:2] != '//'
+    return url_has_credentials(u) or url_has_query(u) or bool(at.host and not server and _secrets(u))
+
+
+def _secrets(text: str) -> List[Tuple[int, int]]:
+    """Where a secret can be in an address, or in a run of characters without white space in a longer text. It goes by what
+    a secret looks like and not by whether there is a whole address around it: ssh says `user:password@host: Permission
+    denied`, and the other end names the path alone, with its `?token=`. Rather too much than too little: from the user of
+    an address to the last `@`, and from the first `?` or `#` to the end."""
+    at = max(text.rfind('@'), text.rfind('%40'))
+    user = USER_RE.search(text, 0, at + 1)
+    colon = SERVER_COLON_RE.search(text)
+    marks = (QUERY_RE.search(text, colon.end()) if colon else None, NAMED_VALUE_RE.search(text))
+    query = min((m.start() for m in marks if m), default=len(text))
+    out = [(user.end(), min(at, query))] if user and user.end() <= query else []
+    return out + ([(query + (3 if text[query] == '%' else 1), len(text))] if query < len(text) else [])
+
+
+def _mask(text: str) -> str:
+    for start, end in reversed(_secrets(text)):
+        text = text[:start] + '***' + text[end:]
+    return text
+
+
+def _pieces(url: str) -> Set[str]:
+    """What can be a secret in an address, in the pieces that a program can come back with: the other end repeats the path
+    (with what git decoded), and what stands in front of a `/` in a password is taken for the name of a server. A piece that
+    is in the rest of the address as well is not one."""
+    url = url.strip()
+    hidden = ' '.join(url[start:end] for start, end in _secrets(url))
+    hidden, rest = (set(re.split(r'[^\w.~+-]+', part + ' ' + unquote(part))) for part in (hidden, _mask(url)))
+    return {piece for piece in hidden - rest if len(piece) > 3}
 
 
 def redact_url(url: str) -> str:
-    """The address as it may be printed or sent on: the user and password part is replaced when it holds credentials,
-    and so is whatever follows a `?` or a `#` (a token in a query string)."""
-    url = KEY_MASK_RE.sub('***', (url or '').strip())               # a token of a known format, wherever it stands
-    m = URL_SCHEME_RE.match(url)
-    if not m:
-        return url
-    authority, rest = m.group(2), url[m.end():]
-    if '@' in authority and url_has_credentials(url):
-        authority = '***@' + authority.rsplit('@', 1)[1]
-    cut = re.search(r'[?#]', rest)
-    if cut:
-        rest = rest[:cut.start() + 1] + '***'
-    return '%s://%s%s' % (m.group(1), authority, rest)
+    """The address as it may be printed or sent on, without what can be a secret in it."""
+    return KEY_MASK_RE.sub('***', _mask((url or '').strip()))
 
 
-SCHEME_RE = re.compile(r'(?<![A-Za-z0-9+.-])[0-9+.-]*([A-Za-z][A-Za-z0-9+.-]*)://')
-AUTHORITY_RE = re.compile(r'[^\s/?#]*')
-STOP_RE = re.compile(r'[\s?#]')
-NONSPACE_RE = re.compile(r'\S*')
-URL_BODY_RE = re.compile(r'[^\s\'"<>`]+')
-
-
-def _addresses_in(text: str) -> Iterator[Tuple[int, int, str]]:
-    """(where the scheme starts, where its `://` ends, the scheme) for every `scheme://` in the text, left to right. A
-    scheme is read from the first letter of the run of scheme characters that ends in `://`. (A pattern that starts at
-    every letter of a long run of letters, and looks for `://` after each, takes time in proportion to the square of the
-    length of the run: what git prints, and what the other side writes, can be as long as somebody likes.)"""
-    for m in SCHEME_RE.finditer(text):
-        yield m.start(1), m.end(), m.group(1)
-
-
-def _mask_userinfos(text: str) -> str:
-    """The user and password part of every address in the text: up to the last `@` before the first `/`, `?` or `#`,
-    whatever stands in it (a password may hold a quote, and git prints an address between quotes)."""
-    out: List[str] = []
-    last = 0
-    for _start, i, scheme in _addresses_in(text):
-        found = AUTHORITY_RE.match(text, i)
-        end = found.end() if found else i
-        at = text.rfind('@', i, end)
-        if at >= 0 and _userinfo_is_secret(scheme, text[i:at]):
-            out.append(text[last:i])
-            out.append('***')
-            last = at
-    out.append(text[last:])
-    return ''.join(out)
-
-
-def _mask_queries(text: str) -> str:
-    """What follows a `?` or `#` of an address, up to the next white space, a quote included: an access token goes there
-    when there is no user name to put it in."""
-    out: List[str] = []
-    last = pos = 0
-    stop = -1                                       # the first white space, `?` or `#` at or after the last place looked from
-    for start, i, _scheme in _addresses_in(text):
-        if start < pos:
-            continue                                # inside what was masked already
-        if stop < i:
-            found = STOP_RE.search(text, i)
-            stop = found.start() if found else len(text)
-        if stop < len(text) and text[stop] in '?#':
-            rest = NONSPACE_RE.match(text, stop + 1)
-            pos = rest.end() if rest else stop + 1
-            out.append(text[last:stop + 1])
-            out.append('***')
-            last = pos
-    out.append(text[last:])
-    return ''.join(out)
-
-
-def _mask_urls(text: str) -> str:
-    """Every address in the text as `redact_url` shows it (an address ends at white space, a quote, an angle bracket or
-    a backtick)."""
-    out: List[str] = []
-    last = pos = 0
-    for start, i, _scheme in _addresses_in(text):
-        if start < pos:
-            continue                                # inside the address that was masked already (and not read again:
-        body = URL_BODY_RE.match(text, i)           # reading it to its end for every scheme in it is the square)
-        if not body:
-            continue
-        out.append(text[last:start])
-        out.append(redact_url(text[start:body.end()]))
-        last = pos = body.end()
-    out.append(text[last:])
-    return ''.join(out)
-
-
-def redact_text(text: str) -> str:
-    """Free text (an error message of git, say) with every address in it masked as `redact_url` does, and a token of a
-    known key format masked wherever it stands (an scp-style address has no `://`), so that a report that is pasted into
-    a message does not carry what git happened to print. The user and password part goes first, then what follows a `?`
-    or `#`, then the rest of the address. The time is in proportion to the length of the text."""
-    text = KEY_MASK_RE.sub('***', str(text or ''))
-    return _mask_urls(_mask_queries(_mask_userinfos(text)))
+def redact_text(text: str, addresses: Iterable[str] = ()) -> str:
+    """Free text (an error message of git, say) without the secrets that an address in it can hold, so that a report that is
+    pasted into a message does not carry what git happened to print. `addresses`: the ones that the text is about, when they
+    are known: what can be a secret in them is then masked wherever it stands. A token of a known key format is masked in
+    any text, and last: that can take parts with it that the others are found by. The time is in proportion to the length of
+    the text."""
+    text = re.sub(r'\S+', lambda word: _mask(word.group(0)), str(text or ''))
+    pieces = sorted(set().union(*map(_pieces, addresses)), key=len, reverse=True)
+    if pieces:
+        text = re.sub('|'.join(map(re.escape, pieces)), '***', text, flags=re.IGNORECASE)
+    return KEY_MASK_RE.sub('***', text)
 
 
 def repo_url_problem(url: str) -> Optional[str]:

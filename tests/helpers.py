@@ -57,11 +57,17 @@ def isolate_git_env(root: Path) -> None:
     """No global git config, no real HOME, and none of the caller's GIT_* variables (GIT_AUTHOR_EMAIL, GIT_DIR,
     GIT_WORK_TREE, GIT_CONFIG_COUNT ... each one changes what a test measures): tests must not depend on (or touch) the
     developer's setup. No start file for the shells of the tests either (BASH_ENV): it could set HOME back to the real one.
-    Everything is put back by `restore_env`."""
+    And an `ssh` that says nothing in front of the real one: that reads ~/.ssh/config of whoever runs the tests, whatever
+    HOME says, and a line in there can run a program. Everything is put back by `restore_env`."""
+    no_ssh = root / 'no-ssh' / 'ssh'
+    no_ssh.parent.mkdir(parents=True, exist_ok=True)
+    no_ssh.write_text('#!/bin/sh\nexit 255\n')
+    no_ssh.chmod(0o755)
     for k in [k for k in os.environ if k.startswith('GIT_')]:
         _saved_env.setdefault(k, os.environ.pop(k))
     for k, v in (('HOME', str(root / 'home')), ('GIT_CONFIG_GLOBAL', os.devnull), ('GIT_CONFIG_NOSYSTEM', '1'),
                  ('GIT_TERMINAL_PROMPT', '0'), ('PIGEON_PUSH_DELAY', '0'), ('XDG_CONFIG_HOME', str(root / 'xdg')),
+                 ('PATH', '%s%s%s' % (no_ssh.parent, os.pathsep, os.environ.get('PATH', os.defpath))),
                  ('GIT_ALLOW_PROTOCOL', 'file')):          # git itself refuses every address that is not a path of this machine
         _saved_env.setdefault(k, os.environ.get(k))
         os.environ[k] = v

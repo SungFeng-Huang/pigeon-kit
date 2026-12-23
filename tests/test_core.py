@@ -32,10 +32,12 @@ from pigeon_kit import cli, gitops, guard, letters  # noqa: E402
 from pigeon_kit.config import Config, Peer, load_config  # noqa: E402
 from pigeon_kit.gitops import Repo, parse_host  # noqa: E402
 from pigeon_kit.mail import github_account, noreply_problem  # noqa: E402
-from pigeon_kit.util import PigeonError, parse_offset  # noqa: E402
+from pigeon_kit.util import PigeonError, parse_offset, redact_text  # noqa: E402
 
 KEY_ANT = 'sk-ant-' + 'a1B2c3D4' * 3            # built at run time: no key-looking literal in this file
 KEY_GH = 'ghp_' + 'A1b2C3d4E5' * 3
+S3_SECRET = 'aB3/dE6+gH9' + 'jK2mN5pQ8sT1' + 'vW4yZ7bC0xF5hL8rU'      # 40 characters with no mark of their own
+S3_HEX = '0f1e2d3c4b5a69788796a5b4c3d2e1f0' * 2                       # ... and the 64 of another storage
 TZ8 = parse_offset('+08:00')
 
 
@@ -144,6 +146,94 @@ class GuardTests(unittest.TestCase):
                        '-----BEGIN ' + 'RSA PRIVATE KEY-----'):
             with self.subTest(secret=secret[:6]):
                 self.assertEqual(self.kinds(self.f('a.md', 'token = %s\n' % secret)), ['key'])
+
+    # A secret that only the name in front of it gives away, in the forms people paste it in ...
+    NAMED_SECRETS = (
+        'aws_secret_access_key = ' + S3_SECRET,                                       # ~/.aws/credentials
+        'export AWS_SECRET_ACCESS_KEY="%s"' % S3_SECRET,
+        'aws configure set aws_secret_access_key ' + S3_SECRET,
+        'tool --secret-access-key %s --bucket b' % S3_SECRET,
+        '{"AccessKeyId": "tenant-x1", "SecretAccessKey": "%s"}' % S3_SECRET,
+        '{"AccessKeyId":"tenant-x1","SecretAccessKey":"%s"}' % S3_SECRET,
+        r'"{\"SecretAccessKey\": \"%s\"}"' % S3_SECRET,
+        "const s3 = { secretAccessKey: '%s' }" % S3_SECRET,
+        'config["aws_secret_access_key"] = "%s"' % S3_SECRET,
+        '.withSecretKey("%s")' % S3_SECRET,
+        '<SecretAccessKey>%s</SecretAccessKey>' % S3_SECRET,
+        '| Secret Access Key | `%s` |' % S3_SECRET,
+        '**Secret Access Key:** ' + S3_SECRET,
+        'Secret Access Key：' + S3_SECRET,                                            # a letter in Chinese
+        'secret_access_key = ' + S3_HEX,
+        'aws_secret_access_key = ' + 'aB3dE6gH-jK2mN5pQ_sT1v',                         # 22, with - and _
+        'secret_key = ' + S3_SECRET,                                                  # .s3cfg
+        'MINIO_SECRET_KEY=' + S3_HEX[:32],
+        'AccessKeySecret: ' + 'aB3dE6gH9jK2mN5' + 'pQ8sT1vW4yZ7bC0',                     # 30
+        'client_secret=' + S3_HEX,
+        'MINIO_SECRET_KEY=' + 'Ab3Cd4Ef5Gh6Jk7Lm8_Np9' + 'Qr0St1Uv2Wx3Yz4Ab5C',            # - and _ here as well
+        '| Secret Access Key%s| `%s` |' % (' ' * 90, S3_SECRET),                      # a wide table
+        'secret key：%s(測試用)' % S3_HEX[:40],                                         # no call of a function
+        'the secret key: %s(old)' % S3_SECRET,
+        'the secret key: %s (old)' % S3_SECRET,                                       # (nor is a function called with a space here)
+    )
+    # ... and what stands after such a name and is none.
+    NOT_SECRETS = (
+        'aws_secret_access_key = <your secret access key>',
+        'AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}',
+        'aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}',
+        's3 = client("s3", aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"], region_name="eu-west-1")',
+        'secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY',
+        'aws_secret_access_key = ' + 'X' * 40,
+        'secret_access_key: name-of-the-secret-2-for-tenant',
+        'secret_access_key: the_secret_access_key_of_tenant_12',
+        'secretKey: name-of-the-secret-2-for-tenant',
+        'secret_key: projects/123456/secrets/s3/versions/1',
+        'secret_key = /var/run/secrets/tenant1/key',
+        'secret_key_path = /srv/keys/s3Key2026prodAccountNumber1',
+        'secretKeyRef: {name: s3, key: aws_secret_access_key}',
+        'secret_key = hashlib.sha256(password).hexdigest()',
+        'the secret key is in the vault, under tenant 12; the secret access key as well',
+        'secret, thequickbrownfoxjumpsoverthelazydog',
+        'const opts = { secretAccessKey: getSecretAccessKeyForTenant2026() };',        # the names of things ...
+        'new Client({ accessKeyId: awsAccessKeyId, secretAccessKey: awsSecretAccessKeyV2, region })',
+        'secretAccessKey: s3SecretOfTenant2A,',
+        'secretKeyForTenant2026InProductionEurope1A = load()',
+        'secret: Prod-Tenant_2026-S3-Region-East-Backup',
+        'secret: k8s-production-tenant-europe-backup',
+        'secretAccessKey: K8S_PRODUCTION_TENANT_EUROPE,',
+        'secretAccessKey: tenantS3Configuration.value,',                               # ... and code
+        'secretAccessKey: tenantS3Configuration?.value,',
+        'aws_secret_access_key=tenantS3Configuration["value"]',
+        'secretAccessKey: readFromS3ForTenantProduction("a"),',
+        '[about the secret key](docs/How-To-Rotate-S3-Tenants-2026-Edition.md)',
+        'secret_key = /srv/Prod/Tenant1/config/backup/main',
+        'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/' + 'bPxRfiCYEXAMPLEKEY',          # the example of the AWS documents
+        S3_SECRET + ' ' + S3_HEX,                                                      # nothing says what these are
+    )
+
+    def test_a_secret_without_a_format_is_known_by_the_name_in_front_of_it(self):
+        """With S3-compatible storage the id of a key pair is a name somebody chose, not an AKIA... one, and the secret next
+        to it is 40 random characters: such a credentials file was sent."""
+        for text in self.NAMED_SECRETS:
+            with self.subTest(text=text):
+                self.assertEqual(self.kinds(self.f('a.md', '摘要：hi\n\n%s\n' % text)), ['key'])
+                shown = redact_text('it said: %s, and stopped' % text)            # and reports do not repeat it
+                self.assertIn('***', shown)
+                for part in (S3_SECRET, S3_SECRET[-14:], S3_HEX[:32]):
+                    self.assertNotIn(part, shown)
+        for text in self.NOT_SECRETS:
+            with self.subTest(text=text):
+                self.assertEqual(self.kinds(self.f('a.md', '摘要：hi\n\n%s\n' % text)), [])
+
+    def test_what_is_looked_for_does_not_slow_the_scan_down_on_any_input(self):
+        """Time in proportion to the size, also for a file made of nothing but the beginnings of what is looked for."""
+        n = 2_000_000
+        for unit in ('secret_key=', 'secret ', 'secret' + ' ' * 64, 'secret_access_key=Aa', 'S'):
+            for blob in (unit * (n // len(unit)), unit + 'a' * n, unit + ' ' * n):
+                with self.subTest(unit=unit, blob=blob[:80]):
+                    path = self.f('blob.bin', blob)
+                    t0 = time.process_time()
+                    self.assertEqual(self.kinds(path), [])
+                    self.assertLess(time.process_time() - t0, 8.0)               # a fraction of a second; the square takes hours
 
     def test_key_file_names(self):
         for name in ('.env', '.env.local', '.envrc', '.env_local', 'id_rsa', 'id_ed25519.pub', 'server.pem', 'x.p12',
@@ -854,14 +944,15 @@ class FlowTests(MailboxCase):
         address = 'https://example.invalid/pigeon-kit.git'
         with kit_copy(self.tmp, name='no-remote'):
             ck = cli.kit_checkout()
-            self.assertEqual((ck.url, ck.pushed, ck.changes), ('', False, []))
+            self.assertEqual((ck.given, ck.used, ck.pushed, ck.changes), ('', '', False, []))
         with kit_copy(self.tmp, name='not-pushed', origin=address):
             ck = cli.kit_checkout()
-            self.assertEqual((ck.url, ck.pushed), (address, False))
+            self.assertEqual((ck.given, ck.used, ck.pushed), (address, address, False))
         with kit_copy(self.tmp, name='pushed', origin=address, pushed=True) as kit:
+            git(kit, 'config', 'url.https://mirror.example.invalid/.insteadOf', 'https://example.invalid/')
             ck = cli.kit_checkout()
-            self.assertEqual((ck.url, ck.pushed, ck.commit), (address, True, git(kit, 'rev-parse', 'HEAD').strip()))
-
+            self.assertEqual((ck.given, ck.used), (address, 'https://mirror.example.invalid/pigeon-kit.git'))
+            self.assertEqual((ck.pushed, ck.commit), (True, git(kit, 'rev-parse', 'HEAD').strip()))
 
     def test_peers_add_remove_and_config_set(self):
         self.make_mailbox()
@@ -1477,6 +1568,9 @@ class ScriptedRepo(Repo):
         if check and code != 0:
             raise PigeonError('git %s failed: %s' % (args[0], (err or out).strip()[:400]))
         return subprocess.CompletedProcess(['git'] + list(args), code, out, err)
+
+    def addresses(self):                             # (asked for with every message; no part of the story here)
+        return []
 
 
 class GitRaceTests(unittest.TestCase):

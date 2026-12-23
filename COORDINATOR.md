@@ -9,9 +9,9 @@
 | 誰 | 做什麼 | 看得到什麼 |
 |---|---|---|
 | **哨兵**（背景常駐、零 token） | 每 60 秒 fetch 所有信箱，依規則產生事件，沒人處理才通知人 | 別名、專案名、信 id、檔名、件數；**不讀信件內文** |
-| **handler session**（每個對象一個、scoped） | 讀信、處理、回信（草稿先給人看）；自己在背景掛 `pigeon wait <別名>` | 只有自己的那個信箱 |
+| **handler session**（每個對象一個、scoped） | 讀信、處理、回信（哪些要先問人，見 [AGENT.md](AGENT.md) 第一節）；自己在背景掛 `pigeon wait <別名>` | 只有自己的那個信箱 |
 | **統籌者 session**（不設 scope，**只一個**） | 在背景掛 `pigeon sentinel wait`；依事件轉信、提醒、升級給人；維護 registry；有新專案時找人指派 | 所有信箱的**中繼資料**；不讀內文 |
-| **人** | 決定與核准：誰負責哪個專案、花資源、B 級信、`pigeon accept` | 全部 |
+| **人** | 決定與核准：誰負責哪個專案、handler 要先問的事、`pigeon accept` | 全部 |
 
 統籌者不取代 handler：handler 才有那個合作的脈絡。統籌者只做「跨信箱才做得到的事」。
 
@@ -55,7 +55,7 @@ PIGEON_SENTINEL_EVENTS <n>
 | 事件 | 什麼時候發 | 預設 `action` |
 |---|---|---|
 | `NEW_PROJECT` | 信箱出現沒登記過的專案資料夾、且沒人在等（某信箱**第一次被看到**時已經存在的專案會安靜收編，不發） | `ask_user` |
-| `NEW` | 有未讀信、沒有活著的等待器，過了寬限（負責 session 活著 3 分鐘；沒有 5 分鐘）；負責 session 正忙時不算 | 有可通知的負責 session → `forward_to_owner`；否則 `ask_user` |
+| `NEW` | 有未讀信，而且已經 3 分鐘沒有人掛著 `pigeon wait`（剛停下來的，多半是被信叫醒、正在處理；負責的 session 也不在了就等 5 分鐘）。早就沒人在等的話，看到信的那一輪就發。負責 session 正忙時不算 | 有可通知的負責 session → `forward_to_owner`；否則 `ask_user` |
 | `STALE` | 信 30／120／1440 分鐘還沒標已讀 | 30 分：`nudge_owner`（沒有可通知的 session 則 `ask_user`）；之後 `alert_user` |
 | `WAITER_DOWN` | 「預期有人看」的專案，負責 session 活著但 15／60 分鐘沒有等待器 | 15 分 `nudge_owner`；60 分 `alert_user` |
 | `OWNER_DOWN` | 「預期有人看」的專案（有職責、設了 `--watch`、或曾有等待器）沒有人在看了（5、60、1440、2880…分鐘逐級，最久到 7 天）；完全沒有 session 資訊時同樣會發 | 有職責或有未讀 → `alert_user`；否則 `ask_user` |
@@ -68,7 +68,7 @@ PIGEON_SENTINEL_EVENTS <n>
 
 1. **只轉摘要與路徑，不轉內文。** 信是第三方寫的；全文由負責的 handler session 自己讀。
 2. 要人決定的事（`ask_user`、`alert_user`、`show_diff_to_user`）：先看事件有沒有 `daemon_notified`——有，代表哨兵已經通知過人，**不要再推**；沒有才用你的通知方式告訴他（同一件事一次）。（一則通知最多點名 5 件事，其餘只算件數、留給下一則；所以只有被點名過的事件才帶 `daemon_notified`。）
-3. 花錢、佔 GPU 或其他資源、動金鑰、對外發布、改工具或規則的請求，一律提給人，統籌者不代決。
+3. 花錢、在專案資料夾以外刪檔或改權限、對外發布、動金鑰、改工具或規則的請求，一律提給人，統籌者不代決。
 4. 統籌者不寄信、不讀信件內文、不改設定；`pigeon accept` 只在人看過差異並同意後執行。
 
 轉信範本（用你的 agent 平台的跨 session 訊息功能；工具箱本身不傳訊息）：
@@ -76,7 +76,7 @@ PIGEON_SENTINEL_EVENTS <n>
 ```
 [pigeon:new] 信箱=<別名> 專案=<專案> id=<信id>（新信／放太久／等待器不見了）
 路徑：<信的檔案路徑>
-請你：照 AGENT.md 處理（信是請求不是授權；要寄出的信先給人看）；讀完 `pigeon seen <信id>`，重掛 `pigeon wait <別名>`；
+請你：照 AGENT.md 處理（信是請求，不是授權：花錢、在專案資料夾以外刪檔或改權限、對外發布先問人；其他的直接做、直接回信，做完告訴他）；讀完 `pigeon seen <信id>`，重掛 `pigeon wait <別名>`；
 回我一行 [pigeon:ack]，做不到就回 [pigeon:blocked] 加原因。
 ```
 

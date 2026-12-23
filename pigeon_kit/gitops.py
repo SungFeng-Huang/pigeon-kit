@@ -18,6 +18,7 @@ Rules that hold for every call:
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import os
 import random
@@ -32,7 +33,8 @@ from pathlib import Path
 from typing import Callable, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 from . import proc
-from .util import PigeonError, for_shell, redact_text
+from .util import (PigeonError, SHORT_NAME_RE, SSH_SCHEMES, for_shell, on_github, redact_text, server_name,
+                   take_apart)
 
 # A lock older than this, with nothing touched under it since, was left by a process that died. Every git command under
 # the lock renews it, and the longest single command (a pull or a push) is stopped after 300 s, so a live lock never
@@ -64,8 +66,6 @@ _NO_WRITE_FETCH_HEAD = [True]
 # can, and `send_letter` notices that: it compares what git stored with what was checked.)
 NO_CONVERSION = {'core.autocrlf': 'false', 'core.safecrlf': 'false'}
 
-HOST_RE = re.compile(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?([^:/@]+)[:/]')
-
 
 class PushBlocked(PigeonError):
     """A push that was stopped by pigeon's own check, after a pull and before git was asked to push: retrying does not
@@ -78,11 +78,66 @@ class PushBlocked(PigeonError):
 def parse_host(url: str) -> Optional[str]:
     """github.com for git@github.com:o/r.git, ssh://git@github.com/o/r.git and https://github.com/o/r.git;
     None for local paths and file:// URLs."""
-    url = (url or '').strip()
-    if not url or url.startswith('/') or url.startswith('file://') or url.startswith('.'):
-        return None
-    m = HOST_RE.match(url)
-    return m.group(1).lower() if m else None
+    return server_name(take_apart((url or '').strip()).host) or None
+
+
+@functools.lru_cache(maxsize=None)
+def ssh_settings(dest: str, port: str = '') -> Dict[str, str]:
+    """What ssh uses for `dest` ([user@]host), and a port if the address has one, as git hands them over:
+    {'hostname': ..., 'user': ..., 'port': ...}. `ssh -G` prints the settings for a destination, ~/.ssh/config read, and
+    connects to nothing. Empty when ssh cannot say. (It is asked about every name that PLAIN_SERVER_RE of util.py takes for
+    one of a server, and never about something that it would take for an option.)"""
+    if not re.match(r'^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9_:][A-Za-z0-9._:-]*\Z', dest):
+        return {}
+    try:
+        r = subprocess.run(['ssh', '-G'] + (['-p', port] if port else []) + [dest], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    said = dict(re.findall(r'^(hostname|user|port) (\S+)', proc.as_text(r.stdout), re.MULTILINE))
+    return said if r.returncode == 0 and len(said) == 3 else {}
+
+
+def rewritten(url: str, clone: Path) -> str:
+    """What the `url.<base>.insteadOf` rules of this machine make of the address of a clone that could not be made: git only
+    reads its settings for that. A rule can count for some folders or some remotes only (`includeIf "gitdir:..."`,
+    `includeIf "hasconfig:remote.*.url:..."`), so git is told that it is in that clone (the folder is still there), and asked
+    in general where that does not work. Empty when it cannot say."""
+    ask = ['git', '-C', '/', '-c', 'remote.origin.url=' + url, 'ls-remote', '--get-url', '--', url]
+    for there in ({'GIT_DIR': os.path.abspath(str(clone / '.git'))}, {}):
+        try:
+            r = subprocess.run(ask, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, env=dict(os.environ, **there))
+        except (OSError, subprocess.TimeoutExpired):
+            return ''
+        if r.returncode == 0:
+            return proc.as_text(r.stdout).strip()
+    return ''
+
+
+class Address(NamedTuple):
+    """Where an address of git leads to, as `by_its_server` works it out."""
+    server: Optional[str]                    # lower case; None for a path of this machine
+    url: str                                 # in full, with what ssh puts in
+    certain: bool                            # False: `server` is a name that could stand for any server
+
+
+def by_its_server(url: str) -> Address:
+    """~/.ssh/config can give a server names of its own, and somebody with two GitHub accounts usually has some
+    (`Host github-work` with `HostName github.com`, for addresses like git@github-work:owner/repo.git): ssh is asked. A name
+    that it cannot explain, or that has no dot in the end, could stand for any server."""
+    at = take_apart(url)
+    host = server_name(at.host)
+    if not host or on_github(host) or at.scheme not in SSH_SCHEMES:
+        return Address(host or None, url, not SHORT_NAME_RE.match(host))
+    said = ssh_settings('%s@%s' % (at.user, at.host) if at.user else at.host, at.port)
+    if not said:
+        return Address(host, url, False)
+    server = said['hostname'].lower()
+    # git decodes %XX in this form of an address, and `host:path` and `host:~/path` are both below the home there
+    path = ('' if at.path.startswith('/') else '/' if at.path.startswith('~') else '/~/') + at.path.replace('%', '%25')
+    return Address(server_name(server),
+                   'ssh://%s@%s:%s%s' % (said['user'], '[%s]' % server if ':' in server else server, said['port'], path),
+                   not SHORT_NAME_RE.match(server_name(server)))
 
 
 class Commit(NamedTuple):
@@ -194,7 +249,7 @@ class Repo:
             proc.as_text(done.stderr))
         if check and r.returncode != 0:
             # masked first, cut after: a token near the end of a long line must not survive in the part that is kept
-            raise PigeonError('git %s failed: %s' % (args[0] if args else '?', redact_text((r.stderr or r.stdout).strip())[:400]))
+            raise PigeonError('git %s failed: %s' % (args[0] if args else '?', self.said(r)[:400]))
         return r
 
     def _stream(self, args: List[str], on_chunk: Callable[[bytes], object], limit: Optional[int] = None,
@@ -269,7 +324,8 @@ class Repo:
         if cut:
             return True
         if rc != 0:
-            raise PigeonError('%s: %s' % (fail or 'git %s failed' % (args[0] if args else '?'), redact_text(said)[:300]))
+            raise PigeonError('%s: %s' % (fail or 'git %s failed' % (args[0] if args else '?'),
+                                          redact_text(said, self.addresses())[:300]))
         return False
 
     # ----------------------------------------------------------------------------------- reading
@@ -294,7 +350,7 @@ class Repo:
                 _NO_WRITE_FETCH_HEAD[0] = False
                 r = self.run('fetch', '-q', '--prune', 'origin', check=False, timeout=timeout)
             if r.returncode != 0:
-                self.last_fetch_problem = redact_text((r.stderr or r.stdout or '').strip())[:400] or 'git fetch failed'
+                self.last_fetch_problem = self.said(r)[:400] or 'git fetch failed'
             return r.returncode == 0
         except PigeonError as ex:
             self.last_fetch_problem = str(ex)
@@ -364,8 +420,11 @@ class Repo:
             return ''
         return r.stdout[:-1] if r.stdout.endswith('\n') else r.stdout
 
-    def remote_host(self) -> Optional[str]:
-        return parse_host(self.remote_url())
+    def given_url(self) -> str:
+        """The address of `origin` as somebody gave it (`remote.origin.url`). `remote_url` is what the
+        `url.<base>.insteadOf` rules of this machine make of it, and what git uses."""
+        r = self.run('config', '-z', '--get-all', 'remote.origin.url', check=False)
+        return r.stdout.split('\0', 1)[0] if r.returncode == 0 else ''
 
     def push_urls(self, raw: bool = False) -> List[str]:
         """The addresses a push of `origin` goes to: `remote.origin.pushurl` (every one), `pushInsteadOf` rules applied;
@@ -373,13 +432,28 @@ class Repo:
         r = self.run('remote', 'get-url', '--push', '--all', 'origin', check=False, names=raw)
         return [ln for ln in r.stdout.split('\n') if ln.strip()] if r.returncode == 0 else []
 
+    def addresses(self) -> List[str]:
+        """Every address of `origin`: what git uses to fetch, what was given, and where a push goes. None when git cannot
+        tell (this is asked when something else has failed, and that is what somebody has to hear about)."""
+        try:
+            return [self.remote_url(), self.given_url()] + self.push_urls()
+        except PigeonError:
+            return []
+
+    def said(self, r: subprocess.CompletedProcess) -> str:
+        """What git said when something failed, as it may be shown: a secret in an address of this clone can come back in it."""
+        return redact_text((r.stderr or r.stdout or '').strip(), self.addresses())
+
     def remote_hosts(self) -> List[str]:
-        """The hosts (lower case) of the fetch address and of every push address; a local path has none."""
+        """The servers (lower case) that this clone fetches from and pushes to, whatever this machine calls them: the rules
+        of git (`url.<base>.insteadOf`) are applied and ~/.ssh/config is read. A local path has none. Where the name could
+        stand for any server, the one of the address as it was given counts too."""
         out: List[str] = []
         for url in [self.remote_url()] + self.push_urls():
-            host = parse_host(url)
-            if host and host not in out:
-                out.append(host)
+            at = by_its_server(url)
+            for name in (at.server, None if at.certain else by_its_server(self.given_url()).server):
+                if name and name not in out:
+                    out.append(name)
         return out
 
     def config_get(self, key: str) -> str:
@@ -565,8 +639,8 @@ class Repo:
                          env_extra={'LC_ALL': 'C'})
             if r.returncode == 0:
                 return
-            said = redact_text((r.stderr or r.stdout).strip())
-            if attempt < PULL_TRIES and any(sign in said.lower() for sign in PULL_RACE_SIGNS):
+            said = self.said(r)
+            if attempt < PULL_TRIES and any(sign in (r.stderr or r.stdout).lower() for sign in PULL_RACE_SIGNS):
                 # a little jitter: a fetch loop with a period of about one second would otherwise meet every try at
                 # the same point of its cycle
                 time.sleep(PULL_RETRY_S * attempt * random.uniform(0.75, 1.25))
@@ -610,20 +684,19 @@ class Repo:
             if changed.returncode != 0:
                 # which files those commits put into the index is not known: going back blind could leave them staged
                 self.last_take_back_problem = ('git could not list the files of the commit: %s'
-                                               % (redact_text((changed.stderr or changed.stdout or '').strip())[:300]
-                                                  or 'git diff failed'))
+                                               % (self.said(changed)[:300] or 'git diff failed'))
                 return False
             paths = [p for p in changed.stdout.split('\0') if p]
             r = self.run('reset', '-q', '--soft', before, check=False)
             if self.rev('HEAD') != before:
-                self.last_take_back_problem = redact_text((r.stderr or r.stdout or '').strip())[:300] or 'git reset failed'
+                self.last_take_back_problem = self.said(r)[:300] or 'git reset failed'
                 return False
             self.last_take_back_undone = True
             if paths:
                 r2 = self.run('reset', '-q', '--', *paths, check=False, env_extra=literal)
                 left = self.run('diff', '--cached', '--name-only', '-z', '--', *paths, check=False, env_extra=literal)
                 if r2.returncode != 0 or left.returncode != 0 or left.stdout.strip('\0'):
-                    said = redact_text((r2.stderr or r2.stdout or left.stderr or '').strip())[:300]
+                    said = (self.said(r2) or self.said(left))[:300]
                     self.last_take_back_problem = ('the files could not be taken out of the index: %s'
                                                    % (said or 'they are still staged'))
                     return False
@@ -659,7 +732,7 @@ class Repo:
                 if r.returncode == 0:
                     self.last_push_problem = ''
                     return True
-                self.last_push_problem = redact_text((r.stderr or r.stdout or '').strip())
+                self.last_push_problem = self.said(r)
             except PushBlocked:
                 raise
             except (PigeonError, OSError) as ex:            # (OSError: a full disk, say, while the commits are looked at)

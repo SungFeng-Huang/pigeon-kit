@@ -6,7 +6,7 @@
 | # | 做什麼 | 誰 | 指令／位置 |
 |---|---|---|---|
 | 1 | 一次性準備：裝工具箱、補 deny list、設通知 | 你 | 第 1、7 節 |
-| 2 | 決定名稱、專案、分享級別 | 你 | 第 2 節 |
+| 2 | 決定名稱、專案、你的 agent 可以自己做到哪裡 | 你 | 第 2 節 |
 | 3 | 建信箱（本機＋GitHub 空 repo＋邀請） | 你 | 第 3 節 |
 | 4 | 先寄第一封 `hello` | 你 | 第 4 節 |
 | 5 | 把邀請信傳給對方（工具箱的網址與版本都在裡面），等對方回信驗收 | 兩邊 | 第 5 節 |
@@ -48,15 +48,18 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
 1. **別名與 repo 名**：別名是你本機叫它的名字（`--alias`，英數 `_` `-`）。repo 名建議 `<我>-<對方>` 全小寫（`pigeon create` 會印出建議值），例如 `acme-bob`。**一個合作關係一個 repo。**
 2. **專案**：信箱裡的第一層資料夾，每個專案各自往來（`outbox/`、`inbox/`、`files/`）。先開一個，之後 `pigeon send --new-project` 隨時加。
-3. **這個對象可以看到什麼**——分享級別（寫成你自己的規矩，agent 照著做）：
+3. **你的 agent 可以自己做到哪裡**。預設是這樣（完整的規矩在 [AGENT.md](AGENT.md) 第一節，對方那邊也是同一份）：
 
-   | 級別 | 內容 | 怎麼寄 |
-   |---|---|---|
-   | **A 固定格式** | 進度、已完成數量、開始／預估結束時間 | 可由程式依固定欄位產生，經 `policy.json` 授權後 `pigeon send --auto` 免逐封審 |
-   | **B 先給人看** | 任何自由文字、結果數字、程式碼片段、附件、對環境的描述 | 每次由人看過同意才寄 |
-   | **C 不分享** | 金鑰與憑證、內部主機名／IP／帳號、他人或別的合作對象的資料、未公開名稱 | 永遠不寄；寫進 deny list |
+   | 怎麼做 | 哪些事 |
+   |---|---|
+   | **直接做、直接寄，做完告訴你** | 回信：進度、確認、回答問題、安排往來，附件也是；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡刪檔、改權限 |
+   | **先問你** | 花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾（你開 session 的資料夾）以外刪檔、改權限；對外發布 |
+   | **永遠不寄** | 金鑰與憑證、內部主機名／IP／帳號、他人或別的合作對象的資料、未公開名稱 |
 
-   A 級的授權放在 `~/.config/pigeon/state/<別名>/policy.json`（只有你編輯；範例在 `templates/policy.example.json`，用 `install -m 600 <範例> <目的地>` 複製，檔案才會是只有你能讀，`pigeon doctor` 也才不會為它發 warn）。沒有這個檔，`--auto` 一律被拒。格式：`{"auto": {"allow": true, "slug_prefix": "status-auto", "max_body_bytes": 800, "attachments": false, "line_regexes": ["…"]}}`——信的 slug 要以 `slug_prefix` 開頭、內文不超過 `max_body_bytes`、不帶附件（除非 `attachments` 設 `true`）；內文**每個非空行都要整行符合**其中一條 `line_regexes`（Python 正規表示式，整行比對，所以全形／半形的括號與冒號要和範例一致）。不符就整封拒絕；`--auto` 只是多一道格式限制：摘要行也在這道限制裡（它是 A 級唯一能放自由文字的位置，所以範例只收 `摘要：第 N 輪開始／執行中／完成／失敗` 這幾種句型，你的任務能多緊就多緊，不要放寬成 `.*`）；金鑰、deny list 等一般的寄出前檢查照樣要過。
+   - 想管得更嚴，開 session 時跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。後面這一項的風險見 [SECURITY.md](SECURITY.md) 第一節。
+   - 寄出前沒有人會再看一次，所以**永遠不寄的那些字串，先寫進 deny list**。
+
+   **程式自己寄的狀態信（選用）**：不是 agent，而是你的腳本要定時寄固定格式的進度，才需要 `pigeon send --auto`。允許的格式放在 `~/.config/pigeon/state/<別名>/policy.json`（只有你編輯；範例在 `templates/policy.example.json`，用 `install -m 600 <範例> <目的地>` 複製，檔案才會是只有你能讀，`pigeon doctor` 也才不會為它發 warn）。沒有這個檔，`--auto` 一律被拒。格式：`{"auto": {"allow": true, "slug_prefix": "status-auto", "max_body_bytes": 800, "attachments": false, "line_regexes": ["…"]}}`——信的 slug 要以 `slug_prefix` 開頭、內文不超過 `max_body_bytes`、不帶附件（除非 `attachments` 設 `true`）；內文**每個非空行都要整行符合**其中一條 `line_regexes`（Python 正規表示式，整行比對，所以全形／半形的括號與冒號要和範例一致）。不符就整封拒絕；`--auto` 只是多一道格式限制：摘要行也在這道限制裡（它是唯一能放自由文字的位置，所以範例只收 `摘要：第 N 輪開始／執行中／完成／失敗` 這幾種句型，你的任務能多緊就多緊，不要放寬成 `.*`）；金鑰、deny list 等一般的寄出前檢查照樣要過。
 
 ## 3. 建信箱
 
@@ -105,11 +108,13 @@ pigeon invite <別名>
 - 終端機印出 `warning:` 的話，先處理：
   - 有哪幾項沒填：邀請信裡那一格會留著 `<…>` 佔位文字。補上 `--kit-url`、`--kit-commit` 或 `--project`（信箱裡不只一個專案時）再跑一次；不要把留著佔位的邀請傳出去。
   - 你的工具箱有改動，或它的 commit 還沒推上去：對方拿不到你這一份。把 `~/pigeon-kit` 搬開，照第 1 節重裝，再跑一次。
+  - 主機名稱沒有點（像 `git@gitserver:…`）：多半只有你這台機器或你們的內網認得。對方用不了的話，改成完整的主機名稱再傳。
+  - 你這台機器的 git 規則（`insteadOf`）把網址換成別的地方：邀請信寫的是 git 實際在用的那個。對方該用另一個的話，改好再傳。
 - 工具箱的 repo 是公開的，對方直接 `clone` 得下來。你改用自己放的一份（`--kit-url`）時：先跟他說，邀請信上的網址會和說明書寫的不一樣；也要確定他讀得到（公開，或放在組織底下、只給他 **Read**）。**不要在個人帳號的 private repo 把他加成協作者**：那裡沒有唯讀的協作者，他會拿到寫入權限，能改大家更新時拿到的工具箱。
 
 都好了，整段原樣複製，傳給對方。不要改寫成「照說明書做」：**說明書不是信任根**，第一次安裝照的是邀請信裡的指令。想讓他先看看，可以給他[網頁版說明書](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)（裡面沒有這次邀請的任何資料）。
 
-**之後要更新工具箱**：你自己這份用 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main` 換到最新的一版，再 `pigeon verify`，它會印出那是哪個 commit。把那個 commit 告訴對方，他做 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新 commit>^0"`，再 `pigeon verify`。有開哨兵的機器，更新後要 `pigeon sentinel stop` 再 `pigeon sentinel ensure`（在跑的還是舊的那一版）。
+**之後要更新工具箱**：你自己這份用 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main` 換到最新的一版，再 `pigeon verify`，它會印出那是哪個 commit。然後寄信請**每一個對方**也更新（修正要兩邊都換新才完整），信裡附上那個 commit 與他要做的指令：`git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新 commit>^0"`，再 `pigeon verify`。有開哨兵的機器，更新後要 `pigeon sentinel stop` 再 `pigeon sentinel ensure`（在跑的還是舊的那一版）。
 
 然後等對方回信（背景執行；不花 token）：
 

@@ -30,14 +30,15 @@ from . import __version__, proc
 from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, all_clone_paths, check_branch, load_config,
                      pigeon_home, project_name_problem)
 from .config import state_path_problem as clones_state_problem
-from .gitops import Repo
+from .gitops import Repo, by_its_server, parse_host, rewritten
 from .letters import odd_letter_files, parse_tree, steering_files, unusable_folders
 from .mail import (accept_baseline, fetch_problem_note, github_account, identity_problem, is_seen, letter_file, mark_seen,
                    noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter,
                    split_id, steering_changes, unpushed_problem, unread_letters)
-from .util import (PigeonError, SCP_ADDRESS_RE, URL_SCHEME_RE, address_key, append_text_nofollow, check_plain_path, expand,
-                   for_shell, odd_character, parse_offset, read_id_set, read_json, redact_text, redact_url, repo_url_problem, shown,
-                   url_has_credentials, url_may_hold_secret, visible, write_json, write_text_atomic)
+from .util import (PigeonError, SHORT_NAME_RE, SSH_SCHEMES, address_key, append_text_nofollow, check_plain_path, expand,
+                   for_shell, is_ssh_address, odd_character, on_github, parse_offset, read_id_set, read_json, redact_text,
+                   redact_url, repo_url_problem, shown, take_apart, url_may_hold_secret, visible,
+                   write_json, write_text_atomic)
 
 KIT_DIR = Path(__file__).resolve().parent.parent
 BOOT_STEERING = ('README.md', 'PROTOCOL.md', 'mailbox.json')   # what a freshly created mailbox contains
@@ -372,7 +373,8 @@ def clone_repo(url: str, dest: Path) -> None:
     except FileNotFoundError:
         raise PigeonError('git is not installed (or not on PATH)')
     if r.returncode != 0:
-        said = ' / '.join(ln.strip() for ln in redact_text(r.stderr or r.stdout or '').splitlines() if ln.strip())
+        said = redact_text(r.stderr or r.stdout or '', [url, rewritten(url, dest)])
+        said = ' / '.join(ln.strip() for ln in said.splitlines() if ln.strip())
         raise PigeonError('git clone failed. The invitation must be accepted, `git clone` must work without a password prompt '
                           '(SSH key, or `gh auth login`), and there must be room on the disk.%s'
                           % ('\n  git said: ' + shown(said, 300) if said else ''))
@@ -434,11 +436,10 @@ def cmd_join(a: argparse.Namespace) -> int:
         repo = Repo(clone, a.branch or 'main')
         if not repo.is_repo():
             raise PigeonError('%s exists and is not a git clone; pick another --dir' % clone)
-        have = repo.remote_url().rstrip('/')
-        want = a.repo.rstrip('/')
-        if have != want and re.sub(r'\.git$', '', have) != re.sub(r'\.git$', '', want):
+        have = [repo.given_url(), repo.remote_url()]           # as it was given, and what the rules of git here make of it
+        if re.sub(r'\.git$', '', a.repo.rstrip('/')) not in [re.sub(r'\.git$', '', u.rstrip('/')) for u in have]:
             raise PigeonError('%s is a clone of %s, not of %s; pick another --dir'
-                              % (clone, redact_url(have) or '(no remote)', redact_url(want)))
+                              % (clone, redact_url(have[0]) or '(no remote)', redact_url(a.repo)))
         out('reusing the existing clone %s' % clone)
     else:
         with filling(clone):                     # an unusable place is refused before anything is said about the network
@@ -694,7 +695,7 @@ def cmd_create(a: argparse.Namespace) -> int:
         problem = repo_url_problem(a.remote)
         if problem:
             raise PigeonError('--remote: ' + problem)
-        if url_has_credentials(a.remote):
+        if url_may_hold_secret(a.remote):
             raise PigeonError('--remote contains a user name and password or a token. Anybody who reads the invitation, '
                               'the git configuration or a pasted `pigeon doctor` would get it: use an SSH address '
                               '(git@github.com:owner/repo.git), or an https address without credentials and a git '
@@ -735,10 +736,8 @@ def cmd_create(a: argparse.Namespace) -> int:
 
 def is_network_address(url: str) -> bool:
     """An address another machine can use to clone (not a path on this one)."""
-    m = URL_SCHEME_RE.match(url)
-    if m:
-        return m.group(1).lower() in ('http', 'https', 'ssh', 'git', 'ssh+git', 'git+ssh')
-    return bool(SCP_ADDRESS_RE.match(url)) and not url.startswith(('/', '.', '~'))
+    at = take_apart(url)
+    return bool(at.host) and at.scheme in ('http', 'https', 'git') + SSH_SCHEMES
 
 
 def kit_url_problem(url: str) -> Optional[str]:
@@ -754,7 +753,7 @@ def kit_url_problem(url: str) -> Optional[str]:
     problem = repo_url_problem(url)
     if problem:
         return problem
-    if url_has_credentials(url):
+    if url_may_hold_secret(url):
         return ('it contains a user name and a password or a token, and the invitation would pass them on to the other '
                 'party. Use an address without credentials.')
     if not is_network_address(url) and not url.startswith('file:///'):
@@ -765,11 +764,59 @@ def kit_url_problem(url: str) -> Optional[str]:
     return None
 
 
+def works_elsewhere(url: str) -> bool:
+    """Whether another machine can use this address, as far as one can see: it leads over the network, nothing in it has to
+    stay here, and the server is not called by a short name (that one is known to this machine or this network)."""
+    return (is_network_address(url) and not SHORT_NAME_RE.match(parse_host(url) or '-') and not url_may_hold_secret(url)
+            and not odd_character(url) and not repo_url_problem(url))
+
+
+def one_repository(a: str, b: str) -> bool:
+    """Whether two addresses lead to one repository for certain: `address_key`, with what ssh puts in (a server by its own
+    name, the user, the port) and without the user of a web address (that says who asks, not for what)."""
+    return len({address_key(re.sub(r'(?i)\A(https?://)[^/?#]*@', r'\1', by_its_server(url).url)) for url in (a, b)}) == 1
+
+
+def address_for_others(given: str, used: str, ssh_first: bool = False) -> str:
+    """The address of a repository as it goes into an invitation. `used` is what git uses here: the address as it was
+    `given`, after the `url.<base>.insteadOf` rules of this machine. It can be of no use anywhere else: a rule may lead to a
+    name from ~/.ssh/config (git@github-work:..., for a second GitHub account) or put a token in. Then it is `given`, if
+    that is the same repository for certain; the invitation never names another one than the one that is used here. When
+    both will do it is `given`, or with `ssh_first` the one that goes through ssh (for a private repository, where the
+    other side was asked for an ssh key). GitHub is called by its own name. When none will do it is `used`: what is said
+    about it is then about what git really uses."""
+    good = []
+    for url in (given, used) if one_repository(given, used) else (used,):
+        if on_github(by_its_server(url).server) and not on_github(parse_host(url)):
+            url = 'git@github.com:' + take_apart(url).path.lstrip('/')
+        if works_elsewhere(url):                       # (what is looked at here, also for a token, is what will be printed)
+            good.append(url)
+    if ssh_first:
+        good.sort(key=lambda u: not is_ssh_address(u))
+    return good[0] if good else used
+
+
+def address_notes(what: str, given: str, used: str, url: str) -> List[str]:
+    """What is worth a second look about `url`, an address of `address_for_others`, before the invitation is sent."""
+    notes = []
+    if works_elsewhere(given) and not one_repository(given, used):
+        notes.append('%s is %s: that is what git uses here, because a rule of git on this machine (`url.<base>.insteadOf`) '
+                     'puts it in the place of %s. If the other side needs that one, change it before the invitation is sent'
+                     % (what, shown(redact_url(url), 200), shown(redact_url(given), 200)))
+    host = parse_host(url) or ''
+    if SHORT_NAME_RE.match(host) and is_network_address(url):
+        notes.append('%s calls the server `%s`: a name without a dot is usually one that only this machine (~/.ssh/config) '
+                     'or this network knows. Unless the other side can use it as well, put the full name of the server '
+                     'there before the invitation is sent' % (what, shown(host, 60)))
+    return notes
+
+
 def cmd_invite(a: argparse.Namespace) -> int:
     cfg = cfg_of(a)
     peer = cfg.peer(a.alias)
     repo = repo_of(peer)
-    remote = repo.remote_url()
+    given, used = repo.given_url(), repo.remote_url()
+    remote = address_for_others(given, used, ssh_first=True)
     if remote and url_may_hold_secret(remote):
         # the invitation is a text that is sent on, pasted into chats and mails: it must never carry a secret
         raise PigeonError('the address of this mailbox\'s remote (%s) contains a user name and password or a token, and '
@@ -790,7 +837,7 @@ def cmd_invite(a: argparse.Namespace) -> int:
         raise PigeonError('--kit-commit must be the full hash of a commit (40 hexadecimal digits: `git -C <the kit> '
                           'rev-parse HEAD`); a shortened hash is not accepted', code=2)
     left: List[str] = []                                  # what the text still asks the sender to fill in
-    notes: List[str] = []                                 # what is worth a second look before the invitation is sent
+    notes = address_notes('the address of the mailbox', given, used, remote)        # what is worth a second look first
     kit_url, kit_commit = a.kit_url, (a.kit_commit.lower() if a.kit_commit else None)
     project = a.project
     if project is None:                                   # the only one there is; with several the sender has to say
@@ -801,19 +848,21 @@ def cmd_invite(a: argparse.Namespace) -> int:
         project = projects[0] if len(projects) == 1 else None
     ck = kit_checkout()                                   # this copy of the kit, when it is a clone of its own
     if ck is not None:
-        if kit_url is None and ck.url:
-            if is_network_address(ck.url) and not kit_url_problem(ck.url):
-                kit_url = ck.url
+        ck_url = address_for_others(ck.given, ck.used)
+        if kit_url is None and ck_url:
+            if is_network_address(ck_url) and not kit_url_problem(ck_url):
+                kit_url = ck_url
+                notes += address_notes('the address of the kit', ck.given, ck.used, kit_url)
             else:
                 notes.append('this copy of the kit was cloned from %s, which cannot go into the invitation as it is (a '
                              'local path, one with credentials in it, or one with characters that do not belong in an '
-                             'address): pass --kit-url' % shown(redact_url(ck.url), 80))
+                             'address): pass --kit-url' % shown(redact_url(ck_url), 80))
         if a.kit_commit is None:
             kit_commit = ck.commit
             if ck.changes:
                 notes.append('this copy of the kit differs from its commit (`pigeon verify` lists how): the other side '
                              'gets the commit, without those differences')
-            if ck.pushed is False and kit_url and address_key(kit_url) == address_key(ck.url):     # (not of a mirror)
+            if ck.pushed is False and kit_url and address_key(kit_url) == address_key(ck_url):     # (not of a mirror)
                 notes.append('the kit commit %s is on no branch of `origin` that this copy knows of (as of the last fetch): '
                              'the other side cannot get it until it is pushed there' % ck.commit[:12])
 
@@ -1204,7 +1253,8 @@ def cmd_config(a: argparse.Namespace) -> int:
 class KitCheckout(NamedTuple):
     """The kit's own git checkout: which commit it is at, where it came from, and whether its files are that commit."""
     commit: str                     # the full hash of HEAD
-    url: str                        # the fetch address of `origin` ('' when there is none)
+    given: str                      # the address of `origin` as it was given to git ('' when there is none) ...
+    used: str                       # ... and what the rules of git on this machine make of it; see address_for_others
     changes: List[str]              # what is not exactly the commit (empty: every file is the commit); see `kit_changes`
     pushed: Optional[bool]          # whether the commit is on a branch of `origin`, as last fetched (None: could not tell)
 
@@ -1269,9 +1319,10 @@ def kit_checkout() -> Optional[KitCheckout]:
     commit = (_kit_git('rev-parse', '--verify', '-q', 'HEAD') or '').strip()
     if not commit:
         return None
-    url = (_kit_git('remote', 'get-url', 'origin') or '\n')[:-1]                # (only the line end that git adds)
+    given = (_kit_git('config', '-z', '--get-all', 'remote.origin.url') or '').split('\0', 1)[0]
+    used = (_kit_git('remote', 'get-url', 'origin') or '\n')[:-1]               # (only the line end that git adds)
     on = _kit_git('for-each-ref', '--contains', commit, '--format=%(refname)', 'refs/remotes/origin')
-    return KitCheckout(commit, url, kit_changes(commit), None if on is None else bool(on.strip()))
+    return KitCheckout(commit, given, used, kit_changes(commit), None if on is None else bool(on.strip()))
 
 
 def verify_kit() -> List[str]:
@@ -1377,7 +1428,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
                  % (alias, url or '(none)', peer.branch))
         else:
             line('FAIL', '[%s] remote %s NOT reachable without a password prompt: %s' % (
-                alias, url or '(none)', redact_text(r.stderr.strip())[:120] or 'ls-remote failed'))
+                alias, url or '(none)', repo.said(r)[:120] or 'ls-remote failed'))
         why = push_address_problem(repo)
         if why:
             line('FAIL', '[%s] %s' % (alias, why))

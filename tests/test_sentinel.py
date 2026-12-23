@@ -114,20 +114,51 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(kinds(res[2]), [('NEW_PROJECT', 'ask_user', None)])
         self.assertEqual(res[2][0]['unread'], 1)
 
-    def test_unread_letter_without_a_waiter_becomes_NEW_after_the_grace(self):
-        res, _, _ = run([(0, snap({'p': [LID]})), (3, snap({'p': [LID]})), (6, snap({'p': [LID]})),
-                         (7, snap({'p': [LID]}))])
-        self.assertEqual([r for r in res[:2]], [[], []])
-        self.assertEqual(kinds(res[2]), [('NEW', 'ask_user', 'NEW')])         # ownerless: asks the human
-        self.assertEqual(res[3], [])                                           # once only
-
-    def test_new_letter_with_a_live_owner_is_forwarded_to_the_owner(self):
-        reg = {'projects': {'p': {'status': 'active', 'duties': [], 'last_owner': {'pid': 7, 'name': 'worker'}}}}
-        st = {'adopted': True}
+    def test_a_letter_that_comes_while_nobody_waits_is_NEW_in_the_round_that_sees_it(self):
+        """It was reported after five minutes. The minutes are for somebody who has just been woken, and nobody was."""
+        res, _, _ = run([(-1, snap({'p': []})), (0, snap({'p': [LID]})), (1, snap({'p': [LID]})), (6, snap({'p': [LID]}))])
+        self.assertEqual([kinds(r) for r in res], [[], [('NEW', 'ask_user', 'NEW')], [], []])      # once, and to the human
+        # the same when somebody did wait here, but had been seen to be gone for as long as the minutes last
+        reg = {'projects': {'p': {'status': 'active', 'duties': [], 'last_waiter_seen': T0 - 10 * MIN,
+                                  'last_owner': {'pid': 7, 'name': 'worker'}}}}
         owners = {'p': {'alive': True, 'status': 'idle', 'info': owner()}}
-        res, _, _ = run([(0, snap({'p': [LID]}, owners=owners)), (4, snap({'p': [LID]}, owners=owners))], reg, st)
-        self.assertEqual(kinds(res[1]), [('NEW', 'forward_to_owner', 'NEW')])
+        res, _, _ = run([(-3, snap({'p': []}, owners=owners)), (0, snap({'p': [LID]}, owners=owners))], reg,
+                        {'adopted': True}, observe=T0 - 60 * MIN)
+        self.assertEqual([kinds(r) for r in res], [[], [('NEW', 'forward_to_owner', 'NEW')]])
         self.assertEqual(res[1][0]['owner']['name'], 'worker')
+
+    def test_whoever_a_letter_has_just_woken_gets_some_minutes_to_read_it(self):
+        """They count from the round that first sees that the waiter is gone: with a long time between two rounds the letter
+        can have come, and ended the wait, a moment before the round that sees both."""
+        there = [waiter(owner=owner())]
+        for alive, rounds, want in (                                       # (the waiter is seen in the first of the rounds)
+                (True, (0, 1, 2, 3, 4, 5, 6), [(4, ('NEW', 'forward_to_owner', 'NEW'))]),       # its session is still there
+                (True, (0, 5, 6, 7, 8, 9), [(8, ('NEW', 'forward_to_owner', 'NEW'))]),
+                (True, (0, (5,), 6, 7, 8, 9), [(8, ('NEW', 'forward_to_owner', 'NEW'))]),       # (no letter yet in that round)
+                (False, (0, 1, 2, 3, 4, 5, 6, 7), [(5, ('OWNER_DOWN', 'alert_user', 'O1'))])):   # the session is gone, too
+            with self.subTest(alive=alive, rounds=rounds):
+                owners = {'p': {'alive': alive, 'status': 'idle' if alive else None, 'info': owner() if alive else None}}
+                empty = [m[0] for m in rounds if isinstance(m, tuple)] + [0]
+                rounds = [m[0] if isinstance(m, tuple) else m for m in rounds]
+                res, _, _ = run([(m, snap({'p': [] if m in empty else [LID]}, waiters=[] if m else there, owners=owners))
+                                 for m in rounds], st={'adopted': True})
+                self.assertEqual([(m, k) for m, r in zip(rounds, res) for k in kinds(r)], want)
+
+    def test_the_state_file_of_an_older_version_goes_on(self):
+        reg = {'projects': {'p': {'status': 'active', 'duties': [], 'last_waiter_seen': T0 - 10 * MIN}}}
+        st = {'adopted': True, 'outages': {'p': {'since': T0 - 10 * MIN, 'kind': 'W', 'reported': []}}}      # (no 'seen')
+        owners = {'p': {'alive': True, 'status': 'idle', 'info': owner()}}
+        res, _, _ = run([(0, snap({'p': [LID]}, owners=owners))], reg, st)
+        self.assertEqual(kinds(res[0]), [('NEW', 'forward_to_owner', 'NEW')])
+
+    def test_a_letter_for_a_session_that_is_busy_waits_until_it_is_not(self):
+        reg = {'projects': {'p': {'status': 'active', 'duties': [], 'last_waiter_seen': T0 - 10 * MIN,
+                                  'last_owner': {'pid': 7, 'name': 'worker'}}}}
+        busy, idle = ({'p': {'alive': True, 'status': s, 'info': owner(status=s)}} for s in ('busy', 'idle'))
+        res, _, _ = run([(-3, snap({'p': []}, owners=busy)), (0, snap({'p': [LID]}, owners=busy)),
+                         (1, snap({'p': [LID]}, owners=busy)), (2, snap({'p': [LID]}, owners=idle))], reg,
+                        {'adopted': True}, observe=T0 - 60 * MIN)
+        self.assertEqual([kinds(r) for r in res], [[], [], [], [('NEW', 'forward_to_owner', 'NEW')]])
 
     def test_stale_ladder_fires_each_stage_once(self):
         wt = [waiter()]
@@ -1686,11 +1717,11 @@ class SentinelCase(MailboxCase):
         'res = sentinel.run_cycle(cfg, S, peers, %(observe)r, do_fetch=True, now=%(now)r)\n'
         'print(json.dumps({a: [e["event"] for e in r["events"]] for a, r in res.items()}))\n')
 
-    def cycle_in_new_process(self, minutes, who=None):
+    def cycle_in_new_process(self, minutes, who=None, observe=0):
         """The round `cycle` runs, run by a new Python process: nothing but what is on disk carries over (a restart).
-        Returns {alias: [event kinds reported]}."""
-        code = self.ROUND_IN_ANOTHER_PROCESS % {'kit': str(KIT), 'home': str((who or self.bob).home), 'observe': T0,
-                                                'now': T0 + minutes * MIN}
+        `observe`: the minute at which this sentinel was started. Returns {alias: [event kinds reported]}."""
+        code = self.ROUND_IN_ANOTHER_PROCESS % {'kit': str(KIT), 'home': str((who or self.bob).home),
+                                                'observe': T0 + observe * MIN, 'now': T0 + minutes * MIN}
         r = subprocess.run([sys.executable, '-B', '-c', code], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout.strip().splitlines()[-1])
@@ -1882,8 +1913,8 @@ class TenureTests(SentinelCase):
         self.assertEqual(len(log.read_text().splitlines()), 1)
 
     def test_a_takeover_while_a_round_evaluates_ends_it_before_anything_is_stored(self):
-        self.send(self.alice, 'status')
         self.cycle(0)
+        self.send(self.alice, 'status')
         peer = self.cfg().peer('demo')
         self.become_the_sentinel()
         real = sentinel.evaluate
@@ -1894,7 +1925,7 @@ class TenureTests(SentinelCase):
             return events
         with mock.patch.object(sentinel, 'evaluate', takeover):
             with self.assertRaises(store.LostLock):
-                self.cycle(6)                                             # the letter is NEW by now: there is an event
+                self.cycle(1)                                             # the letter is NEW: there is an event
         self.assertEqual(EventLog(peer_dir(peer)).read(), [])             # and the replaced sentinel did not store it
 
     def test_a_daemon_that_is_taken_over_during_its_first_round_writes_nothing_and_leaves_the_other_ones_lock(self):
@@ -2005,16 +2036,15 @@ class TenureTests(SentinelCase):
 
 class CycleTests(SentinelCase):
     def test_new_mail_becomes_an_event_then_resolves_itself_when_read(self):
+        self.assertEqual(self.cycle(0)['demo']['events'], [])                 # nothing there yet
         self.send(self.alice, 'status')
-        r = self.cycle(0)['demo']
-        self.assertEqual(r['events'], [])                                     # grace not over
-        r = self.cycle(6)['demo']
-        self.assertEqual([(e['event'], e['project']) for e in r['events']], [('NEW', 'hello')])
+        r = self.cycle(1)['demo']
+        self.assertEqual([(e['event'], e['project']) for e in r['events']], [('NEW', 'hello')])      # nobody waits: at once
         log = EventLog(peer_dir(self.cfg().peer('demo')))
         self.assertEqual(len(log.unacked()), 1)
         lid = r['events'][0]['letter']
         self.bob.ok('seen', lid)
-        r = self.cycle(7, fetch=False)['demo']
+        r = self.cycle(2, fetch=False)['demo']
         self.assertEqual(r['resolved'], 1)
         self.assertEqual(log.unacked(), [])
 
@@ -2027,17 +2057,24 @@ class CycleTests(SentinelCase):
         git(self.alice.box, 'commit', '-q', '-m', 'steer')
         git(self.alice.box, 'push', '-q', 'origin', 'main')
         log = EventLog(peer_dir(self.cfg().peer('demo')))
-        self.assertEqual([e['event'] for e in self.cycle(0)['demo']['events']], ['CHANGED'])
-        self.assertEqual([e['event'] for e in self.cycle(6)['demo']['events']], ['NEW'])
+        self.assertEqual([e['event'] for e in self.cycle(0)['demo']['events']], ['CHANGED', 'NEW'])
         before = [(e['seq'], e['event']) for e in log.unacked()]
         self.assertEqual(before, [(1, 'CHANGED'), (2, 'NEW')])                  # two events nobody has dealt with yet
         self.assertEqual(self.cycle_in_new_process(7), {'demo': []})            # the restart: nothing is reported twice ...
         self.assertEqual([(e['seq'], e['event']) for e in log.unacked()], before)           # ... and nothing is lost
         self.assertEqual(len(log.read()), 2)
         self.send(self.alice, 'second')                                         # and it goes on with what comes next
-        self.assertEqual(self.cycle_in_new_process(20), {'demo': []})           # not yet: the grace period of the new letter
-        self.assertEqual(self.cycle_in_new_process(26), {'demo': ['NEW']})
+        self.assertEqual(self.cycle_in_new_process(20), {'demo': ['NEW']})
+        self.assertEqual(self.cycle_in_new_process(26), {'demo': []})           # (which the one after it does not repeat)
         self.assertEqual([(e['seq'], e['event']) for e in log.unacked()], before + [(3, 'NEW')])
+
+    def test_the_minutes_somebody_has_been_away_go_on_counting_over_a_restart(self):
+        self.bob.ok('sentinel', 'registry', 'set', 'demo/hello', '--watch')
+        self.assertEqual(self.cycle(0)['demo']['events'], [])                   # nobody waits; it is reported after 5 minutes
+        self.assertEqual(self.cycle_in_new_process(3, observe=3), {'demo': []})
+        self.assertEqual(self.cycle_in_new_process(6, observe=6), {'demo': ['OWNER_DOWN']})      # 6 minutes, not 0
+        self.send(self.alice, 'status')
+        self.assertEqual(self.cycle_in_new_process(7, observe=7), {'demo': ['NEW']})             # nobody to wait for
 
     def test_a_letter_marked_seen_in_one_project_stays_unread_in_another_with_the_same_id(self):
         """`pigeon seen` writes `<project>/<id>`, and two projects of one mailbox can hold letters with the same id. A bare
@@ -2155,7 +2192,6 @@ class CycleTests(SentinelCase):
         shutil.rmtree(str(self.bob.box))                                      # demo's clone is gone
         self.send(carol, 'ping', project='x', alias='other')
         res = self.cycle(0)
-        res = self.cycle(6)
         self.assertIn('cannot read', res['demo']['snap']['error'])
         self.assertEqual([e['event'] for e in res['other']['events']], ['NEW'])
 
@@ -2289,8 +2325,7 @@ class HistoryTests(SentinelCase):
 
     def test_an_edited_or_deleted_letter_is_reported_with_its_path(self):
         self.send(self.alice, 'status')
-        self.cycle(0)
-        lid = [e['letter'] for e in self.cycle(6)['demo']['events']][0]
+        lid = [e['letter'] for e in self.cycle(0)['demo']['events']][0]
         letter = self.alice.box / 'hello' / 'outbox' / (lid + '.md')
         letter.write_text(letter.read_text() + '\nPS: I changed my mind\n')
         self.alice_git('commit', '-q', '-am', 'edit')
@@ -2452,13 +2487,12 @@ class NotifierTests(SentinelCase):
                                   'rate_day_total': 100})
         self.send(self.alice, 'status')
         self.cycle(0)
-        self.cycle(6)
         cfg = self.cfg()
         S = Settings.from_config(cfg.sentinel, env=NO_SESSIONS)
         peer = cfg.peer('demo')
         table = proc.snapshot()
         g = {'sent': []}
-        t = T0 + 6 * MIN
+        t = T0
         step = lambda dt: sentinel.notifier_step(cfg, S, peer, table, t + dt, g)       # noqa: E731
         self.assertFalse(step(30)['sent'])                    # ask_user: 120 s away-grace has not passed
         self.assertTrue(step(130)['sent'])
@@ -2996,10 +3030,10 @@ class DaemonTests(SentinelCase):
         self.assertNotEqual(code, 0)
 
     def test_once_runs_one_evaluation_without_a_daemon(self):
+        self.assertIn('no new events', self.bob.ok('sentinel', 'once'))
+        self.assertFalse((self.bob.home / 'sentinel' / 'daemon.lock').exists())
         self.send(self.alice, 'status')
-        code, o, e = self.bob.run('sentinel', 'once')
-        self.assertEqual(code, 0, e)
-        self.assertIn('no new events', o)
+        self.assertIn('demo NEW ', self.bob.ok('sentinel', 'once'))
         self.assertFalse((self.bob.home / 'sentinel' / 'daemon.lock').exists())
 
     def files(self):
