@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.1.2">
+<meta name="pigeon-kit-version" content="0.1.3">
 <title>pigeon 使用說明書（被邀請的一方）</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">跳到內容</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.1.2</small></div>
+    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.1.3</small></div>
     <nav class="chapters" aria-label="章節">
       <a href="#overview">概覽</a>
       <a href="#quickstart">五站上手</a>
@@ -238,7 +238,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
   <p class="cap">要邀請別人的人，請看<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">另一份</a>。</p>
   <h2>你會收到什麼</h2>
   <ul class="three" role="list">
-    <li><b>邀請信</b>信箱 repo 的網址、你在信箱裡的 id、第一個專案的名字。</li>
+    <li><b>邀請信</b>信箱 repo 的網址、第一個專案的名字，和可以直接貼的指令。</li>
     <li><b>工具箱的版本</b>工具箱（pigeon 本身與完整文件）是一個公開的 git repo。邀請信寫明要用哪一版（一個 commit）。</li>
     <li><b>GitHub 的邀請</b>邀請你的人把你的帳號加進信箱 repo 後，GitHub 會通知你，按 Accept。</li>
   </ul>
@@ -258,14 +258,11 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
   <p class="cap">和邀請信是同一條路：第 1 站是信裡的「先準備好」，第 2～5 站是信裡的步驟 1～4。</p>
   <fieldset class="fill" id="fill">
     <legend>填入你的資料（選填）</legend>
-    <p>repo 網址、工具箱的 commit、你的 id 和第一個專案都在邀請信裡；noreply 位址見<a href="#stop-3">第 3 站</a>。填過之後，下面所有指令都會帶入，按「複製」就能直接貼。資料只留在這個瀏覽器，不會傳到任何地方；用共用的電腦，用完請按「清除全部」。沒填的地方維持黃底的 <span class="ph">&lt;名稱&gt;</span>，貼上前要自己換。</p>
+    <p>repo 網址、工具箱的 commit 和第一個專案都在邀請信裡；noreply 位址見<a href="#stop-3">第 3 站</a>。填過之後，下面所有指令都會帶入，按「複製」就能直接貼。資料只留在這個瀏覽器，不會傳到任何地方；用共用的電腦，用完請按「清除全部」。沒填的地方維持黃底的 <span class="ph">&lt;名稱&gt;</span>，貼上前要自己換。</p>
     <div class="fields">
       <div class="fld"><label for="f-repo">信箱 repo 網址</label>
         <input id="f-repo" data-field="repo" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="git@github.com:帳號/repo.git" aria-describedby="e-repo">
         <small class="err" id="e-repo" hidden></small></div>
-      <div class="fld"><label for="f-id">你的 id</label>
-        <input id="f-id" data-field="id" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="邀請信裡寫給你的 id" aria-describedby="e-id">
-        <small class="err" id="e-id" hidden></small></div>
       <div class="fld"><label for="f-alias">別名</label>
         <input id="f-alias" data-field="alias" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="這個信箱在你機器上的名字" aria-describedby="e-alias">
         <small class="err" id="e-alias" hidden></small></div>
@@ -309,7 +306,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>pigeon-kit 0.1.2</code></pre>
+<pre class="sample"><code>pigeon-kit 0.1.3</code></pre>
 <p>號碼可能和這裡不同：裝的是邀請信指定的那一版。沒印出版本號，就是中間有一步失敗了（後面的都沒有執行）：拿它印的那句話，到<a href="#trouble">〈出問題時〉</a>的表裡找。</p>
     </div>
     <p>讓之後開的終端機也找得到 <code>pigeon</code>（bash 和 zsh 的啟動檔各加一行）：</p>
@@ -319,13 +316,10 @@ export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></d
 
   <li id="stop-3">
     <h3>加入信箱</h3>
-    <p>git 的每個 commit 都帶一個 email，<b>而且永久公開給能讀這個 repo 的人</b>。GitHub 有一個專用的隱藏位址，看起來像 <code>&lt;數字&gt;+&lt;帳號&gt;@users.noreply.github.com</code>（舊帳號可能沒有數字那一段），pigeon 只肯用 <code>@users.noreply.github.com</code> 結尾的位址。先找出來：</p>
-    <ol class="plain">
-      <li><a href="https://github.com/settings/emails" rel="noopener noreferrer">github.com/settings/emails</a>，勾選「Keep my email addresses private」。</li>
-      <li>複製頁面上顯示的 noreply 位址。<span class="js-only">可以貼進上面「填入你的資料」，下面的指令就會自動帶入。</span></li>
-    </ol>
-    <div class="cmd"><div class="cmd-bar"><span>加入</span><button class="copy" type="button" aria-label="複製：加入">複製</button></div><pre class="wrap"><code>pigeon join <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span> --alias <span class="ph" data-ph="alias">&lt;別名&gt;</span> --me <span class="ph" data-ph="id">&lt;你的 id&gt;</span> --git-email "<span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>"</code></pre></div>
-    <p><code>--alias</code> 是這個信箱在你機器上的名字（邀請信有建議值），<code>--me</code> 是邀請信裡寫給你的 id，<code>--git-email</code> 是上面的 noreply 位址。它會 clone 到 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code>。</p>
+    <p>git 的每個 commit 都帶一個 email，<b>而且永久公開給能讀這個 repo 的人</b>，所以 pigeon 只肯用 GitHub 給你的 noreply 位址：<code>&lt;數字&gt;+&lt;帳號&gt;@users.noreply.github.com</code>（舊帳號可能沒有數字那一段）。</p>
+    <p>到 <a href="https://github.com/settings/emails" rel="noopener noreferrer">github.com/settings/emails</a> 複製它<span class="js-only">，貼進上面「填入你的資料」，下面的指令就會自動帶入</span>。那一頁的選項都不用勾：「Keep my email addresses private」只管你在 GitHub 網頁上做的 commit，而且對你所有的 repo 生效；pigeon 只替這個信箱設定這個位址。</p>
+    <div class="cmd"><div class="cmd-bar"><span>加入</span><button class="copy" type="button" aria-label="複製：加入">複製</button></div><pre class="wrap"><code>pigeon join <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span> --alias <span class="ph" data-ph="alias">&lt;別名&gt;</span> --git-email "<span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>"</code></pre></div>
+    <p><code>--alias</code> 是這個信箱在你機器上的名字（邀請信有建議值），<code>--git-email</code> 是上面的 noreply 位址：你的信會用裡面那個 GitHub 帳號名署名。邀請信的這一行多了 <code>--me &lt;署名&gt;</code>（邀請你的人替你登記的名字），照貼就好。它會 clone 到 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code>。</p>
     <div class="see"><b>你應該看到</b>
 <pre class="sample"><code>joined demo as bob (you write to inbox/, you read outbox/). Baseline: 3 steering file(s) at d16ea22.</code></pre>
 <p>名字、數字會不同，句型一樣。</p>
@@ -352,7 +346,7 @@ export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></d
     <div class="cmd"><div class="cmd-bar"><span>寫回信</span><button class="copy" type="button" aria-label="複製：寫回信">複製</button></div><pre><code>mkdir -p <span data-ph="place" data-default>~</span>/pigeon-work
 cat &gt; <span data-ph="place" data-default>~</span>/pigeon-work/reply.md &lt;&lt;'EOF'
 摘要：收到了，收發都通。
-我是 <span class="ph" data-ph="id">&lt;你的 id&gt;</span>，這邊一切就緒。
+這邊一切就緒。
 EOF</code></pre></div>
     <div class="cmd"><div class="cmd-bar"><span>寄出</span><button class="copy" type="button" aria-label="複製：寄出">複製</button></div><pre class="wrap"><code>pigeon send <span class="ph" data-ph="alias">&lt;別名&gt;</span>/<span class="ph" data-ph="project">&lt;專案&gt;</span> hello-back <span class="ph once">&lt;被回覆的信id&gt;</span> <span data-ph="place" data-default>~</span>/pigeon-work/reply.md</code></pre></div>
     <p><code>hello-back</code> 是這封信的 slug（信 id 的後半段；英數與 <code>. _ -</code>）；被回覆的信 id 填你在回的那封，第一封主動寄的信填 <code>-</code>；路徑要是絕對路徑。最後，把你讀完、回完的那封標成已讀（這個紀錄只存在你的機器上，不寫進 repo）。<b>寄出回信不會自動標已讀</b>，要自己標：</p>
@@ -450,7 +444,7 @@ seen hello/20261221-1830_hello</code></pre>
   <p class="lead">你可以請自己的 AI agent（Claude Code、Codex 等）代勞大部分事；但每一步的結果都要讓你看到，有些決定只有你能做。</p>
   <p>先自己做完<a href="#stop-1">第 1、2 站</a>（取得工具箱那一步就是驗證，不要交給 agent），再把下面這段貼給它，第 3～5 站由它做：</p>
   <div class="cmd"><div class="cmd-bar"><span>貼給 agent</span><button class="copy" type="button" aria-label="複製：貼給 agent">複製</button></div><pre class="wrap"><code>（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）
-請先讀 <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md，再照 <span data-ph="place" data-default>~</span>/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span>，別名用 <span class="ph" data-ph="alias">&lt;別名&gt;</span>，我的 id 是 <span class="ph" data-ph="id">&lt;你的 id&gt;</span>，我的 GitHub noreply 位址是 <span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>。
+請先讀 <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md，再照 <span data-ph="place" data-default>~</span>/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span>，別名用 <span class="ph" data-ph="alias">&lt;別名&gt;</span>，我的 GitHub noreply 位址是 <span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>。
 每一步做完把結果貼給我；遇到要我決定的事（要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等）、要不要寄某封信）先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
 加入後請 pigeon doctor <span class="ph" data-ph="alias">&lt;別名&gt;</span>、pigeon new <span class="ph" data-ph="alias">&lt;別名&gt;</span>；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span>（還有未讀信時它會立刻回來）。</code></pre></div>
   <p>agent 的行為規範在 <code><span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md</code>，它會先讀那份，你不必逐條教。</p>
@@ -489,7 +483,8 @@ seen hello/20261221-1830_hello</code></pre>
       <tr><td><code class="ext">Repository not found</code></td><td>還沒接受 GitHub 邀請、網址或帳號寫錯，或你的 SSH key 屬於另一個帳號（<code>ssh -T git@github.com</code> 會印出它認為你是誰）。</td></tr>
       <tr><td><code class="ext">Permission denied (publickey)</code>，或被要求輸入密碼</td><td>SSH key 沒設好（照 GitHub 官方文件，搜尋「Connecting to GitHub with SSH」），或用了 https 網址又沒有 credential helper。先解決這個：背景的指令不會問密碼，只會一直失敗。</td></tr>
       <tr><td><code>pigeon join</code> 結束碼 4，印 <code class="msg">This repository contains files that can steer an agent session…</code></td><td>這是保護，不是故障：repo 裡有 <code>CLAUDE.md</code>、腳本之類會影響 agent 的檔，或三個基本檔（<code>README.md</code>、<code>PROTOCOL.md</code>、<code>mailbox.json</code>）和這份工具箱寫的版本不一樣（標 <code class="msg">not what this version of the kit writes</code>）。邀請你的人通常會事先告訴你有哪些。<b>自己讀過</b>（讀的時候不要在 clone 裡執行任何東西）：照它最後印出的 <code>git -C … show &lt;commit&gt;:&lt;路徑&gt;</code> 那種指令，一個檔一個檔讀；路徑用單引號包起來，檔名含 <code>'</code>、<code>$</code> 或反引號就不要貼，先回報給邀請你的人。沒問題，才在同一個 <code>pigeon join …</code> 後面加 <code>--accept-steering</code> 重跑（第一次就加旗標不算數）。你讀的時候對方又改了檔，會再停一次（<code class="msg">These are not the files that this command showed you last time</code>），重讀再重跑。</td></tr>
-      <tr><td><code>pigeon join</code> 結束碼 4，印 <code class="msg">blocked: the clone commits as …</code></td><td>commit email 不是 GitHub noreply 位址。加上 <code>--git-email "&lt;你的 noreply 位址&gt;"</code>（第 3 站找到的那個），重跑同一個 <code>pigeon join</code>。</td></tr>
+      <tr><td><code>pigeon join</code> 結束碼 4，印 <code class="msg">is not a GitHub noreply address</code></td><td><code>--git-email</code> 要填你的 GitHub noreply 位址（<a href="#stop-3">第 3 站</a>找到的那個）。改好，重跑同一個 <code>pigeon join</code>。訊息若提到 <code>GIT_AUTHOR_EMAIL</code> 或 <code>GIT_COMMITTER_EMAIL</code>，是這個環境變數蓋過了 <code>--git-email</code>：先 <code>unset</code> 它，再重跑。</td></tr>
+      <tr><td><code>pigeon join</code> 結束碼 1，印 <code class="msg">mailbox.json names … is neither</code></td><td>先看 <code>--git-email</code> 的位址有沒有貼錯。沒錯，就是邀請你的人替你登記的署名不是你的 GitHub 帳號名：改貼邀請信裡的那一行 <code>pigeon join</code>，它帶著 <code>--me &lt;署名&gt;</code>。</td></tr>
       <tr><td><code>pigeon join</code> 結束碼 1，印 <code class="msg">peer 'x' already exists …</code></td><td>這個別名已經加入過了：多半是上次的 <code>pigeon join</code> 其實成功了，<code>pigeon doctor</code> 看看。要加的是另一個信箱，就換一個 <code>--alias</code>。<b>不要為了讓它過去就加 <code>--force</code></b>：那會把原本那個信箱的登記換掉。</td></tr>
       <tr><td><code>pigeon send</code> 結束碼 1，印 <code class="msg">blocked …</code></td><td>訊息會說是哪一道檢查擋下的。<code class="msg">blocked by the outbound checks:</code> 是掃描：逐行看它指出的檔案與行號（金鑰格式、deny list 命中、檔案太大、壓縮檔掃不進去）；<code>the clone commits as …</code> 是 commit email 不是 noreply 位址（見上面 <code>pigeon join</code> 那一列）；<code>is inside a mailbox clone</code> 是內文或附件放在信箱 clone 裡，搬到 <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>。修正內容後重寄；旗標是人的決定，不要繞過（見<a href="#rules">〈規則與安全〉</a>）。</td></tr>
       <tr><td><code>pigeon send</code> 結束碼 1，印別的訊息：<code class="msg">paths must be absolute (start with /)</code>、<code class="msg">the first line of the letter must be</code>、<code class="msg">no project 'x' in this mailbox (known: …)</code></td><td>照訊息改：路徑要寫絕對路徑；內文第一行寫 <code>摘要：&lt;一句話結論&gt;</code>；專案名打錯就 <code>pigeon projects</code> 看有哪些（確定要開新的才加 <code>--new-project</code>，並先告訴對方）。</td></tr>
@@ -510,7 +505,7 @@ seen hello/20261221-1830_hello</code></pre>
   <div class="tw"><table>
     <thead><tr><th>指令</th><th>作用</th></tr></thead>
     <tbody>
-      <tr><td><code>pigeon join &lt;repo&gt; --alias &lt;別名&gt; --me &lt;id&gt; --git-email &lt;noreply&gt;</code></td><td>加入別人邀請你的信箱（clone 加設定）</td></tr>
+      <tr><td><code>pigeon join &lt;repo&gt; --alias &lt;別名&gt; --git-email &lt;noreply&gt;</code></td><td>加入別人邀請你的信箱（clone 加設定）</td></tr>
       <tr><td><code>pigeon doctor</code>　<code>pigeon doctor &lt;別名&gt;</code></td><td>檢查一切是否就緒；每次出狀況先跑它。貼給別人求助時用加別名的那個（只列那一個信箱）</td></tr>
       <tr><td><code>pigeon new [&lt;別名&gt;[/&lt;專案&gt;]]</code></td><td>pull 並列出未讀信，也會印出 <code>CHANGED</code></td></tr>
       <tr><td><code>pigeon seen &lt;信id&gt;…</code>　<code>pigeon seen --all [--peer &lt;別名&gt;]</code></td><td>標已讀。信 id 抄 <code>pigeon new</code> 的第 3 欄；<code>--all</code> 不加 <code>--peer</code>：有設 <code>default_peer</code> 就只標它，沒設就標所有信箱</td></tr>
@@ -551,6 +546,7 @@ seen hello/20261221-1830_hello</code></pre>
     <dt>信箱</dt><dd>一個 private git repo，是你和一位合作對象之間的信箱。一個合作關係一個 repo。</dd>
     <dt>owner、guest</dt><dd>建立信箱的人是 owner，被邀請的人是 guest。目錄名稱是從 owner 的角度取的：<code>outbox/</code> 是 owner 寄給 guest 的，<code>inbox/</code> 是 guest 寄給 owner 的。</dd>
     <dt>別名</dt><dd>這個信箱在你機器上的名字，之後的指令都用它。</dd>
+    <dt>署名</dt><dd>你和邀請你的人在信上的名字。預設是各自的 GitHub 帳號名。</dd>
     <dt>專案</dt><dd>信箱裡的頂層資料夾。一個信箱可以有很多專案，各自獨立往來。</dd>
     <dt>信 id</dt><dd>一封信的檔名去掉 <code>.md</code>：<code>&lt;日期時間&gt;_&lt;slug&gt;</code>。</dd>
     <dt>摘要</dt><dd>內文第一行的 <code>摘要：…</code>，一句話結論，最多 80 字。</dd>
@@ -572,7 +568,7 @@ seen hello/20261221-1830_hello</code></pre>
 </main>
 
 <footer>
-  <p>pigeon-kit 0.1.2（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>。</p>
+  <p>pigeon-kit 0.1.3（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>。</p>
   <p>要存成 PDF：用瀏覽器的列印功能，選「另存為 PDF」。這份檔案不含這次邀請的任何資料，也不會自己連到網路<span class="js-only">；但你在上面填過資料的話，列印出來的指令會帶著它們，存成 PDF 前先按「清除全部」</span>。</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>
@@ -593,10 +589,6 @@ seen hello/20261221-1830_hello</code></pre>
       },
       msg: '請貼邀請信裡的完整網址（像 git@github.com:帳號/repo.git）。不能有空白或特殊符號，不要以 - 開頭，網址裡也不要放密碼或 token。'
     },
-    id: {
-      test: function (v) { return /^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(v); },
-      msg: '只能用英數、_ 與 -，要以英數開頭，最長 31 字。'
-    },
     alias: {
       test: function (v) { return /^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(v); },
       msg: '只能用英數、_ 與 -，要以英數開頭，最長 31 字。'
@@ -606,8 +598,8 @@ seen hello/20261221-1830_hello</code></pre>
       msg: '只能用英數與 . _ -，要以英數開頭，最長 61 字。'
     },
     email: {
-      test: function (v) { return /^[A-Za-z0-9][A-Za-z0-9._+-]*@users\.noreply\.github\.com$/.test(v); },
-      msg: '要是 GitHub 的 noreply 位址，結尾是 @users.noreply.github.com。'
+      test: function (v) { return /^(?:[0-9]+\+)?([A-Za-z0-9][A-Za-z0-9_-]{0,38})@users\.noreply\.github\.com$/.test(v); },
+      msg: '請整段貼上 GitHub 給你的 noreply 位址（像 12345+帳號@users.noreply.github.com）。'
     },
     kitcommit: {
       test: function (v) { return /^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$/.test(v); },

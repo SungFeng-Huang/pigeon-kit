@@ -32,9 +32,9 @@ from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, all_clone
 from .config import state_path_problem as clones_state_problem
 from .gitops import Repo
 from .letters import odd_letter_files, parse_tree, steering_files, unusable_folders
-from .mail import (accept_baseline, fetch_problem_note, identity_problem, is_seen, letter_file, mark_seen, noreply_problem,
-                   push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter, split_id,
-                   steering_changes, unpushed_problem, unread_letters)
+from .mail import (accept_baseline, fetch_problem_note, github_account, identity_problem, is_seen, letter_file, mark_seen,
+                   noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter,
+                   split_id, steering_changes, unpushed_problem, unread_letters)
 from .util import (PigeonError, SCP_ADDRESS_RE, URL_SCHEME_RE, address_key, append_text_nofollow, check_plain_path, expand,
                    for_shell, odd_character, parse_offset, read_id_set, read_json, redact_text, redact_url, repo_url_problem, shown,
                    url_has_credentials, url_may_hold_secret, visible, write_json, write_text_atomic)
@@ -332,19 +332,26 @@ def derive_alias(url: str) -> str:
     return base or 'mailbox'
 
 
-def ensure_identity(me: str, repo: Repo, git_name: Optional[str], git_email: Optional[str]) -> None:
-    # A symbolic link that the other side pushes is checked out as a plain file in this clone, never as a link: a link
-    # could point at any file of this machine, and letters are written into this folder.
+def no_links(repo: Repo) -> None:
+    """A symbolic link that the other side pushes is checked out as a plain file in this clone, never as a link: a link
+    could point at any file of this machine, and letters are written into this folder."""
     repo.run('config', 'core.symlinks', 'false')
-    if git_name:
-        repo.run('config', 'user.name', git_name)
-    if git_email:
-        repo.run('config', 'user.email', git_email)
-    if not repo.config_get('user.name'):
-        repo.run('config', 'user.name', me)
-    if not repo.config_get('user.email'):
-        # a repository-local fallback so that sending works; on GitHub the noreply check below forces a real choice
-        repo.run('config', 'user.email', '%s@localhost' % me)
+
+
+def identity_settings(me: str, repo: Repo, git_name: Optional[str], git_email: Optional[str]) -> Dict[str, str]:
+    """The git settings that give a clone the commit identity it is to have: what was asked for, and where git has nothing
+    yet, the name of this side and an address that lets sending work (on GitHub the noreply check forces a real one)."""
+    want = {key: v for key, v in (('user.name', git_name), ('user.email', git_email)) if v}
+    for key, v in (('user.name', me), ('user.email', '%s@localhost' % me)):
+        if key not in want and not repo.config_get(key):
+            want[key] = v
+    return want
+
+
+def set_identity(repo: Repo, settings: Dict[str, str], check: bool = True) -> None:
+    """Write these settings into the clone's own git configuration (an empty value: take the setting out)."""
+    for key, value in settings.items():
+        repo.run('config', '--local', *((key, value) if value else ('--unset-all', key)), check=check)
 
 
 CLONE_TIMEOUT_S = 900
@@ -371,13 +378,43 @@ def clone_repo(url: str, dest: Path) -> None:
                           % ('\n  git said: ' + shown(said, 300) if said else ''))
 
 
+def signature(me: Optional[str], git_email: Optional[str], command: str) -> str:
+    """The name this side signs its letters with: what --me says, else the GitHub account name in the noreply address of
+    --git-email. That address is in every commit, so the name tells the other side nothing new. An ordinary address is
+    never made into a name: it would be in every letter, for good."""
+    if me is not None:
+        if not ID_RE.match(me):
+            raise PigeonError('bad --me %r (letters, digits, _ and -; at most 39 characters)' % me)
+        return me
+    name = github_account(git_email)
+    if name is None:
+        raise PigeonError('blocked: %s, so pigeon does not know what name to sign your letters with. Run the same `%s` '
+                          'command again with --git-email "<id>+<github-name>@users.noreply.github.com" (your address is '
+                          'listed at https://github.com/settings/emails): the name is taken from it. For a mailbox that is '
+                          'not on GitHub, or to sign with another name, add --me <name>.'
+                          % ('--git-email %r is not a GitHub noreply address' % git_email if git_email else
+                             'there is no --git-email', command), code=4)
+    return name
+
+
+def side_of(name: str, owner: str, guest: str) -> Optional[str]:
+    """'owner' or 'guest': whose name in mailbox.json this is (None: neither's). Upper and lower case make no difference,
+    as in GitHub's account names, unless the two names differ in nothing else."""
+    sides = (('owner', owner), ('guest', guest))
+    same = ([side for side, v in sides if v == name] or [side for side, v in sides if v.lower() == name.lower()])
+    return same[0] if len(same) == 1 else None
+
+
+def maker(repo: Repo, ref: str) -> Optional[str]:
+    """The GitHub account with whose address the mailbox was made: the author of the first commit with a mailbox.json."""
+    said = repo.run('rev-list', '--reverse', '--format=%ae', ref, '--', 'mailbox.json').stdout.splitlines()
+    return github_account(said[1]) if len(said) > 1 else None                  # said[0] is `commit <sha>`
+
+
 def cmd_join(a: argparse.Namespace) -> int:
     cfg = cfg_of(a)
     need_unscoped(cfg)
-    if not a.me:
-        raise PigeonError('--me <your id> is required: the name you sign your letters with (letters, digits, _ -)')
-    if not ID_RE.match(a.me):
-        raise PigeonError('bad --me %r' % a.me)
+    me = signature(a.me, a.git_email, 'pigeon join')
     problem = repo_url_problem(a.repo)
     if problem:
         raise PigeonError(problem)
@@ -389,7 +426,7 @@ def cmd_join(a: argparse.Namespace) -> int:
     if alias in cfg.peers and not a.force:
         raise PigeonError('peer %r already exists (use --alias <other name>, or --force to replace it)' % alias)
     clone = expand(a.dir) if a.dir else default_clone(alias)
-    planned = Peer(alias=alias, clone=clone, me=a.me, other=a.other or '', role=a.role or 'guest', state_dir=cfg.state_dir(alias))
+    planned = Peer(alias=alias, clone=clone, me=me, other=a.other or '', role=a.role or 'guest', state_dir=cfg.state_dir(alias))
     early = state_places_problem(cfg, planned)       # before the clone is made: `--home` inside `--dir`, a link at `seen`
     if early:
         raise PigeonError("refusing to keep pigeon's own state there: " + early)
@@ -413,8 +450,9 @@ def cmd_join(a: argparse.Namespace) -> int:
         branch = repo.current_branch() or 'main'
         check_branch(branch)
         repo = Repo(clone, branch)
-    ensure_identity(a.me, repo, a.git_name, a.git_email)
-    problem = identity_problem(repo, a.require_noreply or 'auto', alias, clone, rerun='pigeon join')
+    no_links(repo)
+    problem = identity_problem(repo, a.require_noreply or 'auto', alias, clone, rerun='pigeon join',
+                               conf=identity_settings(me, repo, a.git_name, a.git_email))
     if problem:
         raise PigeonError('blocked: ' + problem, code=4)
     if not repo.fetch():
@@ -424,23 +462,34 @@ def cmd_join(a: argparse.Namespace) -> int:
         raise PigeonError('there is no %s in %s: is --branch right, and does the repository have a first commit?'
                           % (repo.ref, clone))
     manifest = read_manifest(repo, head)
-    owner, guest = (v if isinstance(v, str) else None for v in (manifest.get('owner'), manifest.get('guest')))
+    # (a name that is not one, from a file the other side wrote, is not repeated in a command that somebody pastes)
+    owner, guest = (v if isinstance(v, str) and ID_RE.match(v) else None
+                    for v in (manifest.get('owner'), manifest.get('guest')))
     role, other = a.role, a.other
-    if manifest and owner and guest and not (a.role or a.other):
-        if a.me == guest:
-            role, other = 'guest', owner
-        elif a.me == owner:
-            role, other = 'owner', guest
-        else:
-            raise PigeonError('mailbox.json names %s (owner) and %s (guest); --me %s is neither. Use your own id from '
-                             'the invitation, or pass --role and --other explicitly.' % (owner, guest, a.me))
+    if owner and guest and owner != guest and not (a.role or a.other):
+        role, why = side_of(me, owner, guest), None
+        if role is None:
+            why = ('--me %s is neither. Run' % me if a.me else
+                   '%s, the GitHub account in your --git-email, is neither. If that address is mistyped, correct it; '
+                   'otherwise run' % me)
+        elif not a.me:
+            # The owner chooses both names, and one of them can happen to be the GitHub account of the other side: the name is
+            # enough only when the account that made the mailbox is known and agrees.
+            made_by = (maker(repo, head) or '').lower()
+            if not made_by or (role == 'owner') != (made_by == me.lower()):
+                why = '%s, the GitHub account in your --git-email, does not tell which of them you are. Run' % me
+        if why:
+            raise PigeonError('mailbox.json names %s (owner) and %s (guest), and %s the same command again with --me %s if '
+                             'you were invited, or with --me %s if this mailbox is your own.'
+                             % (owner, guest, why, guest, owner))
+        me, other = (owner, guest) if role == 'owner' else (guest, owner)       # spelled as in mailbox.json
     if not role or not other:
         raise PigeonError('this repository has no mailbox.json that names the two parties: add --role owner|guest '
-                         'and --other <id of the party on the far end>')
+                         'and --other <the name the other side signs with>')
     declared = manifest.get('id_offset')
     offset = a.id_offset or (declared if isinstance(declared, str) else None) or '+00:00'
     parse_offset(offset)
-    ns = argparse.Namespace(alias=alias, me=a.me, other=other, role=role, branch=branch, id_offset=offset,
+    ns = argparse.Namespace(alias=alias, me=me, other=other, role=role, branch=branch, id_offset=offset,
                             require_noreply=a.require_noreply, seen=None, baseline_dir=None, deny=None,
                             trailer=a.trailer)
     peer = peer_from_args(cfg, ns, clone)
@@ -485,7 +534,20 @@ def cmd_join(a: argparse.Namespace) -> int:
     peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     append_text_nofollow(peer.seen_path, '')
     short, n = accept_baseline(peer, repo, commit=head, clones=every_clone(cfg, peer))
-    cfg.save()
+    # The identity is written last, and put back when something still fails: a `join` that stops leaves nothing of a mistyped
+    # address in the clone, which may be a mailbox that is in use.
+    settings = identity_settings(me, repo, a.git_name, a.git_email)
+    before = {key: repo.run('config', '--local', '--get', key, check=False).stdout.rstrip('\n') for key in settings}
+    try:
+        set_identity(repo, settings)
+        if repo.identity() != repo.identity(settings):              # not the one that was checked above
+            raise PigeonError('blocked: another git setting wins over the identity that `join` writes into the clone. '
+                             "`git -C %s config --show-origin --get-regexp 'email$'` shows where it is: take it out, then run "
+                             'the same `pigeon join` command again.' % for_shell(clone), code=4)
+        cfg.save()
+    except BaseException:
+        set_identity(repo, before, check=False)
+        raise
     try:
         os.unlink(str(review_file))
     except OSError:
@@ -584,7 +646,8 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
             (clone / p / sub).mkdir(parents=True, exist_ok=True)
             (clone / p / sub / '.gitkeep').write_text('', encoding='utf-8')
     repo = Repo(clone, peer.branch)
-    ensure_identity(peer.me, repo, a.git_name, a.git_email)
+    no_links(repo)
+    set_identity(repo, identity_settings(peer.me, repo, a.git_name, a.git_email))
     if a.remote:
         repo.run('remote', 'add', 'origin', a.remote)
     problem = noreply_problem(peer, repo, rerun='pigeon create')
@@ -615,9 +678,14 @@ def cmd_create(a: argparse.Namespace) -> int:
         raise PigeonError('bad alias %r' % a.alias)
     if a.alias in cfg.peers and not a.force:
         raise PigeonError('peer %r already exists' % a.alias)
-    for lbl, v in (('--me', a.me), ('--other', a.other)):
-        if not ID_RE.match(v or ''):
-            raise PigeonError('bad %s %r' % (lbl, v))
+    if not ID_RE.match(a.other):
+        raise PigeonError('bad --other %r: the GitHub account name of the person you invite, or another short name for them '
+                          '(letters, digits, _ and -; at most 39 characters). It is in every letter, for good: not an '
+                          'e-mail address.' % a.other)
+    a.me = signature(a.me, a.git_email, 'pigeon create')
+    if a.me.lower() == a.other.lower():
+        raise PigeonError('both sides would sign as %s: --other is the GitHub account of the person you invite. (To try both '
+                          'sides on your own, give one of them another name with --me or --other.)' % a.me)
     check_branch(a.branch or 'main')
     r = subprocess.run(['git', 'check-ref-format', '--branch', a.branch or 'main'], capture_output=True, text=True)
     if r.returncode != 0:                           # git has the last word on a branch name, before anything is made
@@ -715,8 +783,6 @@ def cmd_invite(a: argparse.Namespace) -> int:
         raise PigeonError('the address of this mailbox\'s remote cannot go into an invitation: %s' % problem)
     if a.project and not PROJECT_RE.match(a.project):
         raise PigeonError('bad --project %r (letters, digits, . _ - only)' % a.project, code=2)
-    if a.github_user and not re.match(r'^[A-Za-z0-9][A-Za-z0-9-]{0,38}\Z', a.github_user):
-        raise PigeonError('bad --github-user %r (a GitHub account name: letters, digits and hyphens)' % a.github_user, code=2)
     problem = kit_url_problem(a.kit_url) if a.kit_url else None
     if problem:
         raise PigeonError('bad --kit-url: ' + problem, code=2)
@@ -769,7 +835,6 @@ def cmd_invite(a: argparse.Namespace) -> int:
                        'the git address of the kit (--kit-url)'),
         kit_commit=filled(kit_commit, '<the kit commit: pass --kit-commit, or run pigeon from a clone of the kit>',
                           'the kit commit (--kit-commit)'),
-        github_user=filled(a.github_user, '<their GitHub user name>', "the other side's GitHub user name (--github-user)"),
         project=filled(project, '<the first project: pass --project>', 'the first project (--project)'))
     out(text)
     if left:
@@ -1275,8 +1340,8 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         line('ok', 'kit integrity: the files are commit %s (kit %s)' % (ck.commit[:12], __version__))
     line('ok' if cfg.path.exists() else 'warn', 'config: %s' % cfg.path)
     if not cfg.peers:
-        line('warn', 'no mailbox yet: run `pigeon join <repo-url> --me <id>` (you were invited) or `pigeon create '
-                     '<alias> --me <id> --other <id>` (you invite someone)')
+        line('warn', 'no mailbox yet: run `pigeon join <repo-url> --git-email <noreply address>` (you were invited) or '
+                     '`pigeon create <alias> --other <GitHub account> --git-email <noreply address>` (you invite someone)')
     if cfg.home.exists():
         loose = loose_permissions(cfg.home)
         line('warn' if loose else 'ok', 'permissions: %s' % (
@@ -1457,11 +1522,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     j = sp.add_parser('join', help='join a mailbox you were invited to (clone + configure)')
     j.add_argument('repo', help='repository URL (or path) from your invitation')
-    j.add_argument('--me', help='the id you sign letters with')
+    j.add_argument('--me', help='the name you sign your letters with (default: your GitHub account, from the noreply address '
+                                'in --git-email)')
     j.add_argument('--alias', help='local name of this mailbox (default: from the repository name)')
     j.add_argument('--dir', help='where to clone (default: the folder pigeon/<alias> next to the kit)')
-    j.add_argument('--role', choices=('owner', 'guest'), help='only when the repository has no mailbox.json')
-    j.add_argument('--other', help='only when the repository has no mailbox.json: the id on the far end')
+    j.add_argument('--role', choices=('owner', 'guest'), help='only when the repository has no mailbox.json that names the '
+                                                              'two parties: which of them you are')
+    j.add_argument('--other', help='only together with --role: the name the other side signs with')
     j.add_argument('--branch', help='branch of the mailbox (default: the default branch of the repository)')
     j.add_argument('--id-offset', help='UTC offset of letter ids, e.g. +08:00 (default: from mailbox.json)')
     j.add_argument('--git-name', help='commit author name (default: your git configuration)')
@@ -1477,8 +1544,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sp.add_parser('create', help='start a new mailbox for a collaborator (you become the owner)')
     c.add_argument('alias')
-    c.add_argument('--me', required=True)
-    c.add_argument('--other', required=True, help='the collaborator id')
+    c.add_argument('--other', required=True, help='the GitHub account of the person you invite: the name their letters are '
+                                                  'signed with (or another short name for them)')
+    c.add_argument('--me', help='the name you sign your letters with (default: your GitHub account, from the noreply address '
+                                'in --git-email)')
     c.add_argument('--dir', help='where to create the clone (default: the folder pigeon/<alias> next to the kit)')
     c.add_argument('--project', action='append', help='first project folder(s); repeatable')
     c.add_argument('--remote', help='git remote URL to set (you still create the empty repository yourself)')
@@ -1499,7 +1568,6 @@ def build_parser() -> argparse.ArgumentParser:
                                      'the kit was cloned from)')
     i.add_argument('--kit-commit', help='the full hash of the kit commit the collaborator checks out (default: the '
                                         'commit this copy of the kit is at)')
-    i.add_argument('--github-user', help='the collaborator\'s GitHub account (invited with write permission)')
     i.add_argument('--project', help='the first project folder (default: the project of the mailbox, when there is only one)')
     i.set_defaults(fn=cmd_invite)
 
@@ -1509,8 +1577,8 @@ def build_parser() -> argparse.ArgumentParser:
     pa = pes.add_parser('add', help='register an existing clone')
     pa.add_argument('alias')
     pa.add_argument('--clone', required=True, help='the existing git clone')
-    pa.add_argument('--me', required=True, help='the id you sign letters with')
-    pa.add_argument('--other', required=True, help='the id on the far end')
+    pa.add_argument('--me', required=True, help='the name you sign your letters with')
+    pa.add_argument('--other', required=True, help='the name the other side signs with')
     pa.add_argument('--role', required=True, choices=('owner', 'guest'),
                     help='owner writes to <project>/outbox, guest writes to <project>/inbox')
     pa.add_argument('--branch', help='default: main')

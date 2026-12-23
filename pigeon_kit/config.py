@@ -3,8 +3,9 @@
 One config file, $PIGEON_HOME/config.json (default ~/.config/pigeon/config.json). It lives outside every clone on
 purpose: pulling a mailbox must never be able to change how this tool behaves.
 
-A *peer* is one mailbox relationship: one private git repository shared by exactly two parties. `me` is how this
-side signs letters, `other` is the party on the far end. `role` says which side created the repository (its
+A *peer* is one mailbox relationship: one private git repository shared by exactly two parties. `me` is the name this
+side signs its letters with (the GitHub account name, unless another one was asked for), `other` is the name of the
+party on the far end. `role` says which side created the repository (its
 "owner") because the directory names are written from the owner's point of view:
 
     <project>/outbox/   letters written by the owner   (owner -> guest)
@@ -23,7 +24,7 @@ from .util import PigeonError, expand, odd_character, parse_offset, read_setting
 
 CONFIG_VERSION = 1
 ALIAS_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,30}\Z')          # \Z, not $: no name may end in a newline
-ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,30}\Z')
+ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\Z')             # the name of a side: any GitHub account name fits
 PROJECT_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\Z')
 RESERVED_PROJECT_NAMES = ('readme.md', 'protocol.md', 'mailbox.json')     # the files `create` puts at the top of a mailbox
 IGNORED_PROJECT_SUFFIXES = ('.swp',)       # the `*.<suffix>` patterns of the mailbox's .gitignore that a project name can end in
@@ -97,7 +98,7 @@ class Peer:
             raise PigeonError('bad peer alias %r (letters, digits, _ and -; at most 31 characters)' % self.alias)
         for label, v in (('me', self.me), ('other', self.other)):
             if not ID_RE.match(v or ''):
-                raise PigeonError('bad %s id %r (letters, digits, _ and -; at most 31 characters)' % (label, v))
+                raise PigeonError('bad name for %s: %r (letters, digits, _ and -; at most 39 characters)' % (label, v))
         if self.me == self.other:
             raise PigeonError('me and other must differ (both are %r)' % self.me)
         if self.role not in ROLES:

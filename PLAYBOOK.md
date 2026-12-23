@@ -41,7 +41,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 - **deny list**：`~/.config/pigeon/deny.txt`（第一次 `create` 或 `join` 時自動從範本建立）。每行一個正規表示式（不分大小寫），出現在任何信或附件（含 tar／zip 裡面的檔）就拒絕寄出。
   預設擋私有 IP 與家目錄路徑；**補上你自己的**：公司內部網域、主機名、帳號、專案代號、未公開的名稱。這份清單只有你知道該放什麼，工具箱無法替你想。
   某個對象專屬的額外字串（例如「別的合作對象的專案名」）可以另放一個檔，用 `pigeon peers set <別名> --deny <檔案路徑>` 掛到那個信箱（拿掉：`--no-deny`）；它**只會增加**限制，永遠不能放寬全域清單。
-- **GitHub noreply**：<https://github.com/settings/emails> 勾「Keep my email addresses private」，記下 `<數字>+<帳號>@users.noreply.github.com`。
+- **GitHub noreply 位址**：到 <https://github.com/settings/emails> 複製，格式 `<數字>+<帳號>@users.noreply.github.com`。頁面上的選項都不用勾：「Keep my email addresses private」只管你在 GitHub 網頁上做的 commit，而且對你所有的 repo 生效。
 - 本機這邊沒有 `gh` 也沒關係：建 repo 與加協作者都在 GitHub 網頁上做。
 
 ## 2. 決定三件事
@@ -61,10 +61,11 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 ## 3. 建信箱
 
 ```bash
-pigeon create <別名> --me <我的id> --other <對方id> --project <第一個專案> \
+pigeon create <別名> --other <對方的 GitHub 帳號> --project <第一個專案> \
     --remote git@github.com:<你的帳號>/<repo名>.git --git-email "<你的 noreply 位址>" [--id-offset +08:00]
 ```
 
+- **署名**：信上用 GitHub 帳號名署名。對方是 `--other` 寫的那個，你是 noreply 位址裡的那個。想用別的名字（例如團隊名），自己的加 `--me <署名>`，對方的直接寫在 `--other`（英數、`_`、`-`，最長 39 字）。署名會留在每一封信裡，不要用 email 位址。
 - `--id-offset`：信的 id 與時間用的 UTC 時差，**兩邊共用**（寫在 `mailbox.json`）。預設用這台機器的。兩邊在不同時區也沒關係，只是要約定同一個。
 - 它在 `~/pigeon/<別名>/` 做出本機 git repo（含 `mailbox.json`、`README.md`、`PROTOCOL.md`、各專案資料夾）並記下「人看過的檔案」基準。
 
@@ -76,7 +77,7 @@ pigeon create <別名> --me <我的id> --other <對方id> --project <第一個�
    ```bash
    git -C ~/pigeon/<別名> push -u origin main
    ```
-3. Repo → Settings → Collaborators → Add people → 輸入對方的 GitHub 帳號。個人帳號的 repo 沒有權限可選，加進去就能寫；組織的 repo 才要選，選 **Write**。
+3. Repo → Settings → Collaborators → Add people → 輸入對方的 GitHub 帳號（只有他的 email 也可以邀請）。個人帳號的 repo 沒有權限可選，加進去就能寫；組織的 repo 才要選，選 **Write**。
 
 ## 4. 先寄第一封 hello
 
@@ -86,7 +87,7 @@ pigeon create <別名> --me <我的id> --other <對方id> --project <第一個�
 mkdir -p ~/pigeon-work
 cat > ~/pigeon-work/hello.md <<'EOF'
 摘要：歡迎，這是第一封信，回我一句就代表收發都通了。
-我是 <我的id>。之後的往來都在這個信箱，規則見 PROTOCOL.md。
+之後的往來都在這個信箱，規則見 PROTOCOL.md。
 EOF
 pigeon send <別名>/<專案> hello - ~/pigeon-work/hello.md
 ```
@@ -96,13 +97,13 @@ pigeon send <別名>/<專案> hello - ~/pigeon-work/hello.md
 ## 5. 發邀請，等對方回信驗收
 
 ```bash
-pigeon invite <別名> --github-user <對方的 GitHub 帳號>
+pigeon invite <別名>
 ```
 
 印出的文字就是要傳給對方的邀請。**工具箱的網址與 commit 會自動填好**（取自你正在用的這份工具箱；也可以用 `--kit-url`、`--kit-commit` 指定，commit 要寫完整的 40 位）。傳出去之前：
 
 - 終端機印出 `warning:` 的話，先處理：
-  - 有哪幾項沒填：邀請信裡那一格會留著 `<…>` 佔位文字。補上 `--kit-url`、`--kit-commit`、`--github-user` 或 `--project`（信箱裡不只一個專案時）再跑一次；不要把留著佔位的邀請傳出去。
+  - 有哪幾項沒填：邀請信裡那一格會留著 `<…>` 佔位文字。補上 `--kit-url`、`--kit-commit` 或 `--project`（信箱裡不只一個專案時）再跑一次；不要把留著佔位的邀請傳出去。
   - 你的工具箱有改動，或它的 commit 還沒推上去：對方拿不到你這一份。把 `~/pigeon-kit` 搬開，照第 1 節重裝，再跑一次。
 - 工具箱的 repo 是公開的，對方直接 `clone` 得下來。你改用自己放的一份（`--kit-url`）時：先跟他說，邀請信上的網址會和說明書寫的不一樣；也要確定他讀得到（公開，或放在組織底下、只給他 **Read**）。**不要在個人帳號的 private repo 把他加成協作者**：那裡沒有唯讀的協作者，他會拿到寫入權限，能改大家更新時拿到的工具箱。
 

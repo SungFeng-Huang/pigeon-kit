@@ -22,6 +22,7 @@ from .util import (PigeonError, address_key, append_text_nofollow, check_plain_p
                    write_new, write_text_atomic)
 
 NOREPLY_SUFFIX = '@users.noreply.github.com'
+NOREPLY_RE = re.compile(r'^(?:[0-9]+\+)?([A-Za-z0-9][A-Za-z0-9_-]{0,38})' + re.escape(NOREPLY_SUFFIX) + r'\Z')
 ATTACH_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\Z')
 RE_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\Z')
 OWN_PATH_RE = re.compile(r'^([^/\n]+)/(outbox|inbox|files)/([^/\n]+)\Z')
@@ -211,6 +212,12 @@ def review_diff(peer: Peer, repo: Repo) -> Tuple[List[str], str, Optional[str]]:
 
 # -------------------------------------------------------------------------------------------------- sending
 
+def github_account(email: Optional[str]) -> Optional[str]:
+    """The GitHub account name in a noreply address, `12345+name@...` or the older `name@...` (None: it is not one)."""
+    m = NOREPLY_RE.match(email or '')
+    return m.group(1) if m else None
+
+
 def noreply_problem(peer: Peer, repo: Repo, rerun: Optional[str] = None) -> Optional[str]:
     """What is wrong with the commit identity of this clone (None: nothing); see identity_problem."""
     return identity_problem(repo, peer.require_noreply, peer.alias, peer.clone, rerun)
@@ -246,15 +253,16 @@ def noreply_needed(repo: Repo, mode: str) -> bool:
     return mode == 'yes' or any(h == 'github.com' or h.endswith('.github.com') for h in repo.remote_hosts())
 
 
-def identity_problem(repo: Repo, mode: str, alias: str, clone: Path, rerun: Optional[str] = None) -> Optional[str]:
-    """What is wrong with the commit identity of a clone (None: nothing). `rerun` is the command (`pigeon join`) whose
-    --git-email option sets the identity: then the advice is to run it again with the right address, because fixing the
-    clone by hand would be overwritten by the old --git-email of the same command. The identity checked is the one git
-    will really use (`git var`): the GIT_AUTHOR_EMAIL and GIT_COMMITTER_EMAIL variables of the environment win over
-    the clone's user.email."""
+def identity_problem(repo: Repo, mode: str, alias: str, clone: Path, rerun: Optional[str] = None,
+                     conf: Optional[Dict[str, str]] = None) -> Optional[str]:
+    """What is wrong with the commit identity of a clone (None: nothing), or, with `conf`, what would be wrong with it if
+    it had these git settings. `rerun` is the command (`pigeon join`) whose --git-email option sets the identity: then the
+    advice is to run it again with the right address, because fixing the clone by hand would be overwritten by the old
+    --git-email of the same command. The identity checked is the one git will really use (`git var`): the GIT_AUTHOR_EMAIL
+    and GIT_COMMITTER_EMAIL variables of the environment win over the clone's user.email."""
     if not noreply_needed(repo, mode):
         return None
-    bad = sorted({e for e in repo.identity().values() if not e.endswith(NOREPLY_SUFFIX)})
+    bad = sorted({e for e in repo.identity(conf).values() if not e.endswith(NOREPLY_SUFFIX)})
     if not bad:
         return None
     email = ' and '.join(repr(e or '(none)') for e in bad)

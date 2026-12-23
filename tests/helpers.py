@@ -61,7 +61,8 @@ def isolate_git_env(root: Path) -> None:
     for k in [k for k in os.environ if k.startswith('GIT_')]:
         _saved_env.setdefault(k, os.environ.pop(k))
     for k, v in (('HOME', str(root / 'home')), ('GIT_CONFIG_GLOBAL', os.devnull), ('GIT_CONFIG_NOSYSTEM', '1'),
-                 ('GIT_TERMINAL_PROMPT', '0'), ('PIGEON_PUSH_DELAY', '0'), ('XDG_CONFIG_HOME', str(root / 'xdg'))):
+                 ('GIT_TERMINAL_PROMPT', '0'), ('PIGEON_PUSH_DELAY', '0'), ('XDG_CONFIG_HOME', str(root / 'xdg')),
+                 ('GIT_ALLOW_PROTOCOL', 'file')):          # git itself refuses every address that is not a path of this machine
         _saved_env.setdefault(k, os.environ.get(k))
         os.environ[k] = v
     for k in ('PIGEON_HOME', 'PIGEON_ALLOW_INTERNAL', 'PIGEON_POLL', 'PIGEON_SCOPE', 'BASH_ENV', 'ENV'):

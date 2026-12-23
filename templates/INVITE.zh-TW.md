@@ -9,16 +9,16 @@
 
 **你需要的資料**
 - 信箱 repo：`{{repo_url}}`（private）
-- 你在信箱裡的 id：`{{other}}`（你所有的信都用這個名字署名）
+- 你在信上的署名：`{{other}}`
 - 第一個專案：`{{project}}`
 - 工具箱（git repo）：`{{kit_url}}`，要用的版本（commit）：`{{kit_commit}}`
 
 **先準備好**
-- GitHub 帳號 `{{github_user}}`：我已把它加進信箱 repo（write 權限）。請到 GitHub 的通知（或收到的 GitHub 邀請 email）**接受邀請**。
+- GitHub 帳號：我已經邀請你加入信箱 repo（write 權限）。請到 GitHub 的通知（或收到的 GitHub 邀請 email）**接受邀請**。
 - `python3`（3.8 以上）、`git`，並且你的機器能用 SSH key 對 GitHub `git clone`（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。
   自檢：`git ls-remote {{repo_url}}` 印出 hash（通常兩行）就對了。印出 `Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好；印出 `Repository not found`：還沒接受邀請。先解決再往下。
   第一次連 GitHub，ssh 會問 `Are you sure you want to continue connecting`：到 GitHub 官方文件（搜尋「GitHub's SSH key fingerprints」）核對指紋，一致才回 `yes`。
-- 你的 GitHub **noreply** 位址（`<數字>+<帳號>@users.noreply.github.com`；到 <https://github.com/settings/emails> 勾「Keep my email addresses private」就看得到）。
+- 你的 GitHub **noreply** 位址：到 <https://github.com/settings/emails> 複製，長得像 `<數字>+<帳號>@users.noreply.github.com`（頁面上的選項都不用勾）。
 
 **步驟**（想交給 AI agent 做：自己做完「先準備好」和步驟 1，就跳到信末那一段）
 
@@ -72,7 +72,7 @@
    再回信，並把我那封標成已讀。把兩處 `<我那封信的 id>` 換成它印的信 id，整段一起貼：
 
    ```bash
-   mkdir -p ~/pigeon-work && printf '摘要：收到了，收發都通。\n我是 {{other}}。\n' > ~/pigeon-work/reply.md &&
+   mkdir -p ~/pigeon-work && printf '摘要：收到了，收發都通。\n' > ~/pigeon-work/reply.md &&
    pigeon send {{alias}}/{{project}} hello-back <我那封信的 id> ~/pigeon-work/reply.md &&
    pigeon seen <我那封信的 id>
    ```
@@ -102,7 +102,7 @@
 **想交給 AI agent（Claude Code、Codex 等）做步驟 2～4**：自己做完「先準備好」和步驟 1，再把這段貼給它：
 
 ```
-（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 {{repo_url}}，別名用 {{alias}}，我的 id 是 {{other}}。
+（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 {{repo_url}}，別名用 {{alias}}，我的署名（`--me`）是 {{other}}。
 每一步做完把結果貼給我；遇到要我決定的事（我的 noreply email、要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等）、要不要寄某封信）先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
 加入後請 pigeon doctor {{alias}}、pigeon new {{alias}}；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait {{alias}}（還有未讀信時它會立刻回來）。
 ```

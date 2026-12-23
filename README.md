@@ -40,10 +40,10 @@
    echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
    ```
 
-2. **建信箱**：`pigeon create <別名> --me <你的id> --other <對方的id> --project <專案> --remote git@github.com:<你的帳號>/<repo 名>.git --git-email "<你的 noreply 位址>"`
+2. **建信箱**：`pigeon create <別名> --other <對方的 GitHub 帳號> --project <專案> --remote git@github.com:<你的帳號>/<repo 名>.git --git-email "<你的 noreply 位址>"`
 3. **在 GitHub 開那個 repo**（private、空的），照上一步印出的 `git … push` 把信箱推上去，再把對方加成協作者。
 4. **寄第一封 hello**：`pigeon send <別名>/<專案> hello - </絕對路徑/hello.md>`，內文第一行寫 `摘要：…`。
-5. **發邀請**：`pigeon invite <別名> --github-user <對方的 GitHub 帳號>` 印出一封寫好的邀請信（工具箱的網址與 commit 已經填好），整段傳給對方。
+5. **發邀請**：`pigeon invite <別名>` 印出一封寫好的邀請信（工具箱的網址與 commit 已經填好），整段傳給對方。
 
 工具箱只有這一個 repo，全部合作共用；信箱是另外的 private repo，一個合作一個。
 

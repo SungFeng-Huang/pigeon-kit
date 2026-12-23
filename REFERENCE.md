@@ -5,8 +5,10 @@
 ## 指令
 
 ```
-pigeon join <repo-url> --me <你的id>     加入別人邀請你的信箱（clone＋設定）
-pigeon create <別名> --me <我> --other <對方>   開一個新信箱給合作對象（你是 owner）
+pigeon join <repo-url> --git-email <noreply 位址>
+                                          加入別人邀請你的信箱（clone＋設定）
+pigeon create <別名> --other <對方的 GitHub 帳號> --git-email <noreply 位址>
+                                          開一個新信箱給合作對象（你是 owner）
 pigeon invite <別名>                      印出要傳給對方的邀請信
 pigeon doctor [<別名>]                      檢查一切是否就緒（每次出狀況先跑它；貼給別人求助時加上別名）
 pigeon new [<別名>[/<專案>]]               pull 並列出未讀信
@@ -31,10 +33,11 @@ pigeon config | verify | demo
 | 全域 | `--home <dir>` | 設定與狀態目錄（等同 `PIGEON_HOME`） |
 | 全域 | `--scope <別名,…>` | 這個行程只看得到這些信箱。環境變數 `PIGEON_SCOPE` 是上限：`--scope` 只能再縮小，不能放寬或清掉 |
 | 全域 | `--version` | 印版本號 |
-| `join` | `--me <id>` `--alias <別名>` | 你在信箱裡的 id（邀請信有寫）、這個信箱在本機的名字（不給：由 repo 名推出） |
-| `join` | `--role owner\|guest` `--other <id>` | 只有 repo 裡沒有 `mailbox.json` 時才要寫：你是哪一方、對方的 id |
+| `join` | `--alias <別名>` | 這個信箱在本機的名字（不給：由 repo 名推出） |
+| `join` `create` | `--me <署名>` | 你在信上的署名（不給：你的 GitHub 帳號名，取自 `--git-email` 的 noreply 位址；沒有給 noreply 位址就要自己寫） |
+| `join` | `--role owner\|guest` `--other <署名>` | 只有 repo 裡沒有 `mailbox.json`、或它沒寫清楚是哪兩方時才要寫：你是哪一方、對方的署名 |
 | `join` | ⚠ `--accept-steering` | 接受會影響 agent 的檔：人讀過那些檔之後才用 |
-| `create` | `--me <id>` `--other <id>` | 你的 id、對方的 id |
+| `create` | `--other <對方的 GitHub 帳號>` | 對方在信上的署名（必填；也可以是別的短名字） |
 | `create` | `--remote <網址>` `--project <專案>` | 信箱 repo 的網址（那個空的 repo 要自己到 GitHub 建）、一開始就建好的專案（可以寫好幾個） |
 | `join` `create` | `--dir <資料夾>` | clone 放在哪裡（預設：工具箱旁邊的 `pigeon/<別名>`） |
 | `join` `create` | `--git-email` `--git-name` | 這個信箱 clone 的 commit 身分（GitHub 上要用 noreply 位址） |
@@ -43,7 +46,7 @@ pigeon config | verify | demo
 | `join` `create` `peers add` | `--require-noreply auto\|yes\|no` | 要不要檢查 noreply 位址（`auto`：遠端是 github.com 才檢查） |
 | `join` `create` `peers add` | `--id-offset <時差>` | 信 id 用的時區，例如 `+08:00`（不給：`join` 和 `peers add` 照 `mailbox.json`，`create` 照這台機器） |
 | `join` `create` `peers add` | `--force` | 覆蓋本機同名的信箱設定（`peers add`：沒再寫的選項保留舊值） |
-| `invite` | `--github-user <帳號>` `--project <專案>` | 填進邀請信：對方的 GitHub 帳號、第一個專案（信箱裡只有一個專案時會自動帶入） |
+| `invite` | `--project <專案>` | 填進邀請信的第一個專案（信箱裡只有一個專案時會自動帶入） |
 | `invite` | `--kit-url <網址>` `--kit-commit <commit>` | 填進邀請信：工具箱的網址與 commit（不給：取自你正在用的這份工具箱） |
 | `seen` | `--all` | 全部標已讀 |
 | `seen` | `--peer <別名>` `--project <專案>` | 只限這個信箱、這個專案 |

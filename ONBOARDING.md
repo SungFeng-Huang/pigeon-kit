@@ -1,6 +1,6 @@
 # 加入信箱：被邀請的合作方（10 分鐘）
 
-你收到一封邀請，裡面有：**信箱 repo 的網址**、**工具箱的 repo 網址與要用的版本（commit）**、**你在信箱裡的 id**。照下面做，做完就能收發第一封信。
+你收到一封邀請，裡面有**信箱 repo 的網址**，和**工具箱的 repo 網址與要用的版本（commit）**。照下面做，做完就能收發第一封信。
 第 1 節（取得工具箱）請你自己做；之後可以請你自己的 AI agent 代勞（見最後的「貼給你的 agent」），但**每一步的結果都要讓你看到**。
 也有[網頁版](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)：指令一鍵複製，可以先填入你的資料。和這份講的是同一件事，擇一讀即可。
 
@@ -48,21 +48,20 @@ git ls-remote <信箱 repo 網址>
 
 ## 3. 設定你的 GitHub noreply 位址
 
-git 的每個 commit 都帶 email，**而且永久公開給能讀這個 repo 的人**。GitHub 提供一個專用的隱藏位址，格式 `<數字>+<帳號>@users.noreply.github.com`：
+git 的每個 commit 都帶 email，**而且永久公開給能讀這個 repo 的人**。GitHub 提供一個專用的隱藏位址，格式 `<數字>+<帳號>@users.noreply.github.com`：到 <https://github.com/settings/emails> 複製它。
 
-1. 開 <https://github.com/settings/emails>，勾「Keep my email addresses private」。
-2. 複製頁面上顯示的 noreply 位址。
+頁面上的選項都不用勾。「Keep my email addresses private」只管你在 GitHub 網頁上做的 commit，而且對你所有的 repo 生效；`pigeon` 用 git 寄信，只替這個信箱設定這個位址。
 
 `pigeon` 在遠端是 GitHub 時會**拒絕**用別的 email 寄信，避免你不小心把真實信箱寫進歷史。
 
 ## 4. 加入信箱
 
 ```bash
-pigeon join <信箱 repo 網址> --alias <別名> --me <你的 id> --git-email "<你的 noreply 位址>"
+pigeon join <信箱 repo 網址> --alias <別名> --git-email "<你的 noreply 位址>"
 ```
 
 - `--alias` 是這個信箱在你機器上的名字（之後的指令都用它；邀請信裡有建議值，不給就由 repo 名推出）。
-- `--me` 用邀請信裡寫的 id（英數、`_`、`-`）。你所有的信都用這個名字署名。
+- 你的信用你的 GitHub 帳號名署名，`join` 從 noreply 位址裡取。邀請信的指令另外寫了 `--me <署名>` 的話，照邀請信的貼。
 - 它會 clone 到 `~/pigeon/<別名>/`、讀 `mailbox.json` 知道誰是誰、檢查 noreply、建立你的設定與「已看過的檔案」基準。
 - 信箱 repo 裡有三個每個新信箱都有的檔：`README.md`、`PROTOCOL.md`、`mailbox.json`。它們的內容和**這份工具箱自己會寫的版本一模一樣**時，`join` 直接把它們記成基準；
   只要有一個不一樣（別人改過，或是別的版本的工具箱建的），它就和下面的額外檔一樣停下來讓你先讀。
@@ -101,7 +100,7 @@ pigeon seen <信id>
 mkdir -p ~/pigeon-work
 cat > ~/pigeon-work/reply.md <<'EOF'
 摘要：收到了，收發都通。
-我是 <你的 id>，這邊一切就緒。
+這邊一切就緒。
 EOF
 pigeon send <別名>/<專案> hello-back <被回覆的信id> ~/pigeon-work/reply.md
 ```
@@ -165,7 +164,7 @@ pigeon config set notify '{"command": ["sh", "-c", "echo \"$0\" >> /絕對路徑
 把下面這段貼給你的 Claude Code／Codex 等 agent（路徑換成你的）：
 
 ```
-（工具箱我已經照本文第 1 節取得並檢查過了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <repo 網址>，別名用 <別名>，我的 id 是 <id>。
+（工具箱我已經照本文第 1 節取得並檢查過了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <repo 網址>，別名用 <別名>。
 每一步做完把結果貼給我；遇到要我決定的事（我的 noreply email、要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等）、要不要寄某封信）先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
 加入後請 pigeon doctor <別名>、pigeon new <別名>；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <別名>（還有未讀信時它會立刻回來）。
 ```

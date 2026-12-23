@@ -400,12 +400,13 @@ class Repo:
         except ValueError:
             return None
 
-    def identity(self) -> Dict[str, str]:
-        """The e-mail addresses git will put on the next commit, author and committer, as `git var` reports them.
-        That counts the GIT_AUTHOR_* and GIT_COMMITTER_* environment variables, which win over user.email."""
+    def identity(self, conf: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+        """The e-mail addresses git will put on the next commit, author and committer, as `git var` reports them (`conf`:
+        as they would be with these settings). That counts the GIT_AUTHOR_* and GIT_COMMITTER_* environment variables,
+        which win over user.email."""
         out = {}
         for role, var in (('author', 'GIT_AUTHOR_IDENT'), ('committer', 'GIT_COMMITTER_IDENT')):
-            r = self.run('var', var, check=False)
+            r = self.run('var', var, check=False, conf=conf)
             m = re.search(r'<([^<>]*)>', r.stdout) if r.returncode == 0 else None
             out[role] = m.group(1) if m else ''
         return out

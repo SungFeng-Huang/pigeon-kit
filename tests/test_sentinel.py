@@ -1599,6 +1599,7 @@ class BackgroundGitTests(MailboxCase):
         self.slow_ssh = self.tmp / 'slow-ssh'
         self.slow_ssh.write_text('#!/bin/sh\nexec sleep %s\n' % self.tag)       # a transport that never answers
         self.slow_ssh.chmod(0o755)
+        self.through_it = {'GIT_SSH_COMMAND': str(self.slow_ssh), 'GIT_ALLOW_PROTOCOL': 'ssh'}
         self.addCleanup(lambda: [kill_quietly(p) for p in sleepers(self.tag)])
 
     def fetch_through_the_slow_ssh(self, background):
@@ -1607,7 +1608,7 @@ class BackgroundGitTests(MailboxCase):
         repo.run('remote', 'set-url', 'origin', 'ssh://nobody@example.invalid/x.git')
         t0 = time.time()
         with self.assertRaises(PigeonError) as cm:
-            repo.run('fetch', '-q', 'origin', timeout=2, env_extra={'GIT_SSH_COMMAND': str(self.slow_ssh)})
+            repo.run('fetch', '-q', 'origin', timeout=2, env_extra=self.through_it)
         self.assertIn('timed out after 2 s', str(cm.exception))
         self.assertLess(time.time() - t0, 20)
 
@@ -1623,7 +1624,7 @@ class BackgroundGitTests(MailboxCase):
         self.addCleanup(ctrl_c.cancel)                     # not in the middle of the next test, if this one ends early
         ctrl_c.start()
         with self.assertRaises(KeyboardInterrupt):
-            repo.run('fetch', '-q', 'origin', timeout=30, env_extra={'GIT_SSH_COMMAND': str(self.slow_ssh)})
+            repo.run('fetch', '-q', 'origin', timeout=30, env_extra=self.through_it)
         self.assertTrue(wait_for(lambda: not sleepers(self.tag), 5), 'the transport was left running')
 
     def test_a_background_git_still_reports_what_git_said(self):
@@ -1758,7 +1759,7 @@ class FetchStopTests(SentinelCase):
         ssh = self.tmp / 'deaf-ssh'
         ssh.write_text('#!/bin/sh\ntrap "" TERM\nexec sleep %s\n' % self.tag)
         ssh.chmod(0o755)
-        os.environ['GIT_SSH_COMMAND'] = str(ssh)
+        os.environ.update(GIT_SSH_COMMAND=str(ssh), GIT_ALLOW_PROTOCOL='ssh')
         git(self.bob.box, 'remote', 'set-url', 'origin', 'ssh://nobody@example.invalid/x.git')
         res, took = self.fetch_and_stop_after(1.5)
         self.assertEqual(res, {})

@@ -10,7 +10,7 @@
 一個信箱 repo 只有兩方：**owner**（建立 repo 的人）和 **guest**（被邀請的人）。目錄名稱是從 owner 的角度命名的：
 
 ```
-mailbox.json                 兩方的 id、id 用的 UTC 時差、協定版本（新信箱才有；舊信箱可以沒有）
+mailbox.json                 兩方的署名、信 id 用的 UTC 時差、協定版本（新信箱才有；舊信箱可以沒有）
 <project>/outbox/            owner → guest 的信（只有 owner 寫）
 <project>/inbox/             guest → owner 的信（只有 guest 寫）
 <project>/files/             附件。兩邊都可以新增；不覆蓋別人的檔，改版用新檔名
@@ -28,7 +28,7 @@ mailbox.json                 兩方的 id、id 用的 UTC 時差、協定版本�
 ```
 ---
 id: 20261212-1530_probe-rerun      # = 檔名去掉 .md
-from: alice                        # 寄信人的 id
+from: alice                        # 寄信人的署名
 to: bob
 project: demo
 re: 20261212-1120_question         # 回覆時填：被回覆的那封的 id

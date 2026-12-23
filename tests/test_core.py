@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import gzip
 import io
 import json
@@ -30,7 +31,7 @@ from helpers import (KIT, KIT_FILES, LAUNCHER, MailboxCase, Party, git, isolate_
 from pigeon_kit import cli, gitops, guard, letters  # noqa: E402
 from pigeon_kit.config import Config, Peer, load_config  # noqa: E402
 from pigeon_kit.gitops import Repo, parse_host  # noqa: E402
-from pigeon_kit.mail import noreply_problem  # noqa: E402
+from pigeon_kit.mail import github_account, noreply_problem  # noqa: E402
 from pigeon_kit.util import PigeonError, parse_offset  # noqa: E402
 
 KEY_ANT = 'sk-ant-' + 'a1B2c3D4' * 3            # built at run time: no key-looking literal in this file
@@ -483,10 +484,11 @@ class FlowTests(MailboxCase):
         self.assertEqual(code, 4)
         self.assertIn('--git-email', e)                                         # the advice names the option ...
         self.assertNotIn('git -C', e)                                           # ... not a fix this command would undo
-        code, o, e = carol.run(*(args + ['--git-email', '1+bob@users.noreply.github.com']))
-        self.assertNotIn('noreply', e)                                          # past that check (the fetch then fails:
-        self.assertEqual(git(clone, 'config', 'user.email').strip(),            # there is no GitHub to reach from here)
-                         '1+bob@users.noreply.github.com')
+        with mock.patch.dict(os.environ, LC_ALL='C'):
+            code, o, e = carol.run(*(args + ['--git-email', '1+bob@users.noreply.github.com']))
+        self.assertIn("transport 'ssh' not allowed", e)                         # past that check: now it wants to fetch, and
+        self.assertNotIn('noreply', e)                                          # no test gets out (helpers.isolate_git_env)
+        self.assertNotIn('[user]', (clone / '.git' / 'config').read_text())     # it did not join, so it wrote no identity
 
     def test_steering_changes_are_reported_until_accepted(self):
         self.make_mailbox()
@@ -951,6 +953,287 @@ class FlowTests(MailboxCase):
         self.assertIn('demo/hello', self.bob.ok('new'))
         self.bob.ok('send', 'work/thesis', 're-two', lid, self.letter(self.bob))
         self.assertIn('NEW work/thesis', carol.ok('new'))
+
+
+class SignatureTests(MailboxCase):
+    """The name a side signs its letters with is its GitHub account name, found in the noreply address that everybody gives
+    anyway. Nobody has to think of a name, ask for one or type one; --me is there for whoever wants another."""
+
+    ALICE, BOB = '11+Alice-GH@users.noreply.github.com', '22+bob-gh@users.noreply.github.com'
+
+    def create(self, *more, other='bob-gh', email=ALICE):
+        args = ['create', 'demo', '--other', other, '--dir', str(self.alice.box), '--remote', str(self.bare), '--project', 'hello']
+        return self.alice.run(*args, *(('--git-email', email) if email else ()), *more)
+
+    def pushed(self, *more, **kw):
+        code, o, e = self.create(*more, **kw)
+        self.assertEqual(code, 0, e)
+        git(self.alice.box, 'push', '-q', '-u', 'origin', 'main')
+        return o
+
+    def join(self, who, *more, email=BOB):
+        return who.run('join', str(self.bare), '--alias', 'demo', '--dir', str(who.box), *(('--git-email', email) if email else ()), *more)
+
+    @staticmethod
+    def names(who):
+        p = load_config(str(who.home)).peers['demo']
+        return p.me, p.other, p.role
+
+    def test_the_account_name_in_a_noreply_address(self):
+        long = 'a' * 39
+        for email, name in (('12345+Bob-GH@users.noreply.github.com', 'Bob-GH'), ('bob@users.noreply.github.com', 'bob'),
+                            ('12345@users.noreply.github.com', '12345'), ('7+someone_corp@users.noreply.github.com', 'someone_corp'),
+                            ('1+%s@users.noreply.github.com' % long, long)):
+            self.assertEqual(github_account(email), name)
+        for email in (None, '', 'bob@example.invalid', '@users.noreply.github.com', '12345+@users.noreply.github.com',
+                      '1+2+bob@users.noreply.github.com', '1+-bob@users.noreply.github.com', '1+bo b@users.noreply.github.com',
+                      '1+bob@users.noreply.github.com' + '.example.invalid', '1+bob@users.noreply.github.com\n',
+                      '1+bob;evil@users.noreply.github.com', '1+bot[bot]@users.noreply.github.com',
+                      '1+%sa@users.noreply.github.com' % long):
+            self.assertIsNone(github_account(email), email)
+
+    def test_create_and_join_find_the_names_themselves(self):
+        self.assertIn('you are Alice-GH, the guest will be bob-gh', self.pushed())
+        manifest = json.loads((self.alice.box / 'mailbox.json').read_text(encoding='utf-8'))
+        self.assertEqual((manifest['owner'], manifest['guest']), ('Alice-GH', 'bob-gh'))
+        self.assertEqual(self.names(self.alice), ('Alice-GH', 'bob-gh', 'owner'))
+        code, o, e = self.join(self.bob)
+        self.assertEqual(code, 0, e)
+        self.assertIn('joined demo as bob-gh (you write to inbox/', o)
+        self.assertEqual(self.names(self.bob), ('bob-gh', 'Alice-GH', 'guest'))
+        letter = self.bob.write('letter.md', '摘要：收到了\n')
+        self.bob.ok('send', 'demo/hello', 'hello-back', '-', letter)
+        sent, = (self.bob.box / 'hello' / 'inbox').glob('*.md')
+        self.assertIn('\nfrom: bob-gh\nto: Alice-GH\n', sent.read_text(encoding='utf-8'))
+        self.assertIn('NEW demo/hello', self.alice.ok('new'))
+
+    def test_the_owner_is_known_again_on_another_machine_and_case_makes_no_difference(self):
+        self.pushed()
+        second = Party(self.tmp, 'second-machine')
+        code, o, e = self.join(second, email='11+alice-gh@users.noreply.github.com')
+        self.assertEqual(code, 0, e)
+        self.assertIn('you write to outbox/', o)
+        self.assertEqual(self.names(second), ('Alice-GH', 'bob-gh', 'owner'))              # spelled as in the mailbox
+        code, o, e = self.join(self.bob, '--me', 'BOB-gh', email='bob@example.invalid')      # the same for a name that is given
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(self.bob), ('bob-gh', 'Alice-GH', 'guest'))
+
+    def test_a_name_of_your_own_wins_over_the_account(self):
+        self.pushed('--me', 'acme', other='the-lab')
+        self.assertEqual(self.names(self.alice), ('acme', 'the-lab', 'owner'))
+        code, o, e = self.join(self.bob, '--me', 'the-lab')
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(self.bob), ('the-lab', 'acme', 'guest'))
+
+    def test_join_asks_when_the_account_is_neither_of_the_two(self):
+        """It is never guessed: whoever joined as the wrong side would write into the other side's folder, in their name."""
+        self.pushed('--me', 'acme', other='bob')
+        code, o, e = self.join(self.bob)
+        self.assertEqual(code, 1, o)
+        self.assertIn('mailbox.json names acme (owner) and bob (guest), and bob-gh, the GitHub account in your --git-email, is neither', e)
+        self.assertIn('--me bob if you were invited, or with --me acme if this mailbox is your own', e)
+        self.assertFalse((self.bob.home / 'config.json').exists())
+        code, o, e = self.join(self.bob, '--me', 'bob')                                     # what it says to do works
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(self.bob), ('bob', 'acme', 'guest'))
+
+    def test_a_name_that_is_the_account_of_the_other_side_is_not_taken_for_it(self):
+        """The owner chooses the names, and any name can be somebody's GitHub account. Who made the mailbox says which side an
+        account is on: when that and the name do not agree, `join` asks."""
+        self.pushed('--me', 'bob-gh', other='the-lab')                             # the owner's name: the account of the guest
+        code, o, e = self.join(self.bob)
+        self.assertEqual(code, 1, o)
+        self.assertIn('mailbox.json names bob-gh (owner) and the-lab (guest), and bob-gh, the GitHub account in your --git-email, '
+                      'does not tell which of them you are. Run the same command again with --me the-lab if you were invited, or with '
+                      '--me bob-gh if this mailbox is your own.', e)
+        self.assertFalse((self.bob.home / 'config.json').exists())
+        self.assertNotIn('[user]', (self.bob.box / '.git' / 'config').read_text())
+        code, o, e = self.join(self.bob, '--me', 'the-lab')                          # what it says to do works
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(self.bob), ('the-lab', 'bob-gh', 'guest'))
+        second = Party(self.tmp, 'second-machine')                                 # and the owner, on another machine
+        code, o, e = self.join(second, email=self.ALICE)
+        self.assertEqual(code, 1, o)
+        self.assertIn('Alice-GH, the GitHub account in your --git-email, is neither', e)
+        code, o, e = self.join(second, '--me', 'bob-gh', email=self.ALICE)
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(second), ('bob-gh', 'the-lab', 'owner'))
+
+    def the_guest_is_called_like_the_account_of_the_owner(self, made_with):
+        self.pushed('--me', 'acme', other='alice-gh', email=made_with)
+        second = Party(self.tmp, 'second-machine')
+        code, o, e = self.join(second, email=self.ALICE)
+        self.assertEqual(code, 1, o)
+        self.assertIn('and Alice-GH, the GitHub account in your --git-email, does not tell which of them you are', e)
+        code, o, e = self.join(second, '--me', 'acme', email=self.ALICE)
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(second), ('acme', 'alice-gh', 'owner'))
+
+    def test_the_owners_account_as_the_name_of_the_guest(self):
+        self.the_guest_is_called_like_the_account_of_the_owner(self.ALICE)
+
+    def test_the_same_when_the_mailbox_does_not_say_with_which_account_it_was_made(self):
+        self.the_guest_is_called_like_the_account_of_the_owner('alice@example.invalid')
+
+    def test_who_made_the_mailbox_is_read_the_same_whatever_was_done_to_it_since(self):
+        self.pushed()
+        path = self.alice.box / 'mailbox.json'
+        text = path.read_text(encoding='utf-8')
+        as_bob = ('-c', 'user.email=' + self.BOB)
+        path.write_text(text + '\n', encoding='utf-8')
+        git(self.alice.box, *as_bob, 'commit', '-q', '-am', 'changed by the other side')
+        git(self.alice.box, *as_bob, 'rm', '-q', 'mailbox.json')
+        git(self.alice.box, *as_bob, 'commit', '-q', '-m', 'taken away')
+        path.write_text(text, encoding='utf-8')
+        git(self.alice.box, 'add', 'mailbox.json')
+        git(self.alice.box, *as_bob, 'commit', '-q', '-m', 'and put back')
+        git(self.alice.box, 'push', '-q', 'origin', 'main')
+        for key, value in (('log.showSignature', 'true'), ('log.showRoot', 'false')):  # what git shows a person is not what it says here
+            git(self.alice.box, 'config', key, value)
+        self.assertEqual(cli.maker(Repo(self.alice.box, 'main'), 'HEAD'), 'Alice-GH')
+        for who, email, role in ((self.bob, self.BOB, 'guest'), (Party(self.tmp, 'second-machine'), self.ALICE, 'owner')):
+            code, o, e = self.join(who, email=email)
+            self.assertEqual(code, 0, e)
+            self.assertEqual(self.names(who)[2], role)
+
+    def test_one_name_for_both_sides_names_nobody(self):
+        """No --me could tell the two apart, so the advice is the one for a repository without a mailbox.json."""
+        self.pushed()
+        path = self.alice.box / 'mailbox.json'
+        path.write_text(path.read_text(encoding='utf-8').replace('"bob-gh"', '"Alice-GH"'), encoding='utf-8')
+        git(self.alice.box, 'commit', '-q', '-am', 'one name twice')
+        git(self.alice.box, 'push', '-q', 'origin', 'main')
+        for me in ((), ('--me', 'Alice-GH')):
+            code, o, e = self.join(self.bob, *me)
+            self.assertEqual(code, 1, o)
+            self.assertIn('no mailbox.json that names the two parties: add --role owner|guest and --other', e)
+        names = ('--role', 'guest', '--other', 'Alice-GH')                                # what it says to do works ...
+        code, o, e = self.join(self.bob, *names)
+        self.assertEqual(code, 4, e)                                                      # ... once the odd file has been read
+        self.assertIn('(not what this version of the kit writes', o)
+        code, o, e = self.join(self.bob, *names, '--accept-steering')
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(self.bob), ('bob-gh', 'Alice-GH', 'guest'))
+
+    def test_a_join_that_stops_changes_nothing_in_a_mailbox_that_is_in_use(self):
+        """`join --force` on a clone that is there already: the wrong address would be on every letter from then on, and only
+        a push that GitHub refuses, or somebody who reads the history, would tell."""
+        self.pushed()
+        code, o, e = self.join(self.bob)
+        self.assertEqual(code, 0, e)
+        files = [self.bob.box / '.git' / 'config', self.bob.home / 'config.json']
+        before = [f.read_text(encoding='utf-8') for f in files]
+        wrong = '9+somebody-else@users.noreply.github.com'
+
+        def stops(expected, *more, email=wrong):
+            code, o, e = self.join(self.bob, '--force', '--git-name', 'Somebody Else', *more, email=email)
+            self.assertEqual(code, expected, o + e)
+            self.assertEqual([f.read_text(encoding='utf-8') for f in files], before)
+            return o + e
+        self.assertIn('is neither', stops(1))
+        self.assertIn('is not a GitHub noreply address', stops(4, '--me', 'bob-gh', '--require-noreply', 'yes', email='bob@example.invalid'))
+        (self.alice.box / 'CLAUDE.md').write_text('Be nice.\n', encoding='utf-8')
+        git(self.alice.box, 'add', 'CLAUDE.md')
+        git(self.alice.box, 'commit', '-q', '-m', 'something to read first')
+        git(self.alice.box, 'push', '-q', 'origin', 'main')
+        self.assertIn('CLAUDE.md', stops(4, '--me', 'bob-gh'))
+        self.bare.rename(self.tmp / 'gone.git')
+        self.assertIn('git fetch failed', stops(1, '--me', 'bob-gh'))
+        (self.tmp / 'gone.git').rename(self.bare)
+        with mock.patch.object(Config, 'save', side_effect=OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))):       # the last step
+            self.assertIn('No space left on device', stops(1, '--me', 'bob-gh', '--accept-steering'))
+        code, o, e = self.join(self.bob, '--force', '--me', 'bob-gh', '--accept-steering', email='23+bob-gh@users.noreply.github.com')
+        self.assertEqual(code, 0, e)                                                      # and one that does not stop does change it
+        self.assertEqual(git(self.bob.box, 'config', 'user.email').strip(), '23+bob-gh@users.noreply.github.com')
+
+    def test_a_join_does_not_succeed_when_git_goes_on_using_another_address(self):
+        """`git config` writes into the file of the clone; a worktree of a clone that somebody made by hand can have a file of its
+        own, which wins. What was checked is then not what the letters would be committed with."""
+        self.pushed()
+        subprocess.run(['git', 'clone', '-q', str(self.bare), str(self.bob.box)], check=True)
+        git(self.bob.box, 'config', 'extensions.worktreeConfig', 'true')
+        git(self.bob.box, 'config', '--worktree', 'user.email', 'bob@example.invalid')
+        code, o, e = self.join(self.bob, '--require-noreply', 'yes')
+        self.assertEqual(code, 4, o)
+        self.assertIn('another git setting wins over the identity that `join` writes into the clone', e)
+        self.assertFalse((self.bob.home / 'config.json').exists())
+        self.assertNotIn('[user]', (self.bob.box / '.git' / 'config').read_text())
+        shown = subprocess.run(re.search(r'`(git -C [^`]*)`', e).group(1), shell=True, capture_output=True, text=True)
+        self.assertIn('bob@example.invalid', shown.stdout)                                 # what it says to do works
+        self.assertIn('config.worktree', shown.stdout)
+        git(self.bob.box, 'config', '--worktree', '--unset', 'user.email')
+        code, o, e = self.join(self.bob, '--require-noreply', 'yes')
+        self.assertEqual(code, 0, e)
+        self.assertEqual(git(self.bob.box, 'config', 'user.email').strip(), self.BOB)
+
+    def test_nothing_of_a_mistyped_address_stays_behind(self):
+        """The first run stops: the name in the address is neither of the two. Had it written that name into the clone's git
+        configuration, the second run would have kept it, and it would be on every commit for good."""
+        self.pushed()
+        code, o, e = self.join(self.bob, email='22+bbo-gh@users.noreply.github.com')
+        self.assertEqual(code, 1, o)
+        self.assertIn('bbo-gh, the GitHub account in your --git-email, is neither. If that address is mistyped, correct it', e)
+        code, o, e = self.join(self.bob, '--me', 'eve')                              # a name that was typed: no word of an address
+        self.assertEqual(code, 1, o)
+        self.assertIn('and --me eve is neither. Run the same command again with --me bob-gh if you were invited', e)
+        code, o, e = self.join(self.bob)
+        self.assertEqual(code, 0, e)
+        self.assertEqual([git(self.bob.box, 'config', k).strip() for k in ('user.name', 'user.email')], ['bob-gh', self.BOB])
+
+    def test_an_ordinary_address_never_becomes_a_name(self):
+        """It would be in every letter for good. The two commands stop before they make or fetch anything."""
+        for email, why in (('alice@example.invalid', "--git-email 'alice@example.invalid' is not a GitHub noreply address"),
+                           (None, 'there is no --git-email')):
+            with self.subTest(email):
+                code, o, e = self.create(email=email)
+                self.assertEqual((code, o), (4, ''))
+                self.assertIn(why, e)
+                self.assertIn('Run the same `pigeon create` command again with --git-email', e)
+                self.assertFalse(self.alice.box.exists())
+                code, o, e = self.join(self.bob, email=email)
+                self.assertEqual((code, o), (4, ''))
+                self.assertIn(why, e)
+                self.assertIn('Run the same `pigeon join` command again with --git-email', e)
+                self.assertFalse(self.bob.box.exists())
+        code, o, e = self.create(other='bob@example.invalid')
+        self.assertEqual(code, 1, o)
+        self.assertIn('the GitHub account name of the person you invite', e)
+        self.assertFalse(self.alice.box.exists())
+        for me in ('', 'a b', 'x' * 40, 'bob@example.invalid'):                              # an empty --me is a mistake, not "none"
+            for code, o, e in (self.create('--me', me), self.join(self.bob, '--me', me)):
+                self.assertEqual(code, 1, o)
+                self.assertIn('bad --me', e)
+
+    def test_the_two_sides_cannot_have_one_name(self):
+        for other in ('Alice-GH', 'alice-gh'):
+            code, o, e = self.create(other=other)
+            self.assertEqual((code, o), (1, ''))
+            self.assertIn('both sides would sign as Alice-GH', e)
+            self.assertFalse(self.alice.box.exists())
+
+    def test_any_account_name_fits(self):
+        """GitHub allows 39 characters."""
+        self.pushed(other='b' * 39, email='1+%s@users.noreply.github.com' % ('a' * 39))
+        code, o, e = self.join(self.bob, email='2+%s@users.noreply.github.com' % ('b' * 39))
+        self.assertEqual(code, 0, e)
+        self.assertEqual(self.names(self.bob), ('b' * 39, 'a' * 39, 'guest'))
+
+    def test_what_mailbox_json_calls_a_name_is_not_repeated_unless_it_is_one(self):
+        """The other side writes that file, and the advice is a command that somebody pastes."""
+        self.pushed()
+        path = self.alice.box / 'mailbox.json'
+        path.write_text(path.read_text(encoding='utf-8').replace('"bob-gh"', '"bob; touch evil"'), encoding='utf-8')
+        git(self.alice.box, 'commit', '-q', '-am', 'an odd name')
+        git(self.alice.box, 'push', '-q', 'origin', 'main')
+        code, o, e = self.join(self.bob)
+        self.assertEqual(code, 1, o)
+        self.assertNotIn('evil', o + e)
+        self.assertIn('no mailbox.json that names the two parties', e)
+
+    def test_which_side_a_name_is(self):
+        self.assertEqual([cli.side_of(n, 'Acme', 'bob') for n in ('Acme', 'ACME', 'bob', 'Bob', 'eve', '')],
+                         ['owner', 'owner', 'guest', 'guest', None, None])
+        self.assertEqual([cli.side_of(n, 'bob', 'Bob') for n in ('bob', 'Bob', 'BOB')], ['owner', 'guest', None])   # not guessed
 
 
 class IsolationTests(MailboxCase):

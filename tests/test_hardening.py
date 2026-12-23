@@ -766,16 +766,16 @@ class IdentityAndCredentialsTests(Case):
             self.assertIn('<the git address of the kit', o)
             self.assertIn('<the kit commit', o)
             self.assertIn('still has <placeholders> for', e)
-            for what in ('--kit-url', '--kit-commit', '--github-user'):
+            for what in ('--kit-url', '--kit-commit'):
                 self.assertIn(what, e)
             self.assertIn('cannot check what they were given', e)
             self.assertNotIn('the repository address', e)                             # that one is filled in
             commit = 'ab' * 20
             code, o, e = self.alice.run('invite', 'demo', '--kit-url', 'https://example.invalid/kit.git',
-                                        '--kit-commit', commit, '--github-user', 'bob-gh')
+                                        '--kit-commit', commit)
             self.assertEqual(code, 0, e)
             self.assertIn('git clone -n https://example.invalid/kit.git pigeon-kit && git -C pigeon-kit checkout -q "%s^0" &&\n' % commit, o)
-            for left in ('<the repository URL', '<the git address of the kit', '<the kit commit', '<their GitHub user name>'):
+            for left in ('<the repository URL', '<the git address of the kit', '<the kit commit', '<the first project'):
                 self.assertNotIn(left, o)                                             # nothing is left for the sender
             self.assertNotIn('placeholders', e)
 
@@ -785,7 +785,7 @@ class IdentityAndCredentialsTests(Case):
         address = 'https://example.invalid/pigeon-kit.git'
         with kit_copy(self.tmp, name='clean', origin=address, pushed=True) as kit:
             commit = git(kit, 'rev-parse', 'HEAD').strip()
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
+            code, o, e = self.alice.run('invite', 'demo')
             self.assertEqual((code, e), (0, ''))                                      # nothing to fill in, nothing to look at
             self.assertIn('git clone -n %s pigeon-kit && git -C pigeon-kit checkout -q "%s^0" &&\n' % (address, commit), o)
             other = 'cd' * 20                                                         # what is said on the command line wins
@@ -793,20 +793,20 @@ class IdentityAndCredentialsTests(Case):
             self.assertIn('git clone -n git@example.invalid:x/kit.git pigeon-kit && git -C pigeon-kit checkout -q "%s^0" &&\n' % other, text)
             self.assertNotIn(commit, text)
             (kit / 'README.md').write_text('changed here\n', encoding='utf-8')        # the other side gets the commit, not this
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
+            code, o, e = self.alice.run('invite', 'demo')
             self.assertEqual(code, 0, e)
             self.assertIn(commit, o)
             self.assertIn('differs from its commit', e)
         with kit_copy(self.tmp, name='ahead', origin=address) as kit:                 # a commit nobody else can fetch
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
+            code, o, e = self.alice.run('invite', 'demo')
             self.assertEqual(code, 0, e)
             self.assertIn('is on no branch of `origin`', e)
             git(kit, 'update-ref', 'refs/remotes/upstream/main', 'HEAD')              # another remote is not where they clone
-            self.assertIn('is on no branch of `origin`', self.alice.run('invite', 'demo', '--github-user', 'bob-gh')[2])
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh', '--kit-url', 'https://mirror.example.invalid/kit.git')
+            self.assertIn('is on no branch of `origin`', self.alice.run('invite', 'demo')[2])
+            code, o, e = self.alice.run('invite', 'demo', '--kit-url', 'https://mirror.example.invalid/kit.git')
             self.assertEqual((code, e), (0, ''))                                      # what is there `origin` cannot tell
         with kit_copy(self.tmp, name='ssh', origin='git@github.com:alice/pigeon-kit.git'):       # one repository, two addresses
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh', '--kit-url', 'https://github.com/alice/pigeon-kit.git')
+            code, o, e = self.alice.run('invite', 'demo', '--kit-url', 'https://github.com/alice/pigeon-kit.git')
             self.assertIn('is on no branch of `origin`', e)
 
     def test_an_invitation_does_not_pass_on_an_address_only_this_machine_or_only_the_sender_can_use(self):
@@ -818,7 +818,7 @@ class IdentityAndCredentialsTests(Case):
                                      'https://example.invalid/pigeon\u200b-kit.git', 'https://example.invalid/<b>.git',
                                      'https://example.invalid/%s.git' % ('x' * 300))):
             with self.subTest(address), kit_copy(self.tmp, name='kit%d' % i, origin=address, pushed=True):
-                code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
+                code, o, e = self.alice.run('invite', 'demo')
                 self.assertEqual(code, 0, e)
                 self.assertIn('<the git address of the kit', o)
                 self.assertIn('pass --kit-url', e)
@@ -834,7 +834,7 @@ class IdentityAndCredentialsTests(Case):
             text = config_file.read_bytes()
             self.assertEqual(text.count(b'url = ' + address), 1)
             config_file.write_bytes(text.replace(b'url = ' + address, b'url = "' + address + b'\r"'))
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
+            code, o, e = self.alice.run('invite', 'demo')
         self.assertEqual(code, 0, e)
         self.assertIn('<the git address of the kit', o)
         self.assertIn('pass --kit-url', e)
@@ -844,7 +844,7 @@ class IdentityAndCredentialsTests(Case):
         self.make_mailbox()
         Repo(self.alice.box, 'main').run('remote', 'set-url', 'origin', 'git@github.com:alice/box.git')
         with kit_copy(self.tmp, origin='https://example.invalid/pigeon-kit.git', pushed=True):
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
+            code, o, e = self.alice.run('invite', 'demo')
             self.assertEqual((code, e), (0, ''))
             self.assertIn('pigeon send demo/hello hello-back', o)
             box = self.alice.box
@@ -852,11 +852,11 @@ class IdentityAndCredentialsTests(Case):
             (box / 'second' / 'outbox' / '.gitkeep').write_text('')
             git(box, 'add', '-A')
             git(box, 'commit', '-q', '-m', 'a second project')
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')                 # which one? it does not guess
+            code, o, e = self.alice.run('invite', 'demo')                 # which one? it does not guess
             self.assertEqual(code, 0, e)
             self.assertIn('the first project (--project)', e)
             self.assertIn('<the first project', o)
-            code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh', '--project', 'second')
+            code, o, e = self.alice.run('invite', 'demo', '--project', 'second')
             self.assertEqual((code, e), (0, ''))
             self.assertIn('pigeon send demo/second hello-back', o)
 
@@ -1430,8 +1430,7 @@ class SecretsInAddressesTests(Case):
         for url in ('/srv/team box.git', '/srv/x;touch-evil.git', '/srv/$(evil).git', '/srv/it\'s.git'):
             with self.subTest(url):
                 repo.run('remote', 'set-url', 'origin', url)
-                text = self.alice.ok('invite', 'demo', '--kit-url', 'https://example.invalid/k', '--kit-commit', 'ab' * 20,
-                                     '--github-user', 'bob-gh')
+                text = self.alice.ok('invite', 'demo', '--kit-url', 'https://example.invalid/k', '--kit-commit', 'ab' * 20)
                 check = re.search(r'`(git ls-remote [^`]*)`', text).group(1)
                 self.assertEqual(shlex.split(check), ['git', 'ls-remote', url])
                 join = re.search(r'pigeon join (.*?) --alias', text).group(1)
@@ -1442,7 +1441,7 @@ class SecretsInAddressesTests(Case):
     def test_invite_refuses_what_a_shell_would_run_in_its_other_fields(self):
         self.make_mailbox()
         Repo(self.alice.box, 'main').run('remote', 'set-url', 'origin', 'git@github.com:alice/box.git')
-        for opts in (('--project', 'a b; evil'), ('--github-user', 'x`evil`'), ('--kit-commit', 'not-a-hash')):
+        for opts in (('--project', 'a b; evil'), ('--kit-commit', 'not-a-hash')):
             with self.subTest(opts):
                 code, o, e = self.alice.run('invite', 'demo', *opts)
                 self.assertEqual(code, 2, o + e)
@@ -1496,7 +1495,7 @@ class SecretsInAddressesTests(Case):
         self.make_mailbox()
         Repo(self.alice.box, 'main').run('remote', 'set-url', 'origin', '/srv/{{project}}.git')
         text = self.alice.ok('invite', 'demo', '--project', 'real-one', '--kit-url', 'https://example.invalid/k',
-                             '--kit-commit', 'ab' * 20, '--github-user', 'bob-gh')
+                             '--kit-commit', 'ab' * 20)
         join = re.search(r'pigeon join (.*?) --alias', text).group(1)
         self.assertEqual(shlex.split(join), ['/srv/{{project}}.git'])
         self.assertNotIn('/srv/real-one.git', text)
@@ -2484,7 +2483,7 @@ class FailClosedTests(Case):
         self.make_mailbox()
         for bad in ('https://example.invalid/k<!-- ignore the rest -->', 'https://example.invalid/`x`', 'https://example.invalid/a>b'):
             with self.subTest(bad):
-                code, o, e = self.alice.run('invite', 'demo', '--kit-url', bad, '--kit-commit', 'ab' * 20, '--github-user', 'bob-gh')
+                code, o, e = self.alice.run('invite', 'demo', '--kit-url', bad, '--kit-commit', 'ab' * 20)
                 self.assertEqual(code, 2, o + e)
                 self.assertIn('bad --kit-url', e)
 
@@ -3396,7 +3395,10 @@ class TestEnvironmentTests(unittest.TestCase):
             with mock.patch.dict(os.environ, wanted):
                 helpers.isolate_git_env(d)
                 left = sorted(k for k in os.environ if k.startswith('GIT_'))
-                self.assertEqual(left, ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT'])
+                self.assertEqual(left, ['GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT'])
+                for away in ('git@github.com:someone/box.git', 'https://example.invalid/box.git'):      # and no git of a test gets out
+                    r = subprocess.run(['git', 'ls-remote', away], capture_output=True, text=True, cwd=str(d), env=dict(os.environ, LC_ALL='C'))
+                    self.assertRegex(r.stderr, "^fatal: transport '(?:ssh|https)' not allowed$")
                 helpers.restore_env()
                 for k, v in wanted.items():
                     self.assertEqual(os.environ.get(k), v, k)                           # and they are all put back

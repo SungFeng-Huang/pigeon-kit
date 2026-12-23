@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import KIT, MailboxCase, git, isolate_git_env, kit_copy, restore_env  # noqa: E402
 
-from pigeon_kit import cli, config, gitops, sentinel  # noqa: E402
+from pigeon_kit import cli, config, gitops, mail, sentinel  # noqa: E402
 
 
 def pull_retry_problems(row):
@@ -152,8 +152,8 @@ MANUAL = KIT / 'MANUAL.html'                    # the manual of the collaborator
 MANUAL_OWNER = KIT / 'MANUAL-owner.html'        # the manual of the one who invites
 MANUALS = (MANUAL, MANUAL_OWNER)
 MANUAL_NAMES = {p.name for p in MANUALS}
-FIELDS = {'repo', 'id', 'alias', 'project', 'email', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
-FIELDS_OWNER = FIELDS - {'kitcommit'} | {'other', 'ghuser'}     # the owner has no commit to name, and knows the other side's id and GitHub account
+FIELDS = {'repo', 'alias', 'project', 'email', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
+FIELDS_OWNER = FIELDS - {'kitcommit'} | {'ghuser'}              # the owner has no commit to name, and says whom to invite
 
 
 def quote_state(shell):
@@ -527,15 +527,47 @@ class DocLintTests(unittest.TestCase):
 
     def test_the_inviters_documents_say_what_a_missing_invite_option_leaves_behind(self):
         """`pigeon invite` leaves a <placeholder> in the text and warns on stderr when it does not know the address of the
-        kit, its commit or the GitHub account; an invitation is not to be sent like that (without the commit the other side
-        cannot check what it got)."""
+        kit, its commit or the project; an invitation is not to be sent like that (without the commit the other side cannot
+        check what it got)."""
         for name in ('PLAYBOOK.md', 'MANUAL-owner.html'):
             text = (KIT / name).read_text(encoding='utf-8')
             with self.subTest(name):
                 self.assertIn('佔位', text)
                 self.assertIn('不要把留著佔位的邀請傳出去', text)
-                for opt in ('--kit-url', '--kit-commit', '--github-user'):
+                for opt in ('--kit-url', '--kit-commit', '--project'):
                     self.assertIn(opt, text)
+
+    def test_no_document_asks_for_a_name_that_pigeon_can_find_itself(self):
+        """Both sides sign with their GitHub account names, and the reader's own is in the noreply address they give anyway: the
+        commands to copy do not ask for it a second time. Only the invitation spells the name out, because the inviter may
+        have chosen another one, and the one who is invited cannot know that."""
+        seen = 0
+        for f in doc_files() + list(MANUALS):
+            text = plain_text(f)
+            for command, what in re.findall(r'(pigeon (create|join) <(?:\\\n|[^\n])*)', text):
+                seen += 1
+                with self.subTest(name=f.name, command=command):
+                    self.assertNotIn('--me', command)
+                    self.assertIn('--git-email', command)
+                    self.assertEqual('--other' in command, what == 'create')             # whom to invite is the one name to give
+            with self.subTest(name=f.name):                                              # and a name is never called an id: a letter has one
+                self.assertNotRegex(text, r'(?:你|我|對方|他|自己)(?:在信箱裡)?的 ?id|--(?:me|other) <[^<>]*id[^<>]*>')
+        self.assertGreaterEqual(seen, 8)
+        template = (KIT / 'templates' / 'INVITE.zh-TW.md').read_text(encoding='utf-8')
+        self.assertEqual([ln.count('--me {{other}} ') for ln in template.splitlines() if 'pigeon join {{repo_url}}' in ln], [1])
+
+    def test_no_document_asks_to_change_a_setting_of_the_whole_account(self):
+        """The noreply address is shown on GitHub's page as it is. The options there change every repository of the reader, and
+        pigeon needs none of them: it sets the address for the one mailbox."""
+        named = 0
+        for f in doc_files() + list(MANUALS):
+            text = plain_text(f)
+            with self.subTest(f.name):
+                self.assertNotRegex(text, r'勾選?(?:起|好)?「')
+                if 'settings/emails' in text and f.name != 'TROUBLESHOOTING.md':
+                    named += 1
+                    self.assertIn('選項都不用勾', text)
+        self.assertEqual(named, 5)                              # the playbook, the onboarding, the invitation and both pages
 
     def test_relative_links_point_to_files_that_exist(self):
         bad = []
@@ -913,14 +945,13 @@ const box = { module: { exports: {} } };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), box);
 const a = box.module.exports;
 console.log(JSON.stringify([
-  a.usable('other', 'bob'), a.usable('other', '-bob'), a.usable('other', 'bad name'),
-  // a GitHub account: letters, digits and single hyphens inside; at most 39 characters
-  a.usable('ghuser', 'octo-cat'), a.usable('ghuser', '-octo'), a.usable('ghuser', 'octo-'), a.usable('ghuser', 'oc--to'),
-  a.usable('ghuser', 'a'.repeat(39)), a.usable('ghuser', 'a'.repeat(40)), a.usable('ghuser', 'bob_x'),
+  // the GitHub account of the other side goes into `pigeon create --other`: its rule is the program's (config.ID_RE)
+  a.usable('ghuser', 'octo-cat'), a.usable('ghuser', '-octo'), a.usable('ghuser', 'bob_corp'), a.usable('ghuser', 'bob@example.com'),
+  a.usable('ghuser', 'a'.repeat(39)), a.usable('ghuser', 'a'.repeat(40)),
   a.usable('ghuser', ''), a.validate('ghuser', '') === '', a.validate('ghuser', 'bad name') !== '',
 ]));
 '''
-PROBE_OWNER_EXPECTED = [True, False, False, True, False, False, False, True, False, False, False, True, True]
+PROBE_OWNER_EXPECTED = [True, False, True, False, True, False, False, True, True]
 
 
 class ManualChecks:
@@ -1020,6 +1051,21 @@ class ManualChecks:
                 if len(part) >= 10 and part not in source:
                     missing.append(part)
         self.assertEqual(missing, [])
+
+    def test_the_fields_accept_what_the_program_accepts(self):
+        """What the page lets through is pasted into a command: a value that only the program refuses would send the reader back
+        from the terminal, and one that only the page refuses would stop somebody whose name is fine."""
+        rules = {'alias': config.ALIAS_RE, 'project': config.PROJECT_RE, 'ghuser': config.ID_RE, 'email': mail.NOREPLY_RE}
+        for field in sorted(self.FIELD_SET & set(rules)):
+            with self.subTest(field):
+                found = re.findall(r'\b%s: \{\s*test: function \(v\) \{ return /(.*?)/\.test\(v\); \}' % field, self.page.scripts[-1])
+                self.assertEqual(found, [rules[field].pattern.replace(r'\Z', '$')])
+
+    def test_the_row_about_the_address_knows_that_the_environment_wins(self):
+        rows = [r for r in re.findall(r'<tr>.*?</tr>', self.text, re.S) if 'is not a GitHub noreply address' in r]
+        self.assertEqual(len(rows), 1)
+        for variable in ('GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL'):
+            self.assertIn(variable, rows[0])
 
     def test_the_row_about_a_failed_pull_says_nothing_the_program_does_not_do(self):
         """The trouble table has one row for `git pull failed`. It need not explain the retry of a pull that lost a race
@@ -1196,9 +1242,9 @@ class GuestManualTests(ManualChecks, unittest.TestCase):
 
 
 class OwnerManualTests(ManualChecks, unittest.TestCase):
-    """MANUAL-owner.html: the manual of the one who invites. It has two fields of its own (the other side's id and GitHub
-    account), links to GitHub's page for a new repository and to the other side's manual, and a table of the sentinel's
-    events to keep honest."""
+    """MANUAL-owner.html: the manual of the one who invites. It has a field of its own (the other side's GitHub account),
+    links to GitHub's page for a new repository and to the other side's manual, and a table of the sentinel's events to keep
+    honest."""
     PATH = MANUAL_OWNER
     AUDIENCE = '邀請人'
     FIELD_SET = FIELDS_OWNER
@@ -1245,7 +1291,7 @@ class OwnerManualTests(ManualChecks, unittest.TestCase):
         """One card, with nothing to look up first: the address and the commit of the kit fill themselves in."""
         shape = lambda text: re.sub(r'<[^<>]*>', '<>', text.strip())
         cards = [shape(c) for c in self.page.cards if 'pigeon invite' in c]
-        self.assertEqual(cards, ['pigeon invite <> --github-user <>'])
+        self.assertEqual(cards, ['pigeon invite <>'])
         playbook = (KIT / 'PLAYBOOK.md').read_text(encoding='utf-8')
         self.assertIn(cards[0], [shape(line) for line in playbook.splitlines()])
 
@@ -1413,13 +1459,12 @@ class TemplateTests(MailboxCase):
         self.assertIn('sent ', self.alice.ok('send', 'demo/hello', 'status-auto-r5', '-', fixed, '--auto'))
 
     def invitation(self, url, commit):
-        return self.alice.ok('invite', 'demo', '--github-user', 'bob-gh', '--project', 'hello', '--kit-url', url,
-                             '--kit-commit', commit)
+        return self.alice.ok('invite', 'demo', '--project', 'hello', '--kit-url', url, '--kit-commit', commit)
 
     def test_invitation_renders_completely(self):
         text = self.invitation('https://example.invalid/pigeon-kit.git', 'ab' * 20)
         self.assertNotIn('{{', text)
-        for needle in (str(self.bare), '--alias demo', '--me bob', 'bob-gh', 'demo/hello', 'MANUAL.html'):
+        for needle in (str(self.bare), '--alias demo', '--me bob', 'demo/hello', 'MANUAL.html'):
             self.assertIn(needle, text)
         lines = [ln.strip() for ln in text.splitlines()]
         want = INSTALL.splitlines()[1].replace('"$KIT_URL"', 'https://example.invalid/pigeon-kit.git').replace('$KIT_COMMIT', 'ab' * 20)
