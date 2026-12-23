@@ -3,6 +3,7 @@ points somewhere, the example policy really works and the invitation text render
 from __future__ import annotations
 
 import dataclasses
+import html
 import json
 import os
 import re
@@ -18,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import KIT, MailboxCase, git, isolate_git_env, kit_copy, restore_env  # noqa: E402
 
-from pigeon_kit import cli, gitops, sentinel  # noqa: E402
+from pigeon_kit import cli, config, gitops, sentinel  # noqa: E402
 
 
 def pull_retry_problems(row):
@@ -32,10 +33,13 @@ def pull_retry_problems(row):
     return problems
 
 
-GET_KIT = 'git clone -n "$KIT_URL" ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
-INSTALL = GET_KIT + (' &&\n'                                       # what a reader pastes in one go: one chain, so that nothing runs after a failure
-                     'mkdir -p ~/.local/bin && ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon &&\n'
-                     'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
+GET_KIT = 'git clone -n "$KIT_URL" pigeon-kit && git -C pigeon-kit checkout -q "$KIT_COMMIT^0"'
+PLACE = 'cd ~ &&\n'                                                # the one line that says where everything goes
+INSTALL = PLACE + GET_KIT + (' &&\n'                               # what a reader pastes in one go: one chain, so that nothing runs after a failure
+                             'mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&\n'
+                             'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
+WHERE_IT_GOES = '第一行 cd 到哪裡，工具箱和之後的信箱就放在哪裡'
+ONLY_YOURS = '換成另一個只有你能寫入的資料夾'             # who can replace the kit can replace the program that the reader runs
 KEEP_PATH = """echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc"""
 UPDATE_KIT = 'git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
 NO_SUCH_COMMIT = 'did not match any file(s) known to git'       # what git says to `checkout <commit>^0` when it does not have it
@@ -50,14 +54,22 @@ def with_variables(shell, names):
 
 
 def git_lines(needle, names):
-    """{document: its command lines that hold `needle` and speak of ~/pigeon-kit}, see `with_variables`; the `&&` that joins
+    """{document: its command lines that hold `needle` and speak of pigeon-kit}, see `with_variables`; the `&&` that joins
     such a line to the next one of its block is left out."""
     found = {}
     for doc, span in doc_spans():
         for line in span.splitlines():
-            if needle in line and '~/pigeon-kit' in line:
+            if needle in line and 'pigeon-kit' in line:
                 found.setdefault(doc, []).append(with_variables(re.sub(r'\s*&&\s*$', '', line.strip()), names))
     return found
+
+
+def plain_text(path):
+    """A document as its reader sees it: no tags, no backticks."""
+    text = path.read_text(encoding='utf-8')
+    if path.suffix == '.html':
+        text = html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'<(style|script)\b.*?</\1>', '', text, flags=re.S)))
+    return text.replace('`', '')
 
 
 def pasted_blocks():
@@ -74,7 +86,10 @@ def shell_env(home, **values):
     """An environment with a home of its own and nothing on the PATH that is called pigeon (the reader has none yet, and
     the machine that runs the tests may)."""
     path = [d for d in os.environ.get('PATH', '').split(os.pathsep) if d and not os.path.lexists(os.path.join(d, 'pigeon'))]
-    return dict(os.environ, HOME=str(home), PATH=os.pathsep.join(path), **values)
+    env = dict(os.environ, HOME=str(home), PATH=os.pathsep.join(path), **values)
+    for start_file in ('BASH_ENV', 'ENV'):                 # it could set HOME back to the real one
+        env.pop(start_file, None)
+    return env
 
 
 def choices(parser):
@@ -129,7 +144,7 @@ MANUAL = KIT / 'MANUAL.html'                    # the manual of the collaborator
 MANUAL_OWNER = KIT / 'MANUAL-owner.html'        # the manual of the one who invites
 MANUALS = (MANUAL, MANUAL_OWNER)
 MANUAL_NAMES = {p.name for p in MANUALS}
-FIELDS = {'repo', 'id', 'alias', 'project', 'email', 'kiturl', 'kitcommit'}    # what the fill-in panel of the collaborator's page offers
+FIELDS = {'repo', 'id', 'alias', 'project', 'email', 'kiturl', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
 FIELDS_OWNER = FIELDS | {'other', 'ghuser'}     # the owner's panel also knows the other side's id and GitHub account
 
 
@@ -560,6 +575,9 @@ class GetTheKitTests(unittest.TestCase):
                 self.assertEqual([with_variables(b.strip() + '\n', ('KIT_URL', 'KIT_COMMIT')) for b in blocks[name] if 'git clone' in b],
                                  [INSTALL])
                 self.assertEqual([b.strip() for b in blocks[name] if '.bashrc' in b], [KEEP_PATH])
+                before = plain_text(KIT / name).split('git clone -n ')[0]          # said before the block is pasted, not after
+                self.assertIn(WHERE_IT_GOES, before)
+                self.assertIn(ONLY_YOURS, before)
         for f in doc_files() + list(MANUALS):         # nothing is left of the way before it, a tarball and a list of hashes
             text = f.read_text(encoding='utf-8')
             for gone in ('SHA256SUMS', 'sha256sum', 'shasum', 'pigeon-staging', 'kit-sha256', 'same file list'):
@@ -627,6 +645,104 @@ class GetTheKitTests(unittest.TestCase):
             r = run(third, '~/pigeon-kit/bin/pigeon --version', named)
             self.assertEqual((r.returncode, marker.exists()), (0, False), r.stderr)
 
+    def test_one_place_is_chosen_and_everything_that_grows_goes_there(self):
+        """A home folder can be small. The reader changes the first line of the block and nothing else: the kit is there, the
+        command works, and the first mailbox goes next to the kit. All that is left at home is the link to the command
+        (and the settings, which these tests keep elsewhere)."""
+        with kit_copy(self.tmp, name='source') as source:
+            commit, bare = git(source, 'rev-parse', 'HEAD').strip(), self.tmp / 'kit.git'
+            subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
+        home, disk = self.tmp / 'home', self.tmp / 'a big disk'
+        disk.mkdir()
+
+        def run(shell):
+            return subprocess.run(['bash', '-c', shell], env=shell_env(home, KIT_URL=bare.as_uri(), KIT_COMMIT=commit),
+                                  capture_output=True, text=True, cwd=str(self.tmp))
+        block = INSTALL.replace(PLACE, 'cd "%s" &&\n' % disk)
+        self.assertNotEqual(block, INSTALL)
+        r = run(block)
+        self.assertEqual((r.returncode, r.stdout.split(' ')[0]), (0, 'pigeon-kit'), r.stderr)
+        r = run('~/.local/bin/pigeon verify && ~/.local/bin/pigeon create demo --me acme --other bob --git-email acme@example.invalid')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(p.relative_to(disk).as_posix() for p in list(disk.iterdir()) + list((disk / 'pigeon').iterdir())),
+                         ['pigeon', 'pigeon-kit', 'pigeon/demo'])
+        self.assertTrue((disk / 'pigeon' / 'demo' / 'mailbox.json').is_file())
+        self.assertEqual([p.relative_to(home).as_posix() for p in sorted(home.rglob('*'))], ['.local', '.local/bin', '.local/bin/pigeon'])
+        r = run(INSTALL.replace(PLACE, 'cd "%s" &&\n' % (self.tmp / 'no such folder')))      # a place that is not there: nothing happens
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse((self.tmp / 'pigeon-kit').exists())
+
+    def test_a_kit_and_its_mailboxes_can_move_to_another_place(self):
+        """What TROUBLESHOOTING.md says for a home folder that got too small: the kit is installed once more, in the new place, the
+        old one goes only when that worked, and then the mailboxes move. Whichever step fails, there is a `pigeon` that works. The
+        mailbox that was there goes on working (the settings know it by its old path), and the next one is made in the new place."""
+        blocks = [b for b in pasted_blocks()['TROUBLESHOOTING.md'] if 'mv ~/pigeon .' in b]
+        self.assertEqual(len(blocks), 1)
+        home, disk, box, letter, settings = (self.tmp / name for name in ('home', 'a big disk', 'box.git', 'letter.md', 'settings'))
+        install_there, move = INSTALL.replace(PLACE, 'cd "%s" &&\n' % disk), blocks[0].replace('<新的資料夾>', "'%s'" % disk)
+        with kit_copy(self.tmp, name='source') as source:
+            commit, bare = git(source, 'rev-parse', 'HEAD').strip(), self.tmp / 'kit.git'
+            subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
+        disk.mkdir()
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(box)], check=True)
+        letter.write_text('摘要：寄得出去\n', encoding='utf-8')
+        env = shell_env(home, KIT_URL=bare.as_uri(), KIT_COMMIT=commit, BOX=str(box), LETTER=str(letter), PIGEON_HOME=str(settings))
+
+        def run(shell, works=True):
+            r = subprocess.run(['bash', '-e', '-c', 'export PATH="$HOME/.local/bin:$PATH"\n' + shell], env=env, capture_output=True, text=True,
+                               cwd=str(self.tmp))
+            self.assertEqual(r.returncode == 0, works, r.stdout + r.stderr)
+            return r.stdout
+
+        def something_in_the_way(name, shell):
+            (disk / name).mkdir()
+            (disk / name / 'something').write_text('in the way\n', encoding='utf-8')
+            run(shell, works=False)
+            run('pigeon verify && pigeon new before')                          # nothing is lost: all of it works as before
+            shutil.rmtree(str(disk / name))
+        create = ' --me acme --other bob --git-email acme@example.invalid\n'
+        run(INSTALL)
+        run('pigeon create before --project hello --remote "$BOX"' + create + 'git -C ~/pigeon/before push -q -u origin main\n')
+        told = run('git -C ~/pigeon-kit remote get-url origin && pigeon verify')            # what the first step needs once more
+        self.assertIn(bare.as_uri() + '\n', told)
+        self.assertIn('commit %s ' % commit, told)
+        something_in_the_way('pigeon-kit', install_there)
+        back = re.search(r'`(ln -sf ~/pigeon-kit/\S+ \S+)`', (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8'))
+        run('ln -sf /nowhere/bin/pigeon ~/.local/bin/pigeon && pigeon --version', works=False)     # as on a disk that runs no programs
+        run(back.group(1) + ' && pigeon verify && pigeon new before')
+        run(install_there)
+        shutil.rmtree(str(home / 'pigeon-kit'))
+        something_in_the_way('pigeon', move)
+        run(move)
+        run('pigeon verify && pigeon send before/hello hi - "$LETTER"\npigeon create after' + create)
+        self.assertRegex(git(box, 'ls-tree', '-r', '--name-only', 'main'), r'hello/outbox/[0-9-]+_hi\.md')
+        self.assertEqual(sorted(p.name for p in (disk / 'pigeon').iterdir()), ['after', 'before'])
+        self.assertEqual({alias: str(peer.clone) for alias, peer in config.load_config(settings).peers.items()},
+                         {'before': str(home / 'pigeon' / 'before'), 'after': str(disk / 'pigeon' / 'after')})
+        self.assertEqual((sorted(p.name for p in home.iterdir()), (home / 'pigeon').is_symlink()), (['.local', 'pigeon'], True))
+
+    def test_a_document_that_names_the_default_place_says_that_it_can_be_another_one(self):
+        """`~/pigeon-kit` and `~/pigeon` are where everything is when nobody chose a place. Said before the first path, not after."""
+        for f in doc_files():
+            text = f.read_text(encoding='utf-8')
+            first = re.search(r'~/pigeon(?:-kit|/)', text)
+            if first:
+                with self.subTest(f.name):
+                    said = re.search(r'跟著換|裝在別的資料夾的話，換成那裡|文件裡寫成', text)
+                    self.assertIsNotNone(said)
+                    self.assertLessEqual(text[:said.start()].count('\n'), text[:first.start()].count('\n'))
+
+    def test_a_start_file_of_the_shell_has_no_part_in_these_tests(self):
+        """BASH_ENV names a file that every `bash -c` reads first: one that sets HOME would send what the tests paste to the home
+        folder of whoever runs them, where a kit and mailboxes may be."""
+        start = self.tmp / 'start-file'
+        start.write_text('HOME=/somewhere/else\n', encoding='utf-8')
+        os.environ.update(BASH_ENV=str(start), ENV=str(start))
+        r = subprocess.run(['bash', '-c', 'echo "$HOME"'], env=shell_env(self.tmp / 'home'), capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), str(self.tmp / 'home'))
+        isolate_git_env(self.tmp)
+        self.assertEqual([k for k in ('BASH_ENV', 'ENV') if k in os.environ], [])
+
     def test_the_line_for_later_terminals_goes_into_the_start_files_of_bash_and_zsh(self):
         """Into both, whichever of the two a new terminal opens ($SHELL names the login shell, which can be the other one),
         and after what is there already. (Read with bash here: whether a new zsh reads its file is not tried.)"""
@@ -656,7 +772,7 @@ class GetTheKitTests(unittest.TestCase):
 
     def test_the_documents_say_what_to_do_when_git_refuses(self):
         for name in ('ONBOARDING.md', 'TROUBLESHOOTING.md', 'MANUAL.html', 'MANUAL-owner.html', 'templates/INVITE.zh-TW.md'):
-            text = (KIT / name).read_text(encoding='utf-8')
+            text = plain_text(KIT / name)
             for message in ('already exists', NO_SUCH_COMMIT, 'mv ~/pigeon-kit ~/pigeon-kit.old'):
                 with self.subTest(name=name, message=message):
                     self.assertIn(message, text)
@@ -678,10 +794,14 @@ console.log(JSON.stringify([
   // a commit is given in full: 40 (or, with SHA-256, 64) hexadecimal digits
   a.usable('kitcommit', 'ab'.repeat(20)), a.usable('kitcommit', 'AB'.repeat(32)), a.usable('kitcommit', 'abcdef1'),
   a.usable('kitcommit', 'ab'.repeat(20) + 'c'), a.usable('kitcommit', 'xy'.repeat(20)),
+  // the place: a full path or one below the home folder, one bare word; not through .. (behind a link, cd and git do not agree on it)
+  a.usable('place', '/data/alice'), a.usable('place', '~/work'), a.usable('place', 'data/alice'), a.usable('place', '/a big disk'),
+  a.usable('place', '/work/current/..'), a.usable('place', '/資料'), a.validate('place', '') === '',
 ]));
 '''
 PROBE_EXPECTED = ['', True, True, False, False, True, 1, 2, 'a', True, False, False, False, False, False, False, True,
-                  True, True, False, False, False]
+                  True, True, False, False, False,
+                  True, True, False, False, False, False, True]
 
 
 PROBE_OWNER = r'''
@@ -869,13 +989,25 @@ class ManualChecks:
             self.assertEqual(attrs.get('aria-describedby'), 'e-' + name)
 
     def test_the_fields_that_may_start_with_a_tilde_are_never_inside_quotes(self):
-        """The address of the repository and that of the kit may start with ~/ because every command card writes them as a bare
-        word, where the shell expands it. In quotes the ~ would stay a ~ and the command would look for a folder with that name."""
+        """The address of the repository, that of the kit and the place for everything may start with ~/ because every command
+        card writes them as a bare word, where the shell expands it. In quotes the ~ would stay a ~ and the command would look
+        for a folder with that name."""
         seen = {f for f, _ in self.page.placeholder_quotes}
-        self.assertTrue({'repo', 'kiturl'} <= seen, 'the cards no longer use the fields this test is about')
+        self.assertTrue({'repo', 'kiturl', 'place'} <= seen, 'the cards no longer use the fields this test is about')
         for field, quote in self.page.placeholder_quotes:
-            if field in ('repo', 'kiturl'):
+            if field in ('repo', 'kiturl', 'place'):
                 self.assertEqual(quote, '', '%s is inside quotes in a command card' % field)
+
+    def test_every_path_in_the_chosen_folder_follows_the_field(self):
+        """The reader says once where everything goes (or leaves it: the home directory is what is written). A path that did not
+        follow would send them to a folder that is not there."""
+        spots = re.findall(r'<span([^>]*) data-default>(.*?)</span>', self.text)
+        self.assertGreater(len(spots), 5)
+        self.assertEqual({(re.search(r'data-ph="(\w+)"', attrs).group(1), text) for attrs, text in spots}, {('place', '~')})
+        self.assertEqual(len(spots), len(re.findall(r'data-ph="place"', self.text)))           # this field has no spot without a default
+        rest = re.sub(r'<span[^>]* data-default>~</span>', '', re.sub(r'<(style|script)\b.*?</\1>', '', self.text, flags=re.S))
+        self.assertNotIn('~/pigeon', html.unescape(re.sub(r'<[^>]+>', '', rest)))
+        self.assertEqual(len(re.findall(r'cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;\ngit clone -n ', self.text)), 1)
 
     def test_the_script_is_plain_es5(self):
         """The page is sent to people as a file and opened in whatever browser they have. `node --check` accepts all of the below,
@@ -1177,7 +1309,7 @@ class TemplateTests(MailboxCase):
         for needle in (str(self.bare), '--alias demo', '--me bob', 'bob-gh', 'demo/hello', 'MANUAL.html'):
             self.assertIn(needle, text)
         lines = [ln.strip() for ln in text.splitlines()]
-        want = INSTALL.splitlines()[0].replace('"$KIT_URL"', 'https://example.invalid/pigeon-kit.git').replace('$KIT_COMMIT', 'ab' * 20)
+        want = INSTALL.splitlines()[1].replace('"$KIT_URL"', 'https://example.invalid/pigeon-kit.git').replace('$KIT_COMMIT', 'ab' * 20)
         self.assertEqual(lines.count(want), 1)
 
     def test_step_one_of_the_invitation_works_as_printed_when_it_is_pasted_in_one_go(self):

@@ -5,22 +5,27 @@
 
 結束碼：`0` 成功　`1` 失敗或被擋（包括連不到遠端的 `git pull failed`）　`2` 用法錯誤　`3` 已經有一個在跑／信已 commit 但還沒推上去／`pigeon push` 一開頭就連不到遠端（不知道有什麼待推）／`review-diff` 抓不到最新的遠端狀態　`4` 需要人決定（包括被 scope 拒絕的指令）　`5`（只有 `pigeon sentinel wait`）連續約 3 分鐘沒有哨兵：這段時間它會自己試著把哨兵拉起來（每分鐘一次），都拉不起來才是 5；`--no-ensure` 或 scoped session 的 `wait` 不去拉起，連續約 3 分鐘沒有哨兵就是 5（加了 `--max-seconds` 時，時間到了還沒有哨兵也是 5）。
 
+文件裡的 `~/pigeon-kit`、`~/pigeon` 是預設的位置；裝在別的資料夾的話，換成那裡。
+
 ## 一、加入與連線
 
 | 症狀 | 可能原因 → 處置 |
 |---|---|
-| `git clone failed. The invitation must be accepted…` ／ `Repository not found` | 還沒接受 GitHub 邀請；網址或帳號寫錯；你的 SSH key 屬於**另一個** GitHub 帳號。`ssh -T git@github.com` 會印出它認為你是誰，要和被邀請的帳號相同。 |
+| `git clone failed. The invitation must be accepted…` ／ `Repository not found` | 還沒接受 GitHub 邀請；網址或帳號寫錯；你的 SSH key 屬於**另一個** GitHub 帳號。`ssh -T git@github.com` 會印出它認為你是誰，要和被邀請的帳號相同。`git said:` 裡有 `unable to write` 的話，是磁碟滿了。 |
 | `Permission denied (publickey)`，或 `git ls-remote`、clone 要你輸入密碼、卡住 | SSH key 沒設好（照 GitHub 官方文件，搜尋「Connecting to GitHub with SSH」）或沒載入（`ssh-add -l`），或用了 https 網址又沒有 credential helper。先解決這個，`pigeon` 在背景的指令（`wait`、哨兵）不會問密碼，只會一直失敗。 |
 | `pigeon doctor`：`remote … NOT reachable without a password prompt` | 同上；訊息尾巴會帶 git 的原始錯誤。 |
 | 第一次連 GitHub 出現 `Are you sure you want to continue connecting`，或背景指令（`wait`、哨兵）一直 `Host key verification failed` | ssh 在確認對面真的是 GitHub：到 GitHub 官方文件核對指紋，一致才回 `yes`。背景程式不能回答這個問題，所以從沒接受過的主機要先在前景連一次（`git ls-remote <repo 網址>`）。 |
 | `pigeon: command not found` | `~/.local/bin` 不在 `PATH`，或沒做 `ln -sf`。`export PATH="$HOME/.local/bin:$PATH"` 立刻生效，再把同一行加進 `~/.bashrc`（zsh、macOS 用 `~/.zshrc`）讓之後開的終端機也找得到（加完要開新的終端機才會生效）。不想設也可以每次打 `python3 ~/pigeon-kit/bin/pigeon <指令>`。 |
+| 裝完最後一步印 `…/.local/bin/pigeon: Permission denied` | 你選的資料夾在不准執行程式的磁碟上（掛載成 `noexec`）：換一個資料夾，再裝一次。 |
 | `python 3.x (3.8 or newer needed)` | 換新版 Python；`python3 --version`。 |
 | `cannot use the settings in …: it is not valid JSON` | 設定檔 `~/.config/pigeon/config.json` 被手動改壞了，多半是多一個或少一個逗號、引號；訊息會說在第幾行。pigeon 什麼都沒改，也不會拿空的設定蓋掉它：把它改對就好。改不回來，就把檔案搬開，再用 `pigeon peers add` 把各個信箱登記回來（信箱的 clone 和已讀紀錄都還在）。**有自己的 deny list 的信箱，先用 `pigeon peers set <別名> --deny <檔>` 接回去，再寄信**：規則檔還在，但新的設定不知道它。 |
 | `pigeon join` 結束碼 4、印 `blocked: the clone commits as …` | commit email 不是 GitHub noreply 位址。加上 `--git-email "<id>+<帳號>@users.noreply.github.com"` 重跑同一個指令（位址在 <https://github.com/settings/emails>）。訊息若提到 `GIT_AUTHOR_EMAIL`／`GIT_COMMITTER_EMAIL`：是環境變數把 clone 的設定蓋掉了（git 以環境變數為準），要改的是環境變數，`env \| grep GIT_` 看得到。 |
 | `pigeon join` 結束碼 4、印 `This repository contains files that can steer an agent session…` 並列出一串檔案 | repo 裡有可能影響 agent 的檔（`CLAUDE.md`、`.claude/`、腳本…），或 `README.md`／`PROTOCOL.md`／`mailbox.json` 和這份工具箱自己會寫的版本不一樣（標 `not what this version of the kit writes`）。用訊息裡印的 `git -C <clone> show <sha>:<路徑>`（那個 sha 是剛抓到的 commit，完整的 40 個字元）**自己讀過**，沒問題才加 `--accept-steering` 重跑。`join` 會記下它給你看的那些檔：如果對方在兩次之間改了它們，重跑會再停一次，說 `These are not the files that this command showed you last time`，什麼都沒接受；重新讀過再重跑。第一次就加 `--accept-steering` 也不算數：這個指令還沒給你看過那些檔，所以一樣什麼都不接受，改成列出檔案並記下來（印 `--accept-steering counts only for files that this command has shown you first`）；先讀，再加旗標重跑同一個指令。 |
 | `peer 'x' already exists` | 同名信箱已存在：`--alias <另一個名字>`，或確定要換掉就加 `--force`。 |
 | `mailbox.json names A (owner) and B (guest); --me X is neither` | `--me` 要用邀請信裡你的 id（A 或 B 其中一個，不是你自己另取的）。 |
-| `X exists and is not a git clone` ／ `X is a clone of …, not of …` | `~/pigeon/<別名>` 已有別的東西：換 `--dir`，或搬走舊資料夾。 |
+| `X exists and is not a git clone` ／ `X is a clone of …, not of …` | 那個資料夾已有別的東西（沒給 `--dir` 時，是工具箱旁邊的 `pigeon/<別名>`）：換 `--dir`，或搬走舊資料夾。 |
+| `cannot use the folder X (…)` | 信箱預設放在工具箱旁邊，但那個位置你不能用（括號裡是原因）：用 `--dir <資料夾>` 換一個。 |
+| `No space left on device` ／ `Disk quota exceeded` | 磁碟滿了，或你的額度用完了（括號裡是寫不進去的地方）：清出空間，再跑一次同一個指令。家目錄太小的話，照第六節的「裝好之後想搬到另一個資料夾」搬走。 |
 | `bad alias '…'` | 別名只能用英數、`_`、`-`，最多 31 字。用 `--alias <名字>` 指定一個；不給 `--alias` 時別名是由 repo 名推出來的，推出來的不合就要自己指定。 |
 | `the repository address '…' starts with "-"` ／ `the repository address uses a transport helper` | 那個網址會被 git 當成選項、或會去執行程式，`pigeon` 拒絕。用邀請信裡的 `git@github.com:…` 或 `https://github.com/…` 網址；邀請給的不是這種，先問邀請你的人。 |
 | `git clone did not finish in 15 minutes` | clone 停住了（網路、等著輸入的提示、太大）。`pigeon` 已把它自己起的資料夾清掉；先用 `git ls-remote <網址>` 確認連得上、不問密碼，再重跑 `pigeon join`。 |
@@ -43,7 +48,7 @@
 | `a letter with this name already exists` | 同一分鐘同一個 slug：換個 slug 或等一分鐘。 |
 | 指令停著；3 秒後印 `waiting for another pigeon operation on this mailbox (…/mail.lock)` | 另一個 `pigeon` 正在動這個 clone：等它結束。拿不到鎖時，指令等 10 分鐘就放棄（結束碼 1，`another pigeon operation has held …`）；超過 15 分鐘沒有任何動靜的舊鎖，會被下一個遇到它的指令自動清掉（並印 `removed a lock that an earlier run left behind`）；正在做事的指令會一直更新那把鎖，所以做得久的操作不會被誤當成舊鎖。不想等：先確定沒有任何 `pigeon` 在跑（`ps -u $(id -u) -o pid,args \| grep '[p]igeon'` 沒有輸出；同機器的別人的行程不算），才 `rmdir <clone>/.git/mail.lock`。 |
 | `automatic letters are not enabled…`／`line N … does not match any format the policy allows` | `--auto` 要靠人寫的 `~/.config/pigeon/state/<別名>/policy.json`（範例在 `templates/policy.example.json`）：沒有就拒絕，內文每一行都要完整符合其中一個格式。 |
-| 結束碼 3：`the letter … is committed but could not be pushed` | 信已經 commit 在本機，只是沒推上去。網路好了再執行 `pigeon push <別名>`：它會重新檢查等著推的內容與推送位址，過了才推。訊息最後一行的 `git said:` 是 git 最後一次回的原因（`pigeon push` 失敗時也會印）。帳號、權限、GitHub 擋信這類不會自己好的原因，pigeon 一樣會重試五輪（輪與輪之間約 3 秒）才放棄；看 `git said:` 對照下面兩列。**不要改用單純的 `git push`**：那會跳過寄出前檢查。發現這封信其實不該寄出去：① `git -C ~/pigeon/<別名> fetch -q` 要成功（失敗就先等網路好，不然看到的是舊的狀態）。② `git -C ~/pigeon/<別名> log --stat refs/remotes/origin/<分支>..HEAD` 看等著推的 commit：什麼都沒印，就是其實已經送出去了，收不回來。③ 只有一個、就是這封信的話，`git -C ~/pigeon/<別名> reset -q HEAD~1` 把它退掉；檔案還留在資料夾裡，只刪第 ② 步列出的那幾個。不只一個、或看不懂，先不要推，請懂 git 的人幫忙。 |
+| 結束碼 3：`the letter … is committed but could not be pushed` | 信已經 commit 在本機，只是沒推上去。網路好了（磁碟滿的話，清出空間了）再執行 `pigeon push <別名>`；再 `send` 一次會變成兩封。`push` 會重新檢查等著推的內容與推送位址，過了才推。訊息最後一行的 `git said:` 是 git 最後一次回的原因（`pigeon push` 失敗時也會印）。帳號、權限、GitHub 擋信這類不會自己好的原因，pigeon 一樣會重試五輪（輪與輪之間約 3 秒）才放棄；看 `git said:` 對照下面兩列。**不要改用單純的 `git push`**：那會跳過寄出前檢查。發現這封信其實不該寄出去：① `git -C ~/pigeon/<別名> fetch -q` 要成功（失敗就先等網路好，不然看到的是舊的狀態）。② `git -C ~/pigeon/<別名> log --stat refs/remotes/origin/<分支>..HEAD` 看等著推的 commit：什麼都沒印，就是其實已經送出去了，收不回來。③ 只有一個、就是這封信的話，`git -C ~/pigeon/<別名> reset -q HEAD~1` 把它退掉；檔案還留在資料夾裡，只刪第 ② 步列出的那幾個。不只一個、或看不懂，先不要推，請懂 git 的人幫忙。 |
 | `git said:` 出現 `GH007: Your push would publish a private email address` | 你的 commit 用了真實 email。見下方「改寫還沒推上去的 commit 的作者」。 |
 | `git said:` 出現 `Permission denied`／`Repository not found` | 你被移出協作者、repo 改名或搬了，或 SSH key 換了。向邀請人確認。 |
 | `peers add` 說 `--seen: … lies inside a mailbox clone`（或 `--baseline-dir`）／`pigeon doctor` 的 `FAIL [別名] the seen file: …`／`refusing to write the seen file: … lies inside a mailbox clone`（或 `the baseline`） | 已讀檔或基準資料夾放在某個信箱 clone 裡：對方 push 的東西可能蓋掉它、或在它的位置放連結。搬到所有 clone 之外（預設就是 `~/.config/pigeon/state/<別名>/`），再用 `pigeon peers add <別名> --clone <資料夾> --me <id> --other <id> --role owner\|guest --force --seen <新位置>` 重新登記。寫入時也會再檢查一次：路徑要經過 clone 裡的連結、才解析到 clone 外面的，也算在 clone 裡，什麼都不會寫。 |
@@ -120,6 +125,17 @@ pigeon push <別名>
 
 - **想從頭來過**：`pigeon peers remove <別名>`（只從設定移除），確定不要了再自己刪 `~/pigeon/<別名>` 與 `~/.config/pigeon/state/<別名>`，然後重新 `pigeon join`。
 - **換電腦**：在新機器重新安裝工具箱、`pigeon join`；舊機器的「已看過」紀錄不會跟著走，會把舊信再列成未讀一次，用 `pigeon seen --all --peer <別名>` 一次標完。
+- **裝好之後想搬到另一個資料夾**（例如家目錄快滿了）：有開哨兵就先 `pigeon sentinel stop`。
+  1. 照 [ONBOARDING.md](ONBOARDING.md) 第 1 節再裝一次工具箱，第一行 `cd` 到新的資料夾。網址和 commit 跟原來的一樣：`git -C ~/pigeon-kit remote get-url origin` 和 `pigeon verify` 會印出來。印出版本號就成功了，這時才刪掉舊的 `~/pigeon-kit`。沒印出來的話，舊的還能用：`ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon` 接回去。
+  2. 已經有信箱的話，再把信箱搬過去：
+
+     ```bash
+     cd <新的資料夾> && mv ~/pigeon . && ln -s "$PWD/pigeon" ~/pigeon
+     ```
+
+     原來的 `~/pigeon` 會變成連結，不要刪：設定裡記的路徑靠它才找得到信箱。
+
+  要用哨兵的話，最後再 `pigeon sentinel ensure`。
 - **平台**：Linux（實測過）；macOS 預期可用但還沒實測；Windows 請用 WSL。
 - **工具箱完整性 FAIL**：`pigeon verify` 會列出哪些檔被改、缺、多，以及被換成連結的檔、被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。停止使用：`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，照邀請信的步驟 1 重新 `git clone` 並 `checkout` 那個 commit（[ONBOARDING.md](ONBOARDING.md) 第 1 節）。
 - **取得工具箱時，`git clone` 說 `destination path '…/pigeon-kit' already exists`**：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再照邀請信的步驟 1 做一次。只是要更新，不用重新 clone：見 [ONBOARDING.md](ONBOARDING.md) 第 1 節的「更新」。

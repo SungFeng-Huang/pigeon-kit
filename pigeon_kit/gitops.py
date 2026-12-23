@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 from . import proc
-from .util import PigeonError, redact_text
+from .util import PigeonError, for_shell, redact_text
 
 # A lock older than this, with nothing touched under it since, was left by a process that died. Every git command under
 # the lock renews it, and the longest single command (a pull or a push) is stopped after 300 s, so a live lock never
@@ -309,7 +309,7 @@ class Repo:
                         fail='cannot read %s in %s' % (where, self.path)):
             raise PigeonError('%s in %s lists more than %d bytes of file names, far more than a mailbox has (somebody '
                               'put a very large number of files into it). Look at it yourself: `git -C %s ls-tree -r '
-                              '--name-only %s | head`' % (where, self.path, TREE_LIMIT, self.path, where))
+                              '--name-only %s | head`' % (where, self.path, TREE_LIMIT, for_shell(self.path), where))
         return [p for p in b''.join(parts).decode('utf-8', 'replace').split('\0') if p]
 
     def show(self, path: str, ref: Optional[str] = None, max_bytes: int = READ_LIMIT) -> bytes:
@@ -417,14 +417,14 @@ class Repo:
         if self.rev(self.ref) is None:
             raise PigeonError('there is no %s in this clone yet: nothing was fetched from, or pushed to, the branch '
                               '(the first push of a new mailbox is done by hand: git -C %s push -u origin %s)'
-                              % (self.ref, self.path, self.branch))
+                              % (self.ref, for_shell(self.path), self.branch))
         # one more than the limit is asked for: enough to know that there are more, and not a line more is read
         r = self.run('rev-list', '--reverse', '--parents', '--max-count=%d' % (limit + 1), '%s..HEAD' % self.ref)
         rows = [ln.split() for ln in r.stdout.splitlines() if ln.strip()]
         if len(rows) > limit:
             raise PigeonError('more than the %d commits that pigeon looks at one by one wait to be pushed in %s: look at '
                               'them yourself (git -C %s log -p --cc %s..HEAD) and push by hand'
-                              % (limit, self.path, self.path, self.ref))
+                              % (limit, self.path, for_shell(self.path), self.ref))
         commits: List[Commit] = []
         for row in rows:
             sha, parents = row[0], row[1:]
@@ -661,7 +661,7 @@ class Repo:
                 self.last_push_problem = redact_text((r.stderr or r.stdout or '').strip())
             except PushBlocked:
                 raise
-            except PigeonError as ex:
+            except (PigeonError, OSError) as ex:            # (OSError: a full disk, say, while the commits are looked at)
                 self.last_push_problem = str(ex)
             if i + 1 < tries:
                 time.sleep(delay)

@@ -20,17 +20,19 @@
 ### 有人邀請你
 
 照邀請信做，約 10 分鐘：每一步要貼的指令都在信裡。
-也有網頁版說明書：裝好之後，用瀏覽器開 `~/pigeon-kit/MANUAL.html`（在 GitHub 網頁上點開，只會看到原始碼）。
+也有網頁版說明書：裝好之後，用瀏覽器開工具箱資料夾裡的 `MANUAL.html`（在 GitHub 網頁上點開，只會看到原始碼）。
 
 ### 你要邀請別人
 
-五步。細節在 [PLAYBOOK.md](PLAYBOOK.md)，或裝好之後用瀏覽器開網頁版說明書 `~/pigeon-kit/MANUAL-owner.html`。
+五步。細節在 [PLAYBOOK.md](PLAYBOOK.md)，或裝好之後，用瀏覽器開工具箱資料夾裡的網頁版說明書 `MANUAL-owner.html`。
 
-1. **裝工具箱。** `<commit>` 是 `git ls-remote <這個 repo 的網址> refs/heads/main` 印出的第一欄。整段一起貼：
+1. **裝工具箱。** `<commit>` 是 `git ls-remote <這個 repo 的網址> refs/heads/main` 印出的第一欄。
+   第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡（`~` 是家目錄；空間有限，就換成另一個只有你能寫入的資料夾：先建好，路徑不要有空白）。整段一起貼：
 
    ```bash
-   git clone -n <這個 repo 的網址> ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "<commit>^0" &&
-   mkdir -p ~/.local/bin && ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon &&
+   cd ~ &&
+   git clone -n <這個 repo 的網址> pigeon-kit && git -C pigeon-kit checkout -q "<commit>^0" &&
+   mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
    export PATH="$HOME/.local/bin:$PATH" && pigeon --version
    ```
 

@@ -5,7 +5,6 @@ import datetime
 import filecmp
 import os
 import re
-import shlex
 import shutil
 import sys
 import tempfile
@@ -18,8 +17,8 @@ from .config import (Config, PROJECT_RE, Peer, TRAILER_RE, all_clone_paths, insi
 from .gitops import Commit, DIFF_LIMIT, PushBlocked, Repo
 from .guard import (Finding, KEYFILE_NAME_RE, check_summary, load_deny, scan_bytes, scan_file, size_finding)
 from .letters import (LETTER_ID_RE, SLUG_RE, format_letter, make_id, parse_tree, steering_files)
-from .util import (PigeonError, address_key, append_text_nofollow, check_plain_path, copy_new, ensure_plain_dir, is_abs,
-                   odd_character, parse_offset, read_bounded, read_id_set, read_json, redact_text, redact_url, shown,
+from .util import (PigeonError, address_key, append_text_nofollow, check_plain_path, copy_new, ensure_plain_dir, for_shell,
+                   is_abs, odd_character, parse_offset, read_bounded, read_id_set, read_json, redact_text, redact_url, shown,
                    write_new, write_text_atomic)
 
 NOREPLY_SUFFIX = '@users.noreply.github.com'
@@ -204,7 +203,7 @@ def review_diff(peer: Peer, repo: Repo) -> Tuple[List[str], str, Optional[str]]:
             try:
                 text, cut = repo.diff_text(base, head or repo.ref, targets)
                 diff = text + ('\n(the diff is longer than %d bytes and was cut here; read the rest with `git -C %s diff '
-                               '%s %s -- <file>`)' % (DIFF_LIMIT, peer.clone, base, head or repo.ref) if cut else '')
+                               '%s %s -- <file>`)' % (DIFF_LIMIT, for_shell(peer.clone), base, head or repo.ref) if cut else '')
             except PigeonError as e:
                 diff = '(cannot diff against %s: %s)' % (base[:7], shown(str(e), 200))
     return changed, diff, head
@@ -228,7 +227,7 @@ def push_address_problem(repo: Repo) -> Optional[str]:
     if fetch and not pushes:                    # git did not say where a push goes: that is not "the same place"
         return ('git could not tell where a push of this clone goes (`git -C %s remote get-url --push origin` said nothing), '
                 'so pigeon cannot check that it goes to the repository it fetches from. Look at the remote yourself: '
-                '`git -C %s remote -v`.' % (repo.path, repo.path))
+                '`git -C %s remote -v`.' % (for_shell(repo.path), for_shell(repo.path)))
     other = [p for p in pushes if address_key(p) != address_key(fetch)] if fetch else []
     if not other:
         return None
@@ -236,7 +235,7 @@ def push_address_problem(repo: Repo) -> Optional[str]:
             'commits that %s does not have yet) is not what a push would send there. A mailbox is one repository: use one '
             'address for both, `git -C %s remote set-url origin <address>` and `git -C %s config --unset-all '
             'remote.origin.pushurl`.' % (shown(redact_url(fetch), 300), ', '.join(shown(redact_url(p), 300) for p in other),
-                                         repo.ref, repo.path, repo.path))
+                                         repo.ref, for_shell(repo.path), for_shell(repo.path)))
 
 
 def noreply_needed(repo: Repo, mode: str) -> bool:
@@ -271,7 +270,7 @@ def identity_problem(repo: Repo, mode: str, alias: str, clone: Path, rerun: Opti
         return ('%s Run the same `%s` command again with --git-email %s %s, or with --require-noreply no if you '
                 'really want your own address in the history.' % (why, rerun, addr, look))
     return ('%s Fix it with:\n  git -C %s config user.email %s\n%s, or run `pigeon peers set %s --require-noreply '
-            'no` if you really want your own address in the history.' % (why, clone, addr, look, alias))
+            'no` if you really want your own address in the history.' % (why, for_shell(clone), addr, look, alias))
 
 
 def check_auto(peer: Peer, slug: str, body: str, attachments: List[str]) -> Optional[str]:
@@ -416,7 +415,7 @@ def unpushed_problem(cfg: Config, peer: Peer, repo: Repo, allow_internal: bool =
             text += (' See what they are with `git -C %s log -p --cc %s..HEAD` and `git -C %s diff --stat %s HEAD`, and undo '
                      'them yourself. What is meant to go out goes as a letter: copy it out of the clone and use `pigeon '
                      'send` (a push by hand would skip the outbound checks).'
-                     % (peer.clone, repo.ref, peer.clone, repo.ref))
+                     % (for_shell(peer.clone), repo.ref, for_shell(peer.clone), repo.ref))
         return text
     if not commits:
         return None
@@ -473,12 +472,11 @@ def not_taken_back_message(peer: Peer, repo: Repo, before: Optional[str], rel: L
     index together; a mailbox clone is not a place where a person keeps something staged, and the pull before every
     letter unstages it anyway). The clone is quoted for a shell. The files are not all listed one by one (a long name
     would be cut, and a list can be wrong): `git status` lists them."""
-    clone = shlex.quote(str(peer.clone))
     said = shown(repo.last_take_back_problem or 'it was interrupted', 200)
     names = ', '.join(shown(p, 80) for p in rel[:6]) + (' and %d more' % (len(rel) - 6) if len(rel) > 6 else '')
     undo = ('To undo it yourself: `git -C %s reset -q %s` (this changes no file in the work tree). `git -C %s status '
             '--short` then lists what is left: delete the files of this letter, and nothing else that is marked `??`.'
-            % (clone, before or 'HEAD~1', clone))
+            % (for_shell(peer.clone), before or 'HEAD~1', for_shell(peer.clone)))
     hint = hooks + ' ' if hooks else ''
     if repo.last_take_back_undone:
         return ('The commit was taken back (the branch is where it was), but %s. The files of the letter stay in the clone '
@@ -684,11 +682,11 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
                         raise PigeonError('blocked: git would store %s differently from the bytes that were checked (a '
                                           'rule in .gitattributes, or a filter, changes a file on its way into the '
                                           'repository; a line-ending rule is the usual one). Nothing was sent. See '
-                                          '`git -C %s check-attr -a -- %s`.' % (shown(name, 80), peer.clone, name))
+                                          '`git -C %s check-attr -a -- %s`.' % (shown(name, 80), for_shell(peer.clone), name))
                 before = repo.rev('HEAD')
                 if before is None:                   # without it nobody could tell afterwards whether a commit was made
                     raise PigeonError('git could not say which commit this clone is at (`git -C %s rev-parse HEAD`). '
-                                      'Nothing was sent.' % shlex.quote(str(peer.clone)))
+                                      'Nothing was sent.' % for_shell(peer.clone))
                 keep_files = True
                 # What the commit holds is looked at again once it exists: `git commit -- <paths>` takes the files from the
                 # work tree a second time, and a hook or a filter of the clone can add a file, change a file or the
@@ -702,7 +700,7 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
                     raise
                 if why:
                     hooks = ('See the hooks in %s/.git/hooks and `git -C %s config --get-regexp filter`.'
-                             % (peer.clone, shlex.quote(str(peer.clone))))
+                             % (peer.clone, for_shell(peer.clone)))
                     refused = PigeonError('blocked: ' + why)
                     if commit_is_gone(refused, hooks):
                         raise PigeonError('blocked: %s The commit was taken back and nothing was sent. %s' % (why, hooks))
@@ -722,8 +720,8 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
             except PushBlocked as ex:
                 raise PigeonError('%s\nThe letter %s is committed in %s and was NOT pushed.' % (ex, letter_id, peer.clone))
             if not pushed:
-                raise PigeonError('the letter %s is committed but could not be pushed; when the network is back run '
-                                 '`pigeon push %s`%s' % (letter_id, peer.alias, push_problem_note(repo)), code=3)
+                raise PigeonError('the letter %s is committed but could not be pushed; when the network is back (or the disk '
+                                 'has room again) run `pigeon push %s`%s' % (letter_id, peer.alias, push_problem_note(repo)), code=3)
         return letter_id, msg_path
     finally:
         shutil.rmtree(str(stage), ignore_errors=True)
@@ -763,7 +761,7 @@ def push_pending(cfg: Config, peer: Peer, allow_internal: bool = False) -> int:
         if ahead is None:
             raise PigeonError('cannot compare this clone with %s (no such branch on the remote yet?); the first push of '
                               'a new mailbox is done by hand: git -C %s push -u origin %s'
-                              % (repo.ref, peer.clone, peer.branch))
+                              % (repo.ref, for_shell(peer.clone), peer.branch))
         if ahead:
             problem = noreply_problem(peer, repo)
             if problem:
@@ -773,5 +771,5 @@ def push_pending(cfg: Config, peer: Peer, allow_internal: bool = False) -> int:
                 raise PigeonError('blocked: ' + problem)
             if not repo.push_with_retry(verify=lambda: push_gate(cfg, peer, repo, allow_internal)):
                 raise PigeonError('push failed again; check `git -C %s status` and the network%s'
-                                 % (peer.clone, push_problem_note(repo)), code=3)
+                                 % (for_shell(peer.clone), push_problem_note(repo)), code=3)
     return ahead

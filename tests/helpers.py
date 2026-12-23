@@ -43,14 +43,15 @@ def drop_proxy_env() -> None:
 def isolate_git_env(root: Path) -> None:
     """No global git config, no real HOME, and none of the caller's GIT_* variables (GIT_AUTHOR_EMAIL, GIT_DIR,
     GIT_WORK_TREE, GIT_CONFIG_COUNT ... each one changes what a test measures): tests must not depend on (or touch) the
-    developer's setup. Everything is put back by `restore_env`."""
+    developer's setup. No start file for the shells of the tests either (BASH_ENV): it could set HOME back to the real one.
+    Everything is put back by `restore_env`."""
     for k in [k for k in os.environ if k.startswith('GIT_')]:
         _saved_env.setdefault(k, os.environ.pop(k))
     for k, v in (('HOME', str(root / 'home')), ('GIT_CONFIG_GLOBAL', os.devnull), ('GIT_CONFIG_NOSYSTEM', '1'),
                  ('GIT_TERMINAL_PROMPT', '0'), ('PIGEON_PUSH_DELAY', '0'), ('XDG_CONFIG_HOME', str(root / 'xdg'))):
         _saved_env.setdefault(k, os.environ.get(k))
         os.environ[k] = v
-    for k in ('PIGEON_HOME', 'PIGEON_ALLOW_INTERNAL', 'PIGEON_POLL', 'PIGEON_SCOPE'):
+    for k in ('PIGEON_HOME', 'PIGEON_ALLOW_INTERNAL', 'PIGEON_POLL', 'PIGEON_SCOPE', 'BASH_ENV', 'ENV'):
         _saved_env.setdefault(k, os.environ.get(k))
         os.environ.pop(k, None)
     drop_proxy_env()                                       # nothing goes out

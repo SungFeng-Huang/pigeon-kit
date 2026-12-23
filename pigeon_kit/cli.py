@@ -9,6 +9,8 @@ Exit codes: 0 ok, 1 failure, 2 usage, 3 "already running" / "pushed later", 4 ne
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -22,7 +24,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 from . import __version__, proc
 from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, all_clone_paths, check_branch, load_config,
@@ -34,7 +36,7 @@ from .mail import (accept_baseline, fetch_problem_note, identity_problem, is_see
                    push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter, split_id,
                    steering_changes, unpushed_problem, unread_letters)
 from .util import (PigeonError, SCP_ADDRESS_RE, URL_SCHEME_RE, address_key, append_text_nofollow, check_plain_path, expand,
-                   odd_character, parse_offset, read_id_set, read_json, redact_text, redact_url, repo_url_problem, shown,
+                   for_shell, odd_character, parse_offset, read_id_set, read_json, redact_text, redact_url, repo_url_problem, shown,
                    url_has_credentials, url_may_hold_secret, visible, write_json, write_text_atomic)
 
 KIT_DIR = Path(__file__).resolve().parent.parent
@@ -68,6 +70,67 @@ def need_unscoped(cfg: Config, what: str = 'changes the configuration') -> None:
 
 def kit_file(*parts: str) -> Path:
     return KIT_DIR.joinpath(*parts)
+
+
+def default_clone(alias: str) -> Path:
+    """Where a mailbox is kept when no `--dir` says so: in the folder `pigeon` next to the kit. A person chooses one place,
+    the one where the kit is installed (a home folder can be small), and the mailboxes, which are what grows, follow it."""
+    place, home = KIT_DIR.parent, expand('~')
+    try:
+        if place.samefile(home):
+            place = home            # spelled as $HOME: what a home folder resolves to can differ from machine to machine
+    except OSError:
+        pass
+    return place / 'pigeon' / alias
+
+
+def unusable(folder: Path, e: OSError) -> PigeonError:
+    """The place of a clone is the user's choice, so it may be one they cannot use: not a crash, but a reason and a way out."""
+    return PigeonError('cannot use the folder %s (%s): choose another place with --dir' % (folder, e.strerror or e))
+
+
+def holds_something(folder: Path) -> bool:
+    try:
+        return folder.exists() and any(folder.iterdir())
+    except OSError as e:
+        raise unusable(folder, e)
+
+
+def make_folder(folder: Path) -> bool:
+    """The folder of a new mailbox. Every level that is not there yet is made 0700, and says so itself: on a shared disk the
+    folder above can have default access lists, and where it has them the umask does not count. The answer is whether this run
+    made the folder: an empty one can be there already."""
+    try:
+        for level in reversed([p for p in folder.parents if not p.exists()]):
+            level.mkdir(mode=0o700, exist_ok=True)
+        try:
+            folder.mkdir(mode=0o700)
+            return True
+        except FileExistsError:
+            if any(folder.iterdir()):                              # empty when the caller looked: another run was faster
+                raise
+        if not os.access(str(folder), os.W_OK | os.X_OK):          # there already, but closed: git would blame the invitation
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        return False
+    except OSError as e:
+        raise unusable(folder, e)
+
+
+@contextlib.contextmanager
+def filling(folder: Path) -> Iterator[None]:
+    """A new clone is made in `folder`. When that fails nothing half-made stays in the way (git itself leaves a clone whose
+    files did not fit on the disk): the same command can be typed again. A folder that was there before is only emptied."""
+    made = make_folder(folder)
+    try:
+        yield
+    except BaseException:
+        with contextlib.suppress(OSError):
+            for p in [folder] if made else list(folder.iterdir()):
+                if p.is_dir() and not p.is_symlink():
+                    shutil.rmtree(str(p), ignore_errors=True)
+                else:
+                    p.unlink()
+        raise
 
 
 def ensure_deny(cfg: Config) -> Path:
@@ -291,23 +354,21 @@ def clone_repo(url: str, dest: Path) -> None:
     """`git clone` of the address from the invitation. The address follows `--`, so it can never be taken for an
     option; symbolic links of the other side are not made into links from the first checkout on; git never waits for
     a password on a terminal; and a clone that hangs is stopped."""
-    existed = dest.exists()
     env = dict(os.environ, GIT_TERMINAL_PROMPT='0')
     try:
         r = subprocess.run(['git', 'clone', '-q', '-c', 'core.symlinks=false', '--', url, str(dest)], text=True,
                            errors='replace', env=env, timeout=CLONE_TIMEOUT_S, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE)          # captured: git prints the address, and an address can hold a token
     except subprocess.TimeoutExpired:
-        if not existed:
-            shutil.rmtree(str(dest), ignore_errors=True)         # what the stopped clone left: we made that folder
         raise PigeonError('git clone did not finish in %d minutes; check the network and the repository address'
                           % (CLONE_TIMEOUT_S // 60))
     except FileNotFoundError:
         raise PigeonError('git is not installed (or not on PATH)')
     if r.returncode != 0:
         said = ' / '.join(ln.strip() for ln in redact_text(r.stderr or r.stdout or '').splitlines() if ln.strip())
-        raise PigeonError('git clone failed. The invitation must be accepted, and `git clone` must work without a '
-                          'password prompt (SSH key, or `gh auth login`).%s' % ('\n  git said: ' + shown(said, 300) if said else ''))
+        raise PigeonError('git clone failed. The invitation must be accepted, `git clone` must work without a password prompt '
+                          '(SSH key, or `gh auth login`), and there must be room on the disk.%s'
+                          % ('\n  git said: ' + shown(said, 300) if said else ''))
 
 
 def cmd_join(a: argparse.Namespace) -> int:
@@ -321,18 +382,18 @@ def cmd_join(a: argparse.Namespace) -> int:
     if problem:
         raise PigeonError(problem)
     alias = a.alias or derive_alias(a.repo)
-    if not ALIAS_RE.match(alias):            # before it becomes part of a path: `--alias ../x` must not leave ~/pigeon
+    if not ALIAS_RE.match(alias):            # before it becomes part of a path: `--alias ../x` must stay in its folder
         raise PigeonError('bad alias %r (letters, digits, _ and -; at most 31 characters)' % alias)
     if a.branch:
         check_branch(a.branch)
     if alias in cfg.peers and not a.force:
         raise PigeonError('peer %r already exists (use --alias <other name>, or --force to replace it)' % alias)
-    clone = expand(a.dir) if a.dir else expand('~/pigeon') / alias
+    clone = expand(a.dir) if a.dir else default_clone(alias)
     planned = Peer(alias=alias, clone=clone, me=a.me, other=a.other or '', role=a.role or 'guest', state_dir=cfg.state_dir(alias))
     early = state_places_problem(cfg, planned)       # before the clone is made: `--home` inside `--dir`, a link at `seen`
     if early:
         raise PigeonError("refusing to keep pigeon's own state there: " + early)
-    if clone.exists() and any(clone.iterdir()):
+    if holds_something(clone):
         repo = Repo(clone, a.branch or 'main')
         if not repo.is_repo():
             raise PigeonError('%s exists and is not a git clone; pick another --dir' % clone)
@@ -343,9 +404,9 @@ def cmd_join(a: argparse.Namespace) -> int:
                               % (clone, redact_url(have) or '(no remote)', redact_url(want)))
         out('reusing the existing clone %s' % clone)
     else:
-        clone.parent.mkdir(parents=True, exist_ok=True)
-        out('cloning %s ...' % redact_url(a.repo))
-        clone_repo(a.repo, clone)
+        with filling(clone):                     # an unusable place is refused before anything is said about the network
+            out('cloning %s ...' % redact_url(a.repo))
+            clone_repo(a.repo, clone)
     branch = a.branch
     repo = Repo(clone, branch or 'main')
     if not branch:
@@ -414,7 +475,7 @@ def cmd_join(a: argparse.Namespace) -> int:
                     % shown(p, 200))
             out('Read them first (`git -C %s show %s:<path>`: that commit is what was fetched just now). Nothing in the '
                 'mailbox is ever run by pigeon. If you are fine with them, run the same command again with '
-                '--accept-steering: it records them only if they are still exactly these.' % (clone, head))
+                '--accept-steering: it records them only if they are still exactly these.' % (for_shell(clone), head))
             write_text_atomic(review_file, json.dumps({'commit': head, 'digest': digest}) + '\n')
             return 4
     cfg.add_peer(peer, replace=a.force)
@@ -503,6 +564,50 @@ def nonstandard_boot_files(repo: Repo, paths: List[str], manifest: Any, ref: Opt
     return odd
 
 
+def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[str], offset: str) -> None:
+    """The new mailbox itself: its files, one commit, and the settings that know it."""
+    clone = peer.clone
+    r = subprocess.run(['git', '-C', str(clone), 'init', '-q', '-b', a.branch or 'main'], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise PigeonError('git init failed: %s' % r.stderr.strip()[:200])
+    manifest = {'protocol': 1, 'name': a.alias, 'owner': a.me, 'guest': a.other, 'id_offset': offset,
+                'branch': a.branch or 'main', 'created': time.strftime('%Y-%m-%d')}
+    (clone / 'mailbox.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    tdir = kit_file('templates', 'mailbox-repo')
+    kv = dict(owner=a.me, guest=a.other, name=a.alias, offset=offset)
+    (clone / 'README.md').write_text(render_template((tdir / 'README.md').read_text(encoding='utf-8'), **kv),
+                                     encoding='utf-8')
+    shutil.copyfile(str(kit_file('PROTOCOL.md')), str(clone / 'PROTOCOL.md'))
+    shutil.copyfile(str(tdir / 'gitignore'), str(clone / '.gitignore'))
+    for p in projects:
+        for sub in ('outbox', 'inbox', 'files'):
+            (clone / p / sub).mkdir(parents=True, exist_ok=True)
+            (clone / p / sub / '.gitkeep').write_text('', encoding='utf-8')
+    repo = Repo(clone, peer.branch)
+    ensure_identity(peer.me, repo, a.git_name, a.git_email)
+    if a.remote:
+        repo.run('remote', 'add', 'origin', a.remote)
+    problem = noreply_problem(peer, repo, rerun='pigeon create')
+    if problem:
+        raise PigeonError('blocked: ' + problem, code=4)
+    repo.run('add', '-A')
+    repo.run('commit', '-q', '-m', 'create mailbox %s' % a.alias)
+    cfg.add_peer(peer, replace=a.force)
+    if a.lang:
+        cfg.lang = a.lang
+    ensure_deny(cfg)
+    peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    append_text_nofollow(peer.seen_path, '')
+    # baseline from the local commit: nothing has been fetched yet, the files are our own
+    paths = repo.ls_tree('HEAD')
+    base_dir = peer.baseline_path
+    base_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_text_atomic(base_dir / 'reviewed.sha256', ''.join(
+        '%s %s\n' % (repo.blob_sha256(p, 'HEAD'), p) for p in steering_files(paths)))
+    write_text_atomic(base_dir / 'reviewed.commit', (repo.rev('HEAD') or '') + '\n')
+    cfg.save()
+
+
 def cmd_create(a: argparse.Namespace) -> int:
     cfg = cfg_of(a)
     need_unscoped(cfg)
@@ -526,8 +631,8 @@ def cmd_create(a: argparse.Namespace) -> int:
                               'the git configuration or a pasted `pigeon doctor` would get it: use an SSH address '
                               '(git@github.com:owner/repo.git), or an https address without credentials and a git '
                               'credential helper.')
-    clone = expand(a.dir) if a.dir else expand('~/pigeon') / a.alias
-    if clone.exists() and any(clone.iterdir()):
+    clone = expand(a.dir) if a.dir else default_clone(a.alias)
+    if holds_something(clone):
         raise PigeonError('%s already exists and is not empty' % clone)
     offset = a.id_offset or local_offset_str()
     parse_offset(offset)
@@ -544,57 +649,18 @@ def cmd_create(a: argparse.Namespace) -> int:
     why = state_places_problem(cfg, peer)
     if why:
         raise PigeonError("refusing to keep pigeon's own state there: " + why)
-    clone.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run(['git', '-C', str(clone), 'init', '-q', '-b', a.branch or 'main'], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise PigeonError('git init failed: %s' % r.stderr.strip()[:200])
-    manifest = {'protocol': 1, 'name': a.alias, 'owner': a.me, 'guest': a.other, 'id_offset': offset,
-                'branch': a.branch or 'main', 'created': time.strftime('%Y-%m-%d')}
-    (clone / 'mailbox.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-    tdir = kit_file('templates', 'mailbox-repo')
-    kv = dict(owner=a.me, guest=a.other, name=a.alias, offset=offset)
-    (clone / 'README.md').write_text(render_template((tdir / 'README.md').read_text(encoding='utf-8'), **kv),
-                                     encoding='utf-8')
-    shutil.copyfile(str(kit_file('PROTOCOL.md')), str(clone / 'PROTOCOL.md'))
-    shutil.copyfile(str(tdir / 'gitignore'), str(clone / '.gitignore'))
-    for p in projects:
-        for sub in ('outbox', 'inbox', 'files'):
-            (clone / p / sub).mkdir(parents=True, exist_ok=True)
-            (clone / p / sub / '.gitkeep').write_text('', encoding='utf-8')
-    repo = Repo(clone, peer.branch)
-    ensure_identity(peer.me, repo, a.git_name, a.git_email)
-    if a.remote:
-        repo.run('remote', 'add', 'origin', a.remote)
-    problem = noreply_problem(peer, repo, rerun='pigeon create')
-    if problem:
-        shutil.rmtree(str(clone), ignore_errors=True)
-        raise PigeonError('blocked: ' + problem, code=4)
-    repo.run('add', '-A')
-    repo.run('commit', '-q', '-m', 'create mailbox %s' % a.alias)
-    cfg.add_peer(peer, replace=a.force)
-    if a.lang:
-        cfg.lang = a.lang
-    ensure_deny(cfg)
-    peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    append_text_nofollow(peer.seen_path, '')
-    # baseline from the local commit: nothing has been fetched yet, the files are our own
-    paths = repo.ls_tree('HEAD')
-    base_dir = peer.baseline_path
-    base_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    write_text_atomic(base_dir / 'reviewed.sha256', ''.join(
-        '%s %s\n' % (repo.blob_sha256(p, 'HEAD'), p) for p in steering_files(paths)))
-    write_text_atomic(base_dir / 'reviewed.commit', (repo.rev('HEAD') or '') + '\n')
-    cfg.save()
+    with filling(clone):
+        make_mailbox(cfg, a, peer, projects, offset)
     out('created the mailbox %s in %s (you are %s, the guest will be %s; projects: %s)'
         % (a.alias, clone, a.me, a.other, ', '.join(projects)))
     suggested = ('%s-%s' % (a.me, a.other)).lower()      # named after the two sides, owner first
     if a.remote:
         out('next: create the EMPTY private repository on GitHub (suggested name: %s), then push once:\n'
-            '  git -C %s push -u origin %s' % (suggested, clone, peer.branch))
+            '  git -C %s push -u origin %s' % (suggested, for_shell(clone), peer.branch))
     else:
         out('next: create an empty PRIVATE repository on GitHub (suggested name: %s), then:\n'
             '  git -C %s remote add origin <ssh url>\n  git -C %s push -u origin %s'
-            % (suggested, clone, clone, peer.branch))
+            % (suggested, for_shell(clone), for_shell(clone), peer.branch))
     out('then invite the other party with write access and send them the text from `pigeon invite %s`' % a.alias)
     return 0
 
@@ -641,7 +707,7 @@ def cmd_invite(a: argparse.Namespace) -> int:
         raise PigeonError('the address of this mailbox\'s remote (%s) contains a user name and password or a token, and '
                           'the invitation would pass it on to the other party. Change it to an address without '
                           'credentials first: git -C %s remote set-url origin <SSH address, or https address without '
-                          'credentials>' % (redact_url(remote), peer.clone))
+                          'credentials>' % (redact_url(remote), for_shell(peer.clone)))
     odd = odd_character(remote)
     problem = ('it contains an invisible character (U+%04X at position %d)' % (ord(odd[1]), odd[0]) if odd else
                repo_url_problem(remote) if remote else None)
@@ -727,13 +793,13 @@ def note_unusable_folders(peer: Peer, repo: Repo, paths: List[str]) -> None:
              'letters in them are not listed: %s. Ask the other side to rename them; to look at them yourself: '
              'git -C %s ls-tree -r --name-only %s'
              % (peer.alias, len(odd), ', '.join(shown(x, 40) for x in odd[:3]) + (', ...' if len(odd) > 3 else ''),
-                peer.clone, repo.ref))
+                for_shell(peer.clone), repo.ref))
     files = odd_letter_files(paths)
     if files:
         warn('note: [%s] %d file(s) in inbox/ or outbox/ folders are not named like letters (YYYYMMDD-HHMM_slug.md), so '
              'they are not listed as mail: %s. To look at them yourself: git -C %s ls-tree -r --name-only %s'
              % (peer.alias, len(files), ', '.join(shown(x, 50) for x in files[:3]) + (', ...' if len(files) > 3 else ''),
-                peer.clone, repo.ref))
+                for_shell(peer.clone), repo.ref))
 
 
 def unreadable_reason(peer: Peer, proj: str, lid: str) -> Optional[str]:
@@ -1110,7 +1176,7 @@ def kit_changes(commit: str) -> List[str]:
         status = (_kit_git('status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=all', index=index)
                   if _kit_git('read-tree', commit, index=index) is not None else None)
     if status is None:
-        return ['git could not say what differs from the commit: run `git -C %s status`' % shlex.quote(str(KIT_DIR))]
+        return ['git could not say what differs from the commit: run `git -C %s status`' % for_shell(KIT_DIR)]
     found: List[str] = []
     for entry in status.split('\0'):
         if len(entry) < 4:
@@ -1158,7 +1224,7 @@ def cmd_verify(a: argparse.Namespace) -> int:
         for p in ck.changes:
             out('FAIL ' + p)
         out('This copy of the kit is not exactly the commit it is at. Do not use it until you know why '
-            '(`git -C %s status`); to start over, clone it again.' % shlex.quote(str(KIT_DIR)))
+            '(`git -C %s status`); to start over, clone it again.' % for_shell(KIT_DIR))
         return 1
     out('ok: every file is exactly commit %s (kit %s)' % (ck.commit, __version__))
     if (_kit_git('config', '--type=bool', '--get', 'core.filemode') or '').strip() == 'false':
@@ -1215,7 +1281,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         loose = loose_permissions(cfg.home)
         line('warn' if loose else 'ok', 'permissions: %s' % (
             '%d file(s)/folder(s) under %s can be read by other users: run `chmod -R go-rwx %s`'
-            % (len(loose), cfg.home, cfg.home) if loose else 'everything under %s is private to you' % cfg.home))
+            % (len(loose), cfg.home, for_shell(cfg.home)) if loose else 'everything under %s is private to you' % cfg.home))
     deny = cfg.deny_path()
     # with a mailbox configured the missing list is a problem (`pigeon send` refuses), before that it is only a heads-up
     line('ok' if deny.exists() else ('FAIL' if cfg.peers else 'warn'),
@@ -1253,7 +1319,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         if raw_url and url_may_hold_secret(raw_url):
             line('warn', '[%s] the remote address holds a user name and password or a token (it is in .git/config in '
                          'plain text, and `pigeon invite` refuses it): use an SSH address, or https without credentials '
-                         'and a credential helper: `git -C %s remote set-url origin <address>`' % (alias, peer.clone))
+                         'and a credential helper: `git -C %s remote set-url origin <address>`' % (alias, for_shell(peer.clone)))
         if peer.deny:
             line('ok' if peer.deny.is_file() else 'FAIL', '[%s] deny list for this mailbox only: %s%s' % (
                 alias, peer.deny, '' if peer.deny.is_file() else ' (missing: `pigeon send` refuses until it exists; '
@@ -1270,7 +1336,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         sym = repo.config_get('core.symlinks').lower()
         line('ok' if sym == 'false' else 'warn', '[%s] symbolic links from the other side %s' % (
             alias, 'are checked out as plain files (core.symlinks=false)' if sym == 'false' else
-            'would be checked out as links: `git -C %s config core.symlinks false`' % peer.clone))
+            'would be checked out as links: `git -C %s config core.symlinks false`' % for_shell(peer.clone)))
         line('ok' if repo.current_branch() == peer.branch else 'FAIL',
              '[%s] branch %s' % (alias, repo.current_branch() or '(detached)'))
         line('ok' if (peer.baseline_path / 'reviewed.sha256').exists() else 'warn',
@@ -1290,7 +1356,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         ahead = repo.ahead_of_origin()
         if ahead is None:
             line('warn', '[%s] cannot tell what is waiting to be pushed: there is no %s in this clone (run `pigeon new`, '
-                         'or `git -C %s fetch`)' % (alias, repo.ref, peer.clone))
+                         'or `git -C %s fetch`)' % (alias, repo.ref, for_shell(peer.clone)))
         elif ahead:
             held = unpushed_problem(cfg, peer, repo)
             line('FAIL' if held else 'warn', '[%s] %d commit(s) not pushed%s' % (
@@ -1393,7 +1459,7 @@ def build_parser() -> argparse.ArgumentParser:
     j.add_argument('repo', help='repository URL (or path) from your invitation')
     j.add_argument('--me', help='the id you sign letters with')
     j.add_argument('--alias', help='local name of this mailbox (default: from the repository name)')
-    j.add_argument('--dir', help='where to clone (default: ~/pigeon/<alias>)')
+    j.add_argument('--dir', help='where to clone (default: the folder pigeon/<alias> next to the kit)')
     j.add_argument('--role', choices=('owner', 'guest'), help='only when the repository has no mailbox.json')
     j.add_argument('--other', help='only when the repository has no mailbox.json: the id on the far end')
     j.add_argument('--branch', help='branch of the mailbox (default: the default branch of the repository)')
@@ -1413,7 +1479,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('alias')
     c.add_argument('--me', required=True)
     c.add_argument('--other', required=True, help='the collaborator id')
-    c.add_argument('--dir', help='where to create the clone (default: ~/pigeon/<alias>)')
+    c.add_argument('--dir', help='where to create the clone (default: the folder pigeon/<alias> next to the kit)')
     c.add_argument('--project', action='append', help='first project folder(s); repeatable')
     c.add_argument('--remote', help='git remote URL to set (you still create the empty repository yourself)')
     c.add_argument('--branch', help='branch of the mailbox (default: main)')
@@ -1574,6 +1640,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     previous = os.umask(0o077)
     try:
         return _main(argv)
+    except OSError as e:
+        if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        warn('pigeon: %s (%s): make room there, then run the same command again' % (e.strerror, e.filename or 'the disk'))
+        return 1
     finally:
         os.umask(previous)
 

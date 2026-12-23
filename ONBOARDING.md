@@ -2,7 +2,7 @@
 
 你收到一封邀請，裡面有：**信箱 repo 的網址**、**工具箱的 repo 網址與要用的版本（commit）**、**你在信箱裡的 id**。照下面做，做完就能收發第一封信。
 第 1 節（取得工具箱）請你自己做；之後可以請你自己的 AI agent 代勞（見最後的「貼給你的 agent」），但**每一步的結果都要讓你看到**。
-想用網頁版：用瀏覽器開 `~/pigeon-kit/MANUAL.html`（離線可用、指令一鍵複製、可以先填入你的資料）。內容和這份文件同一版，擇一讀即可。
+想用網頁版：裝好之後，用瀏覽器開工具箱資料夾裡的 `MANUAL.html`（離線可用、指令一鍵複製、可以先填入你的資料）。內容和這份文件同一版，擇一讀即可。
 
 > 先決條件：`python3 --version`（3.8 以上；只在 3.10～3.12 跑過測試）、`git --version`、一個 GitHub 帳號，而且你的機器能用 SSH key 對 GitHub 做 `git clone`（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。
 >
@@ -12,11 +12,14 @@
 
 > **第一次安裝，以邀請信裡的指令為準。** 這份文件和 `MANUAL.html` 都在工具箱裡面，工具箱若被換掉，它們也會一起被換掉。邀請信和這裡不一樣，或沒有這些指令，就停下來問邀請你的人。擋不住的是邀請信本身被換掉（網址和 commit 一起被改）：要從你信得過的管道收。
 
+第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡。家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這份文件後面的 `~/pigeon-kit`、`~/pigeon` 也跟著換）。
+
 整段一起貼。最後印出 `pigeon-kit` 加版本號，就成功了；中間任何一步失敗，後面都不會執行。
 
 ```bash
-git clone -n <工具箱網址> ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "<邀請信上的 commit>^0" &&
-mkdir -p ~/.local/bin && ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon &&
+cd ~ &&
+git clone -n <工具箱網址> pigeon-kit && git -C pigeon-kit checkout -q "<邀請信上的 commit>^0" &&
+mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
 export PATH="$HOME/.local/bin:$PATH" && pigeon --version
 ```
 

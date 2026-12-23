@@ -1,7 +1,7 @@
 # 開一個新合作：邀請人（owner）的固定流程
 
 每個新合作對象照同一套走，大約 20 分鐘（不含等對方回覆）。對方那邊只需要做 [ONBOARDING.md](ONBOARDING.md)。
-這份流程也有網頁版，寫給你自己看：用瀏覽器開 `~/pigeon-kit/MANUAL-owner.html`（離線可用、指令一鍵複製、可先填入自己的資料）。給對方的網頁版是另一份：`MANUAL.html`（見第 5 節）。
+這份流程也有網頁版，寫給你自己看：裝好之後，用瀏覽器開工具箱資料夾裡的 `MANUAL-owner.html`（離線可用、指令一鍵複製、可先填入自己的資料）。給對方的網頁版是另一份：`MANUAL.html`（見第 5 節）。
 
 | # | 做什麼 | 誰 | 指令／位置 |
 |---|---|---|---|
@@ -19,11 +19,14 @@
 
 工具箱是一個 git repo：從它的網址 clone 下來，固定在一個 commit，再讓 `pigeon` 變成指令。**你自己的安裝以維護者給你的網址與 commit 為準**：這份文件在工具箱裡面，不是信任根（[SECURITY.md](SECURITY.md) 第三節）。
 
+第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡。家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這份文件後面的 `~/pigeon-kit`、`~/pigeon` 也跟著換）。
+
 整段一起貼。最後印出 `pigeon-kit` 加版本號，就成功了；中間任何一步失敗，後面都不會執行。
 
 ```bash
-git clone -n <工具箱網址> ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "<維護者給你的 commit>^0" &&
-mkdir -p ~/.local/bin && ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon &&
+cd ~ &&
+git clone -n <工具箱網址> pigeon-kit && git -C pigeon-kit checkout -q "<維護者給你的 commit>^0" &&
+mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
 export PATH="$HOME/.local/bin:$PATH" && pigeon --version
 ```
 
@@ -220,7 +223,7 @@ pigeon sentinel test-notify --peer <別名>
 |---|---|---|---|
 | **L1 一個對象一個 repo** | 每個合作對象一個獨立 private repo，只邀請他進自己那一個 | 對方看到別人的信、別人的專案名 | **硬隔離**（GitHub 以 repo 為存取單位） |
 | **L2 一個對象一個 scoped session** | handler session 用 `PIGEON_SCOPE=<別名>`：只看得到那個信箱；改設定、加減信箱被拒；附件與內文預設不得取自任何信箱 clone | agent 被信裡的指示帶去讀／寄別的對象的東西、疏忽貼錯 | 擋「疏忽與被誘導」，**不擋同一個 OS 使用者底下的惡意程式，也不擋存心清掉環境變數的行程**（見下） |
-| **L3 各自獨立的 home**（甚至獨立 OS 使用者／容器） | `PIGEON_HOME` 不同：設定、狀態、哨兵、通知頻道、deny list 全部分開。**clone 不在其中**：`create`／`join` 預設把 clone 放在 `~/pigeon/<別名>`，分 home 時請各給自己的 `--dir` | 設定與狀態互相影響；同機器上別的程式 | 看你怎麼分：同一個 OS 使用者底下分 home 只是整理（寄信時的 clone 防呆認得出別的 home 的 clone，但行程彼此仍讀得到檔案）；分 OS 使用者或容器才是硬隔離 |
+| **L3 各自獨立的 home**（甚至獨立 OS 使用者／容器） | `PIGEON_HOME` 不同：設定、狀態、哨兵、通知頻道、deny list 全部分開。**clone 不在其中**：`create`／`join` 預設把 clone 放在工具箱旁邊的 `pigeon/<別名>`，分 home 時請各給自己的 `--dir` | 設定與狀態互相影響；同機器上別的程式 | 看你怎麼分：同一個 OS 使用者底下分 home 只是整理（寄信時的 clone 防呆認得出別的 home 的 clone，但行程彼此仍讀得到檔案）；分 OS 使用者或容器才是硬隔離 |
 
 pigeon 內部也照這個原則做：每個信箱的已讀紀錄、基準、`policy.json`、事件、哨兵狀態、通知額度都放在 `state/<別名>/` 底下，彼此不共用；通知可以各走各的頻道；一個信箱壞掉不影響其他信箱的評估。
 統籌者（沒有 scope 的 session）只看哨兵事件的中繼資料（別名、專案名、信 id、件數），**不讀各信箱的信件內文**。

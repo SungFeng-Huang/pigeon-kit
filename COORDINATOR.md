@@ -109,7 +109,7 @@ pigeon sentinel registry set <別名>/<專案> --status archived             # �
 - 統籌者**不要兼任 handler**，也不要替某個 handler 開不屬於它的信箱。
 - 轉信訊息只講「那個 handler 自己的」信箱；不要把別的對象的別名、專案名寫進給這個 handler 的訊息、信或通知。
 - 通知頻道只有你（人）讀得到；通知文字不含內文。
-- 要更強的隔離：每個對象一個獨立的 `--home`，並且各給自己的 `--dir`（clone 預設仍放在 `~/pigeon/<別名>`，`--home` 不會搬它）；要硬隔離就分 OS 使用者或容器（[PLAYBOOK.md](PLAYBOOK.md) 第 10 節 L3）。同一個 OS 使用者底下分 home，只是把設定、狀態、哨兵分開，行程彼此仍讀得到對方的檔案。
+- 要更強的隔離：每個對象一個獨立的 `--home`，並且各給自己的 `--dir`（clone 預設放在工具箱旁邊的 `pigeon/<別名>`，`--home` 不會搬它）；要硬隔離就分 OS 使用者或容器（[PLAYBOOK.md](PLAYBOOK.md) 第 10 節 L3）。同一個 OS 使用者底下分 home，只是把設定、狀態、哨兵分開，行程彼此仍讀得到對方的檔案。
 
 ## 八、多台機器與常駐
 

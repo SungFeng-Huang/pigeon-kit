@@ -22,11 +22,14 @@
 
 **步驟**（想交給 AI agent 做：自己做完「先準備好」和步驟 1，就跳到信末那一段）
 
-1. 取得工具箱，讓 `pigeon` 變成指令。整段一起貼：
+1. 取得工具箱，讓 `pigeon` 變成指令。
+   第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡：家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這封信後面的 `~/pigeon-kit` 也跟著換）。
+   整段一起貼：
 
    ```bash
-   git clone -n {{kit_url}} ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "{{kit_commit}}^0" &&
-   mkdir -p ~/.local/bin && ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon &&
+   cd ~ &&
+   git clone -n {{kit_url}} pigeon-kit && git -C pigeon-kit checkout -q "{{kit_commit}}^0" &&
+   mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
    export PATH="$HOME/.local/bin:$PATH" && pigeon --version
    ```
 

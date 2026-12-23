@@ -189,12 +189,12 @@ class LinksInTheCloneTests(Case):
 class JoinValidationTests(Case):
     def test_an_alias_cannot_take_the_clone_out_of_the_pigeon_folder(self):
         self.make_mailbox()
-        code, o, e = self.alice.run('join', str(self.bare), '--alias', '../outside', '--me', 'bob')
+        place = self.tmp / 'place'
+        with kit_copy(place, name='pigeon-kit'):
+            code, o, e = self.alice.run('join', str(self.bare), '--alias', '../outside', '--me', 'bob')
         self.assertEqual(code, 1)
         self.assertIn('bad alias', e)
-        home = Path(os.environ['HOME'])
-        self.assertFalse((home / 'outside').exists())                      # nothing was cloned there
-        self.assertFalse((home / 'pigeon').exists() and any((home / 'pigeon').iterdir()))
+        self.assertEqual([p.name for p in place.iterdir()], ['pigeon-kit'])                 # nothing was cloned anywhere
 
     def test_an_address_that_would_be_taken_for_an_option_is_refused(self):
         marker = self.tmp / 'ran'
@@ -210,7 +210,7 @@ class JoinValidationTests(Case):
 
         def fake_run(cmd, *a, **k):
             if isinstance(cmd, list) and cmd[:2] == ['git', 'clone']:
-                Path(cmd[-1]).mkdir(parents=True)                           # what a killed clone leaves behind
+                (Path(cmd[-1]) / '.git').mkdir(parents=True)                # what a killed clone leaves behind
                 raise subprocess.TimeoutExpired(cmd, 1)
             return real_run(cmd, *a, **k)
 
@@ -774,7 +774,7 @@ class IdentityAndCredentialsTests(Case):
             code, o, e = self.alice.run('invite', 'demo', '--kit-url', 'https://example.invalid/kit.git',
                                         '--kit-commit', commit, '--github-user', 'bob-gh')
             self.assertEqual(code, 0, e)
-            self.assertIn('git clone -n https://example.invalid/kit.git ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "%s^0" &&\n' % commit, o)
+            self.assertIn('git clone -n https://example.invalid/kit.git pigeon-kit && git -C pigeon-kit checkout -q "%s^0" &&\n' % commit, o)
             for left in ('<the repository URL', '<the git address of the kit', '<the kit commit', '<their GitHub user name>'):
                 self.assertNotIn(left, o)                                             # nothing is left for the sender
             self.assertNotIn('placeholders', e)
@@ -787,10 +787,10 @@ class IdentityAndCredentialsTests(Case):
             commit = git(kit, 'rev-parse', 'HEAD').strip()
             code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
             self.assertEqual((code, e), (0, ''))                                      # nothing to fill in, nothing to look at
-            self.assertIn('git clone -n %s ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "%s^0" &&\n' % (address, commit), o)
+            self.assertIn('git clone -n %s pigeon-kit && git -C pigeon-kit checkout -q "%s^0" &&\n' % (address, commit), o)
             other = 'cd' * 20                                                         # what is said on the command line wins
             text = self.alice.ok('invite', 'demo', '--kit-url', 'git@example.invalid:x/kit.git', '--kit-commit', other.upper())
-            self.assertIn('git clone -n git@example.invalid:x/kit.git ~/pigeon-kit && git -C ~/pigeon-kit checkout -q "%s^0" &&\n' % other, text)
+            self.assertIn('git clone -n git@example.invalid:x/kit.git pigeon-kit && git -C pigeon-kit checkout -q "%s^0" &&\n' % other, text)
             self.assertNotIn(commit, text)
             (kit / 'README.md').write_text('changed here\n', encoding='utf-8')        # the other side gets the commit, not this
             code, o, e = self.alice.run('invite', 'demo', '--github-user', 'bob-gh')
@@ -2994,6 +2994,216 @@ class SettingsFileTests(Case):
         self.assertEqual(code, 4, o + e)                                       # and not from a scoped session all the same
 
 
+class PlaceTests(Case):
+    """One place is chosen, the one where the kit is installed: a home folder can be small (a quota on a cluster), and the
+    mailboxes are what grows. They go next to the kit; `--dir` still says otherwise for one mailbox."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_mailbox()
+        self.gina = Party(self.tmp, 'gina')
+        self.home = Path(os.environ['HOME'])
+
+    def both(self):
+        """`create` and `join` without `--dir`; returns the two clones as the settings have them."""
+        self.gina.ok('create', 'made', '--me', 'gina', '--other', 'bob', '--git-email', 'gina@example.invalid')
+        self.gina.ok('join', str(self.bare), '--alias', 'joined', '--me', 'bob', '--git-email', 'bob@example.invalid')
+        cfg = load_config(self.gina.home)
+        return [str(cfg.peers[a].clone) for a in ('made', 'joined')]
+
+    def test_mailboxes_go_next_to_the_kit_and_nothing_goes_into_the_home_folder(self):
+        place = self.tmp / 'big-disk'
+        with kit_copy(place, name='pigeon-kit'):
+            self.assertEqual(self.both(), [str(place / 'pigeon' / a) for a in ('made', 'joined')])
+        self.assertEqual(sorted(p.name for p in place.iterdir()), ['pigeon', 'pigeon-kit'])
+        self.assertEqual(list(self.home.iterdir()), [])
+        for folder in (place / 'pigeon', place / 'pigeon' / 'made', place / 'pigeon' / 'joined'):
+            self.assertEqual(folder.stat().st_mode & 0o777, 0o700, folder)       # a big disk is often one that others can read
+
+    def test_the_folders_are_closed_to_others_where_the_umask_does_not_count(self):
+        """The folder above can have default access lists (a folder that a group shares on a cluster often has): what is made in
+        it gets the permissions that are asked for, whatever the umask is. Played here by a umask that cannot be set."""
+        place = self.tmp / 'shared-disk'
+        before = os.umask(0)
+        try:
+            with kit_copy(place, name='pigeon-kit'), mock.patch.object(os, 'umask', lambda mask: 0):
+                self.both()
+                self.gina.ok('create', 'deep', '--me', 'gina', '--other', 'bob', '--git-email', 'gina@example.invalid',
+                             '--dir', str(place / 'made' / 'on the way' / 'deep'))
+        finally:
+            os.umask(before)
+        for folder in ('pigeon', 'pigeon/made', 'pigeon/joined', 'made', 'made/on the way', 'made/on the way/deep'):
+            self.assertEqual((place / folder).stat().st_mode & 0o777, 0o700, folder)
+
+    def test_a_clone_that_fails_leaves_no_folder(self):
+        place = self.tmp / 'place'
+        with kit_copy(place, name='pigeon-kit'):
+            code, o, e = self.gina.run('join', str(self.tmp / 'no-such-box.git'), '--alias', 'gone', '--me', 'bob')
+        self.assertEqual(code, 1, o + e)
+        self.assertIn('git clone failed', e)
+        self.assertEqual(list((place / 'pigeon').iterdir()), [])
+
+    def test_a_clone_whose_files_cannot_be_written_goes_away_again_and_a_folder_that_was_there_before_stays(self):
+        """git takes back what it made when a clone fails, but not when only the files cannot be written (a full disk; here a broken
+        filter): `join` would go on with that clone the next time, and every pull in it would fail."""
+        attributes, broken, mine = self.tmp / 'attributes', self.tmp / 'gitconfig', self.tmp / 'made by hand'
+        attributes.write_text('* filter=broken\n', encoding='utf-8')
+        broken.write_text('[core]\n\tattributesFile = "%s"\n[filter "broken"]\n\tsmudge = false\n\trequired = true\n' % attributes,
+                          encoding='utf-8')
+        mine.mkdir()
+        mine.chmod(0o750)
+        before, join = mine.stat(), ('join', str(self.bare), '--alias', 'joined', '--me', 'bob', '--git-email', 'bob@example.invalid')
+        with kit_copy(self.tmp / 'place', name='pigeon-kit'):
+            for there, args in ((self.tmp / 'place' / 'pigeon' / 'joined', join), (mine, join + ('--dir', str(mine)))):
+                with self.subTest(there.name), mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(broken), LC_ALL='C'):
+                    code, o, e = self.gina.run(*args)
+                    self.assertEqual(code, 1, o + e)
+                    self.assertIn('checkout failed', e)
+                    self.assertEqual(there.exists(), there == mine)
+                self.gina.ok(*args)
+                self.assertEqual(git(there, 'status', '--porcelain'), '')
+                self.gina.ok('peers', 'remove', 'joined')
+        self.assertEqual((mine.stat().st_ino, mine.stat().st_mode), (before.st_ino, before.st_mode))
+
+    def test_a_kit_in_the_home_folder_gives_a_place_that_is_spelled_as_the_home_folder(self):
+        """The settings keep the place of a clone. A home folder can be a link (or mounted) somewhere that is called
+        differently on the next machine, so what is kept is $HOME/..., not what that resolves to here."""
+        with kit_copy(self.home, name='pigeon-kit'):
+            link = self.tmp / 'home-as-the-user-knows-it'
+            link.symlink_to(self.home)
+            with mock.patch.dict(os.environ, HOME=str(link)):
+                self.assertEqual(self.both(), [str(link / 'pigeon' / a) for a in ('made', 'joined')])
+        self.assertTrue((self.home / 'pigeon' / 'made' / 'mailbox.json').is_file())
+
+    def test_a_place_that_cannot_be_used_is_named_with_the_way_out(self):
+        commands = (('create', 'made', '--me', 'gina', '--other', 'bob'), ('join', str(self.bare), '--alias', 'joined', '--me', 'bob'))
+        place = self.tmp / 'not-mine'
+
+        def refused(args, folder):
+            code, o, e = self.gina.run(*args, '--git-email', 'gina@example.invalid')
+            self.assertEqual(code, 1, o + e)
+            self.assertIn('cannot use the folder %s' % folder, e)
+            self.assertIn('choose another place with --dir', e)
+        with kit_copy(place, name='pigeon-kit'):
+            taken = place / 'pigeon'
+            taken.write_text('a file where the folder goes\n', encoding='utf-8')
+            for args in commands:
+                with self.subTest('a file in the way', command=args[0]):
+                    refused(args, taken)
+                    refused(args + ('--dir', str(taken)), taken)
+            taken.unlink()
+            if os.geteuid() == 0:
+                return                                               # nothing is closed to root
+            taken.mkdir()
+            try:
+                for mode, what in ((0, 'the 0700 folder of somebody else'), (0o500, 'a folder that can only be read')):
+                    taken.chmod(mode)
+                    for args in commands:
+                        with self.subTest(what, command=args[0]):
+                            refused(args, taken)
+            finally:
+                taken.chmod(0o700)
+            self.assertEqual(list(taken.iterdir()), [])
+            for args, alias in zip(commands, ('made', 'joined')):                # the folder of the mailbox itself: there, and closed
+                with self.subTest('an empty folder that can only be read', command=args[0]):
+                    (taken / alias).mkdir(mode=0o500)
+                    refused(args, taken / alias)
+
+    def test_a_full_disk_is_said_in_one_line_and_leaves_nothing_in_the_way(self):
+        """A home folder with a quota is full one day. What was made until then is taken away: the same command works once there is
+        room again."""
+        create = ('create', 'made', '--me', 'gina', '--other', 'bob', '--git-email', 'gina@example.invalid')
+        write_text = Path.write_text
+        for code in (errno.ENOSPC, errno.EDQUOT):
+            def full(path, *args, **kw):
+                if path.name == 'mailbox.json':
+                    raise OSError(code, os.strerror(code), str(path))
+                return write_text(path, *args, **kw)
+            with kit_copy(self.tmp / 'place', name='pigeon-kit'):
+                with self.subTest(os.strerror(code)), mock.patch.object(Path, 'write_text', full):
+                    status, o, e = self.gina.run(*create)
+                    self.assertEqual((status, o), (1, ''))
+                    self.assertEqual(e, 'pigeon: %s (%s): make room there, then run the same command again\n'
+                                     % (os.strerror(code), self.tmp / 'place' / 'pigeon' / 'made' / 'mailbox.json'))
+                    self.assertEqual(list((self.tmp / 'place' / 'pigeon').iterdir()), [])
+                    (self.tmp / 'mine').mkdir(exist_ok=True)                # a folder that was there before is emptied, and stays
+                    self.assertEqual(self.gina.run(*create, '--dir', str(self.tmp / 'mine'))[0], 1)
+                    self.assertEqual(list((self.tmp / 'mine').iterdir()), [])
+                self.gina.ok(*create)
+            self.gina.ok('peers', 'remove', 'made')
+            shutil.rmtree(str(self.tmp / 'place'))
+
+    def test_a_run_that_was_overtaken_leaves_the_mailbox_of_the_other_one_alone(self):
+        """Two runs that start the same mailbox: when the first one has looked (nothing is there) the second one makes all of it. The
+        first one stops, and neither writes into what is there now nor takes it away."""
+        look, create = cli.holds_something, ('create', 'made', '--me', 'gina', '--other', 'bob')
+        for command in (create, ('join', str(self.bare), '--alias', 'made', '--me', 'bob')):
+            for was_there in (False, True):
+                there, others = self.tmp / 'place' / 'made', []
+                command_here = command + ('--dir', str(there), '--git-email', 'gina@example.invalid')
+                if was_there:
+                    there.mkdir(parents=True)
+
+                def look_and_be_overtaken(folder):
+                    something = look(folder)
+                    if not others:
+                        others.append(True)
+                        self.gina.ok(*command_here)
+                    return something
+                with self.subTest(command[0], was_there=was_there):
+                    with mock.patch.object(cli, 'holds_something', look_and_be_overtaken):
+                        code, o, e = self.gina.run(*command_here)
+                    self.assertEqual(code, 1, o + e)
+                    self.assertIn('cannot use the folder %s' % there, e)
+                    self.assertEqual(git(there, 'status', '--porcelain'), '')
+                    self.assertTrue((there / 'mailbox.json').is_file())
+                self.gina.ok('peers', 'remove', 'made')
+                shutil.rmtree(str(self.tmp / 'place'))
+
+    def test_a_lock_that_was_taken_on_a_full_disk_is_given_back(self):
+        """The file can be made and nothing be written into it: whoever wants the lock next must not wait until it is stale. (A network
+        disk can say so as late as when the file is closed.)"""
+        lock, close = self.tmp / 'some.lock', os.close
+
+        def close_and_say_it(fd):
+            close(fd)
+            raise OSError(errno.EDQUOT, os.strerror(errno.EDQUOT))
+        for call, full in (('write', OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))), ('close', close_and_say_it)):
+            with self.subTest(call):
+                with mock.patch.object(util.os, call, side_effect=full), util.FileLock(lock):
+                    self.assertTrue(lock.exists())
+                self.assertFalse(lock.exists())
+
+    def test_what_create_prints_can_be_pasted_when_there_is_a_blank_in_the_place(self):
+        place, box = self.tmp / 'a big disk', self.tmp / 'empty.git'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(box)], check=True)
+        with kit_copy(place, name='pigeon-kit'):
+            o = self.gina.ok('create', 'made', '--me', 'gina', '--other', 'bob', '--git-email', 'gina@example.invalid', '--remote', str(box))
+        push = [ln for ln in o.splitlines() if ln.startswith('  git -C ')]
+        self.assertEqual(len(push), 1, o)
+        subprocess.run(['bash', '-c', push[0]], check=True, capture_output=True)
+        self.assertEqual(git(box, 'rev-parse', 'main'), git(place / 'pigeon' / 'made', 'rev-parse', 'HEAD'))
+
+    def test_every_command_that_is_printed_with_a_path_quotes_it(self):
+        """The place is the user's choice, so any path can have a blank, and pigeon prints many commands to paste (`git -C <clone> ...`):
+        each of them is looked at in the source, not only the ones that a test happens to make it print."""
+        seen, bare = 0, []
+        for f in sorted((KIT / 'pigeon_kit').glob('*.py')):
+            for node in ast.walk(ast.parse(f.read_text(encoding='utf-8'))):
+                if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Constant)
+                        and isinstance(node.left.value, str)):
+                    continue
+                text, args = node.left.value, node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+                spots = [m.start() for m in re.finditer(r'%%|%[-0-9.]*[a-zA-Z]', text) if m.group(0) != '%%']
+                for spot, arg in zip(spots, args):
+                    if text[:spot].endswith(('git -C ', 'go-rwx ')):
+                        seen += 1
+                        if not (isinstance(arg, ast.Call) and getattr(arg.func, 'id', '') == 'for_shell'):
+                            bare.append('%s:%d' % (f.name, arg.lineno))
+        self.assertGreater(seen, 20)
+        self.assertEqual(bare, [])
+
+
 class NothingLeftBehindTests(Case):
     """What `join` and `create` would refuse in the end they refuse before they make anything."""
 
@@ -3091,6 +3301,22 @@ class PushAdviceTests(Case):
         code, o, e = self.alice.run('push')
         self.assertEqual(code, 1, o + e)
         self.assertIn('`pigeon push demo --allow-internal`', e)
+
+
+    def test_a_disk_that_is_full_once_the_letter_is_committed_is_no_reason_to_send_it_again(self):
+        """What is about to be pushed is looked at once more, on the disk. When that fails the letter is in the clone already: `send` a
+        second time would make a second letter, and push both."""
+        self.make_mailbox()
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), '/tmp/some-folder')
+        with mock.patch.object(mail, 'push_gate', side_effect=full):
+            code, o, e = self.alice.run('send', 'demo/hello', 'once', '-', self.letter(self.alice))
+        self.assertEqual(code, 3, o + e)
+        self.assertIn('is committed but could not be pushed', e)
+        self.assertIn('run `pigeon push demo`', e)
+        self.assertIn(os.strerror(errno.ENOSPC), e)
+        self.assertNotIn('the same command', e)
+        self.assertIn('pushed 1 commit(s)', self.alice.ok('push'))
+        self.assertEqual(len(re.findall(r'_once\.md$', git(self.bare, 'ls-tree', '-r', '--name-only', 'main'), re.M)), 1)
 
 
 class ProjectNameTests(Case):

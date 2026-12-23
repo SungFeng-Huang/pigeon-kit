@@ -36,7 +36,7 @@ pigeon config | verify | demo
 | `join` | ⚠ `--accept-steering` | 接受會影響 agent 的檔：人讀過那些檔之後才用 |
 | `create` | `--me <id>` `--other <id>` | 你的 id、對方的 id |
 | `create` | `--remote <網址>` `--project <專案>` | 信箱 repo 的網址（那個空的 repo 要自己到 GitHub 建）、一開始就建好的專案（可以寫好幾個） |
-| `join` `create` | `--dir <資料夾>` | clone 放在哪裡（預設 `~/pigeon/<別名>`） |
+| `join` `create` | `--dir <資料夾>` | clone 放在哪裡（預設：工具箱旁邊的 `pigeon/<別名>`） |
 | `join` `create` | `--git-email` `--git-name` | 這個信箱 clone 的 commit 身分（GitHub 上要用 noreply 位址） |
 | `join` `create` | `--lang zh-TW\|en` | pigeon 寫的檔用的語言（預設 `zh-TW`） |
 | `join` `create` `peers add` | `--branch` `--trailer` | 信箱的分支（不給：`join` 用 repo 的預設分支，另外兩個用 `main`）、加在每個 commit 訊息最後的一行 trailer（`名稱: 文字`，單行；它跟 commit 一起送出去，所以也過寄出前檢查） |
@@ -73,6 +73,17 @@ pigeon config | verify | demo
 | `demo` | `--keep` | 演完不刪暫存資料夾 |
 
 `--home` 和 `--scope` 是全域旗標，放在 `pigeon` 後面、指令前面。scope 的用法見 [PLAYBOOK.md](PLAYBOOK.md) 第 10 節。
+
+## 東西放在哪裡
+
+| 東西 | 位置 | 怎麼換 |
+|---|---|---|
+| 工具箱 | 安裝時 `cd` 到的資料夾裡的 `pigeon-kit/`（文件裡寫成 `~/pigeon-kit`） | 安裝時決定 |
+| 信箱（會隨著信和附件變大） | 工具箱旁邊的 `pigeon/<別名>/`（文件裡寫成 `~/pigeon/<別名>`） | 跟著工具箱；單獨一個信箱用 `--dir`。已經建好的不會自己搬：`pigeon peers list` 會印每個信箱在哪裡 |
+| 設定與狀態（很小） | `~/.config/pigeon/` | `PIGEON_HOME` |
+| `pigeon` 這個指令 | `~/.local/bin/pigeon`，只是一個連結 | |
+
+pigeon 建的資料夾權限是 0700：放在共用磁碟上，別人也進不去。
 
 ## 環境變數
 

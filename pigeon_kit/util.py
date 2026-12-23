@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import tempfile
@@ -21,6 +22,11 @@ class PigeonError(Exception):
     def __init__(self, msg: str, code: int = 1):
         super().__init__(msg)
         self.code = code
+
+
+def for_shell(path: Any) -> str:
+    """A path in a command that a person is told to paste: where a clone is, is their choice, and it can have a blank."""
+    return shlex.quote(str(path))
 
 
 # --------------------------------------------------------------------------------------------- text from outside
@@ -592,8 +598,13 @@ class FileLock:
         while True:
             try:
                 fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                os.write(fd, str(os.getpid()).encode())
-                os.close(fd)
+                try:
+                    try:
+                        os.write(fd, str(os.getpid()).encode())     # for a person who looks: the lock is that the file is there
+                    finally:
+                        os.close(fd)
+                except OSError:
+                    pass                                # a full disk (said at either call): what the section itself writes will say so
                 return self
             except FileExistsError:
                 try:
