@@ -125,8 +125,14 @@ pigeon push <別名>
 
 - **想從頭來過**：`pigeon peers remove <別名>`（只從設定移除），確定不要了再自己刪 `~/pigeon/<別名>` 與 `~/.config/pigeon/state/<別名>`，然後重新 `pigeon join`。
 - **換電腦**：在新機器重新安裝工具箱、`pigeon join`；舊機器的「已看過」紀錄不會跟著走，會把舊信再列成未讀一次，用 `pigeon seen --all --peer <別名>` 一次標完。
-- **裝好之後想搬到另一個資料夾**（例如家目錄快滿了）：有開哨兵就先 `pigeon sentinel stop`。
-  1. 照 [ONBOARDING.md](ONBOARDING.md) 第 1 節再裝一次工具箱，第一行 `cd` 到新的資料夾。網址和 commit 跟原來的一樣：`git -C ~/pigeon-kit remote get-url origin` 和 `pigeon verify` 會印出來。印出版本號就成功了，這時才刪掉舊的 `~/pigeon-kit`。沒印出來的話，舊的還能用：`ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon` 接回去。
+- **裝好之後想搬到另一個資料夾**（例如家目錄快滿了）：`<新的資料夾>` 先建好，要只有你能寫入，路徑不要有空白。有開哨兵就先 `pigeon sentinel stop`。
+  1. 把工具箱複製過去，讓 `pigeon` 改指到新的那一份：
+
+     ```bash
+     cd <新的資料夾> && mkdir pigeon-kit && cp -R ~/pigeon-kit/. pigeon-kit && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon && pigeon verify
+     ```
+
+     印出 `ok:` 開頭的一行就成功了，這時才刪掉舊的 `~/pigeon-kit`。沒印出來的話，舊的還能用：`ln -sf ~/pigeon-kit/bin/pigeon ~/.local/bin/pigeon` 接回去。
   2. 已經有信箱的話，再把信箱搬過去：
 
      ```bash
@@ -137,6 +143,6 @@ pigeon push <別名>
 
   要用哨兵的話，最後再 `pigeon sentinel ensure`。
 - **平台**：Linux（實測過）；macOS 預期可用但還沒實測；Windows 請用 WSL。
-- **工具箱完整性 FAIL**：`pigeon verify` 會列出哪些檔被改、缺、多，以及被換成連結的檔、被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。停止使用：`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，照邀請信的步驟 1 重新 `git clone` 並 `checkout` 那個 commit（[ONBOARDING.md](ONBOARDING.md) 第 1 節）。
-- **取得工具箱時，`git clone` 說 `destination path '…/pigeon-kit' already exists`**：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再照邀請信的步驟 1 做一次。只是要更新，不用重新 clone：見 [ONBOARDING.md](ONBOARDING.md) 第 1 節的「更新」。
+- **工具箱完整性 FAIL**：`pigeon verify` 會列出哪些檔被改、缺、多，以及被換成連結的檔、被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。停止使用：`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再把安裝的那一段整段貼一次：有人邀請你，用邀請信的步驟 1（[ONBOARDING.md](ONBOARDING.md) 第 1 節）；你是邀請人，用 [PLAYBOOK.md](PLAYBOOK.md) 第 1 節的。
+- **取得工具箱時，`git clone` 說 `destination path '…/pigeon-kit' already exists`**：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再把安裝的那一段整段貼一次。只是要更新，不用重新 clone：見 [ONBOARDING.md](ONBOARDING.md) 第 1 節的「更新」（你是邀請人的話，見 [PLAYBOOK.md](PLAYBOOK.md) 第 5 節）。
 - **`git checkout` 說 `did not match any file(s) known to git`**：邀請信上的 commit 在那個 repo 裡找不到：網址不對、commit 抄漏了字（要完整的 40 個字元），或邀請人還沒把那個 commit 推上去。**停下來問邀請你的人**，不要改用別的版本。

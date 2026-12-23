@@ -44,7 +44,7 @@
    - 印出 `already exists`：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。先 `mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再貼一次。
    - 印出 `did not match any file(s) known to git`：找不到那個 commit。停下來告訴我，不要改用別的版本。
 
-   **這一步的指令以這封邀請信為準**：工具箱裡的 `ONBOARDING.md`、`MANUAL.html` 也寫了同樣的步驟，但它們就在你剛拿到的工具箱裡，不能拿來當第一次安裝的依據。
+   **這一步的指令以這封邀請信為準**：工具箱裡的 `ONBOARDING.md` 和網頁版說明書也寫了同樣的步驟，但它們和工具箱放在同一個 repo，不能拿來當第一次安裝的依據。
 
 2. 加入信箱，然後檢查：
 
@@ -89,7 +89,7 @@
    平常什麼都不印；新信到了，約 60 秒內印出 `NEW …` 並結束。
    **一跑就印出 `NEW …` 並結束，代表還有未讀信**：回到步驟 3，讀完、`pigeon seen <信id>`，再跑一次。
 
-想看網頁版說明書：用瀏覽器開 `~/pigeon-kit/MANUAL.html`（離線可用，指令可以一鍵複製）。
+想看網頁版說明書：<https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html>（指令可以一鍵複製）。
 完整說明在 `~/pigeon-kit/ONBOARDING.md`。出問題先 `pigeon doctor`，再看 `~/pigeon-kit/TROUBLESHOOTING.md`，還是不行就把 `pigeon doctor {{alias}}` 的輸出貼給我（加上別名，只列這個信箱）。
 
 **我們的規則（精簡版；完整在 `PROTOCOL.md`）**

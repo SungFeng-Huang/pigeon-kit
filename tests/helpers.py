@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import List, Tuple
@@ -24,6 +25,18 @@ KIT_FILES = shutil.ignore_patterns('.git', '__pycache__', '*.pyc')
 
 _saved_env = {}
 PROXY_VARS = ('http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')
+
+
+def wait_for(cond, wait=10.0, every=0.1):
+    """Poll `cond()` until it is true (returned) or `wait` seconds have passed (False). For everything another process has to do
+    first: how long that takes depends on how busy the machine is, and a fixed pause is too short one day."""
+    end = time.time() + wait
+    while time.time() < end:
+        r = cond()
+        if r:
+            return r
+        time.sleep(every)
+    return False
 
 
 def mine(tag: str) -> str:

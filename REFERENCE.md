@@ -110,7 +110,7 @@ pigeon 建的資料夾權限是 0700：放在共用磁碟上，別人也進不�
 
 ## 版本
 
-版本就是 commit。`pigeon --version` 印版本號，`pigeon verify` 重新比對這份工具箱與它所在的 commit；更新的做法見 [ONBOARDING.md](ONBOARDING.md) 第 1 節。
+版本就是 commit。`pigeon --version` 印版本號，`pigeon verify` 重新比對這份工具箱與它所在的 commit；更新的做法見 [ONBOARDING.md](ONBOARDING.md) 第 1 節（你是邀請人的話，見 [PLAYBOOK.md](PLAYBOOK.md) 第 5 節）。
 協定版本 1（`mailbox.json` 的 `protocol`）。目錄與信的格式和較早、沒有 `mailbox.json` 的同類信箱相容（`pigeon join … --role … --other …` 可以加入那種 repo）。
 
 ## 自己跑測試

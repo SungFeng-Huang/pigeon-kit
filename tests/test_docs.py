@@ -33,34 +33,42 @@ def pull_retry_problems(row):
     return problems
 
 
-GET_KIT = 'git clone -n "$KIT_URL" pigeon-kit && git -C pigeon-kit checkout -q "$KIT_COMMIT^0"'
+KIT_ADDRESS = 'https://github.com/SungFeng-Huang/pigeon-kit.git'  # where the kit is: every document writes it out, so that there is nothing to look up
+PAGES = 'https://sungfeng-huang.github.io/pigeon-kit/'            # the same repository as a web site: where a link opens a manual, and not its source
+GET_KIT = 'git clone -n "$KIT_URL" pigeon-kit && git -C pigeon-kit checkout -q "$KIT_COMMIT^0"'    # the invited: the commit of the invitation
+GET_LATEST = 'git clone "$KIT_URL"'                               # the inviter: nobody named a commit before
 PLACE = 'cd ~ &&\n'                                                # the one line that says where everything goes
-INSTALL = PLACE + GET_KIT + (' &&\n'                               # what a reader pastes in one go: one chain, so that nothing runs after a failure
-                             'mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&\n'
-                             'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
+LINK_IT = (' &&\n'                                                 # what a reader pastes in one go: one chain, so that nothing runs after a failure
+           'mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&\n'
+           'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
+INSTALL, INSTALL_LATEST = PLACE + GET_KIT + LINK_IT, PLACE + GET_LATEST + LINK_IT
 WHERE_IT_GOES = '第一行 cd 到哪裡，工具箱和之後的信箱就放在哪裡'
 ONLY_YOURS = '換成另一個只有你能寫入的資料夾'             # who can replace the kit can replace the program that the reader runs
 KEEP_PATH = """echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc"""
 UPDATE_KIT = 'git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
+UPDATE_LATEST = ('git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main')    # not `git pull`: after
+#                 UPDATE_KIT there is no branch; and the whole name: a tag called `origin/main` would win over the branch
+FOR_THE_INVITED = ('ONBOARDING.md', 'MANUAL.html', 'templates/INVITE.zh-TW.md')
+FOR_THE_INVITER = ('README.md', 'PLAYBOOK.md', 'MANUAL-owner.html')
 NO_SUCH_COMMIT = 'did not match any file(s) known to git'       # what git says to `checkout <commit>^0` when it does not have it
 
 
-def with_variables(shell, names):
-    """The values that each document writes in its own way (`<...>`, `{{...}}`, a yellow spot of a page) become the shell
-    variables `names`, in that order."""
-    values = iter(names)
-    return re.sub(r'("?)(?:\{\{\w+\}\}|<[^<>]*>)',                    # a value that stands in quotes keeps them
-                  lambda m: '"$%s%s' % (next(values, 'ONE_TOO_MANY'), '' if m.group(1) else '"'), shell)
+def with_variables(shell):
+    """The address of the kit and its commit as the shell variables KIT_URL and KIT_COMMIT: the address is written out in every
+    document and filled in by `pigeon invite` in the invitation, the commit is a spot to fill in (`<...>`, `{{...}}`, a yellow
+    spot of a page). So what runs below never goes to the real address."""
+    shell = shell.replace(KIT_ADDRESS, '"$KIT_URL"').replace('{{kit_url}}', '"$KIT_URL"')
+    return re.sub(r'"(?:\{\{kit_commit\}\}|<[^<>]*commit>)\^0"', '"$KIT_COMMIT^0"', shell)
 
 
-def git_lines(needle, names):
+def git_lines(needle):
     """{document: its command lines that hold `needle` and speak of pigeon-kit}, see `with_variables`; the `&&` that joins
     such a line to the next one of its block is left out."""
     found = {}
     for doc, span in doc_spans():
         for line in span.splitlines():
             if needle in line and 'pigeon-kit' in line:
-                found.setdefault(doc, []).append(with_variables(re.sub(r'\s*&&\s*$', '', line.strip()), names))
+                found.setdefault(doc, []).append(with_variables(re.sub(r'\s*&&\s*$', '', line.strip())))
     return found
 
 
@@ -144,8 +152,8 @@ MANUAL = KIT / 'MANUAL.html'                    # the manual of the collaborator
 MANUAL_OWNER = KIT / 'MANUAL-owner.html'        # the manual of the one who invites
 MANUALS = (MANUAL, MANUAL_OWNER)
 MANUAL_NAMES = {p.name for p in MANUALS}
-FIELDS = {'repo', 'id', 'alias', 'project', 'email', 'kiturl', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
-FIELDS_OWNER = FIELDS | {'other', 'ghuser'}     # the owner's panel also knows the other side's id and GitHub account
+FIELDS = {'repo', 'id', 'alias', 'project', 'email', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
+FIELDS_OWNER = FIELDS - {'kitcommit'} | {'other', 'ghuser'}     # the owner has no commit to name, and knows the other side's id and GitHub account
 
 
 def quote_state(shell):
@@ -464,9 +472,9 @@ class DocLintTests(unittest.TestCase):
                 self.assertNotIn('最久等約', lines[0])
 
     def test_what_the_commit_cannot_protect_against_is_said_the_same_way_everywhere(self):
-        """The commit pins every file of the kit, and it is only as good as the message it came in: the documents a reader
-        follows say so in one voice."""
-        for name in ('ONBOARDING.md', 'MANUAL.html', 'MANUAL-owner.html'):
+        """The commit pins every file of the kit, and it is only as good as the message it came in: the documents the invited
+        reader follows say so in one voice."""
+        for name in ('ONBOARDING.md', 'MANUAL.html'):
             with self.subTest(name):
                 self.assertIn('本身被換掉（網址和 commit 一起被改）', (KIT / name).read_text(encoding='utf-8'))
         self.assertIn('擋不住有人把整封邀請信換掉', (KIT / 'SECURITY.md').read_text(encoding='utf-8'))
@@ -474,13 +482,13 @@ class DocLintTests(unittest.TestCase):
     def test_the_first_commands_come_from_the_invitation_and_the_kits_own_documents_say_so(self):
         """A kit that was replaced brings its documents with it: they are no root of trust. The first install and
         the commit that is checked out are what the invitation says (it does not come out of the kit), and every document
-        that has the same steps says that."""
+        that has the same steps says that. The one who invites has no invitation: their documents say what that means."""
         marks = {
             'ONBOARDING.md': ('第一次安裝，以邀請信裡的指令為準',),
             'MANUAL.html': ('第一次安裝，以邀請信裡的指令為準',),
-            'MANUAL-owner.html': ('工具箱是別人給你的：以他給你的網址與 commit 為準', '第一次安裝還是照邀請信裡的指令'),
-            'PLAYBOOK.md': ('你自己的安裝以維護者給你的網址與 commit 為準', '說明書不是信任根'),
-            'SECURITY.md': ('第一次安裝的指令以邀請信裡的為準', '也以邀請信為準，不以工具箱裡的文件為準'),
+            'MANUAL-owner.html': ('信任那個 repo 現在的內容', '第一次安裝還是照邀請信裡的指令'),
+            'PLAYBOOK.md': ('信任那個 repo 現在的內容', '說明書不是信任根'),
+            'SECURITY.md': ('第一次安裝的指令以邀請信裡的為準', '也以邀請信為準，不以工具箱裡的文件為準', '信任的是那個 repo 現在的內容'),
             'templates/INVITE.zh-TW.md': ('這一步的指令以這封邀請信為準',),
         }
         for name, phrases in marks.items():
@@ -492,7 +500,7 @@ class DocLintTests(unittest.TestCase):
     def test_no_document_runs_pigeon_before_the_checkout_that_verifies_it(self):
         """The checkout of the named commit is the verification of a new kit: in every document that has the steps it comes
         before the first run of `pigeon`."""
-        for name in ('ONBOARDING.md', 'PLAYBOOK.md', 'MANUAL.html', 'MANUAL-owner.html', 'templates/INVITE.zh-TW.md'):
+        for name in FOR_THE_INVITED:
             text = (KIT / name).read_text(encoding='utf-8')
             with self.subTest(name):
                 self.assertLess(text.index('checkout -q'), text.index('pigeon --version'))
@@ -539,6 +547,59 @@ class DocLintTests(unittest.TestCase):
                     bad.append('%s -> %s' % (f.name, target))
         self.assertEqual(bad, [])
 
+    def test_the_address_of_the_kit_is_written_out_and_the_same_everywhere(self):
+        """One public repository, and a document that says `<the address of the kit>` sends its reader looking for it. The page
+        about a mailbox's own repository is another matter: that one is private, and its address is in the invitation."""
+        for f in doc_files() + list(MANUALS):
+            text = f.read_text(encoding='utf-8')
+            with self.subTest(f.name):
+                self.assertNotRegex(html.unescape(re.sub(r'</?span[^>]*>', '', text)), r'<[^<>\n]*(?:工具箱|這個 repo)[^<>\n]*網址>')
+                self.assertEqual(re.findall(r'https://github\.com/[\w.-]+/pigeon-kit[\w./-]*', text.replace(KIT_ADDRESS, '')), [])
+        for name in FOR_THE_INVITER + ('ONBOARDING.md', 'MANUAL.html'):
+            self.assertEqual((KIT / name).read_text(encoding='utf-8').count(KIT_ADDRESS), 1, name)
+
+    def test_a_manual_is_linked_as_a_web_page_that_is_there(self):
+        """GitHub shows the source of an .html file, not the page; the web site of the same repository shows the page (and X.md as
+        X.html). Every address is a link that can be clicked, it goes to a file of the kit (and to a chapter it has), and the
+        documents that send a reader to a manual use such a link."""
+        def linked(f, text):
+            pattern = r'href="(%s[^"]*)"' if f.suffix == '.html' else r'(?:\]\(|<)(%s[^()<>\s]*)[)>]'
+            return re.findall(pattern % re.escape(PAGES), text)
+        for f in doc_files() + list(MANUALS):
+            text = f.read_text(encoding='utf-8')
+            with self.subTest(f.name):
+                written = re.findall(re.escape(PAGES) + r'[\w./#-]*', text)
+                if f.suffix == '.html':
+                    self.assertEqual(set(written), set(linked(f, text)))
+                else:
+                    self.assertEqual(written, linked(f, text))
+                for target in written:
+                    name, _, chapter = target[len(PAGES):].partition('#')
+                    self.assertTrue(name in MANUAL_NAMES or (KIT / re.sub(r'\.html$', '.md', name)).is_file(), target)
+                    self.assertIn(chapter, [''] + (manual_page(KIT / name).ids if name in MANUAL_NAMES else []))
+                self.assertNotRegex(text, r'\]\([^):]*\.html')                    # a link to the source of the page
+                self.assertEqual(re.findall(r'[\w.-]+\.github\.io[\w./-]*', text.replace(PAGES, '')), [])
+        for name, manuals in (('README.md', MANUAL_NAMES), ('PLAYBOOK.md', MANUAL_NAMES), ('ONBOARDING.md', {'MANUAL.html'}),
+                              ('templates/INVITE.zh-TW.md', {'MANUAL.html'})):
+            text = (KIT / name).read_text(encoding='utf-8')
+            self.assertEqual({m for m in MANUAL_NAMES if PAGES + m in linked(KIT / name, text)}, set(manuals), name)
+            self.assertNotIn('.html', text.replace(PAGES + 'MANUAL.html', '').replace(PAGES + 'MANUAL-owner.html', ''), name)
+        for name, other in (('MANUAL.html', 'MANUAL-owner.html'), ('MANUAL-owner.html', 'MANUAL.html')):
+            text = (KIT / name).read_text(encoding='utf-8')
+            self.assertIn(PAGES + other, linked(KIT / name, text))
+            self.assertNotIn(other, re.sub(r'<a\b.*?</a>', '', text, flags=re.S), '%s names the other manual without a link' % name)
+            for doc in KIT.glob('*.md'):                                          # and the list at the end has every other document
+                if doc.name != 'README.md':
+                    self.assertIn(PAGES + doc.stem + '.html', linked(KIT / name, text))
+
+    def test_a_document_for_both_sides_does_not_send_the_inviter_to_the_steps_of_the_invited(self):
+        """Nobody gave the one who invites a commit: chapter 1 of ONBOARDING.md is not how that reader installs or updates."""
+        for name in ('TROUBLESHOOTING.md', 'REFERENCE.md'):
+            lines = [x for x in (KIT / name).read_text(encoding='utf-8').splitlines() if '[ONBOARDING.md](ONBOARDING.md) 第 1 節' in x]
+            self.assertTrue(lines, name)
+            for line in lines:
+                self.assertIn('[PLAYBOOK.md](PLAYBOOK.md)', line)
+
     def test_every_document_is_listed_in_the_readme(self):
         readme = (KIT / 'README.md').read_text(encoding='utf-8')
         missing = [f.name for f in list(KIT.glob('*.md')) + list(MANUALS) if f.name != 'README.md' and f.name not in readme]
@@ -561,21 +622,23 @@ class GetTheKitTests(unittest.TestCase):
         shutil.rmtree(str(self.tmp), ignore_errors=True)
 
     def test_every_document_gets_and_updates_the_kit_with_the_same_line(self):
-        """One way to get the kit (clone it, check out the commit that was named) and one way to update it. `-n` is a part of
-        the first: git puts no file in place before that commit is known to be there."""
-        found = git_lines('git clone', ('KIT_URL', 'KIT_COMMIT'))
-        self.assertEqual(found, {name: [GET_KIT] for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'INVITE.zh-TW.md',
-                                                              'MANUAL.html', 'MANUAL-owner.html')})
-        found = git_lines('pigeon-kit fetch', ('KIT_COMMIT',))
-        self.assertEqual(found, {name: [UPDATE_KIT] for name in ('ONBOARDING.md', 'PLAYBOOK.md', 'SECURITY.md', 'MANUAL.html',
-                                                                 'MANUAL-owner.html')})
+        """Two readers, and one way for each to get the kit and to update it. The invited take the commit that the invitation names
+        (`-n` is a part of it: git puts no file in place before that commit is known to be there); the one who invites takes the
+        newest version, and the invitation then names that commit."""
+        def base(names):
+            return [name.split('/')[-1] for name in names]
+        found = git_lines('git clone')
+        self.assertEqual(found, dict([(n, [GET_KIT]) for n in base(FOR_THE_INVITED)] + [(n, [GET_LATEST]) for n in base(FOR_THE_INVITER)]))
+        found = git_lines('pigeon-kit fetch')
+        self.assertEqual(found, {'ONBOARDING.md': [UPDATE_KIT], 'SECURITY.md': [UPDATE_KIT], 'MANUAL.html': [UPDATE_KIT],
+                                 'PLAYBOOK.md': [UPDATE_LATEST, UPDATE_KIT], 'MANUAL-owner.html': [UPDATE_LATEST]})
         blocks = pasted_blocks()
-        for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'templates/INVITE.zh-TW.md', 'MANUAL.html', 'MANUAL-owner.html'):
+        for name in FOR_THE_INVITED + FOR_THE_INVITER:
             with self.subTest(name):                  # and one block around it, plus one line for the terminals opened later
-                self.assertEqual([with_variables(b.strip() + '\n', ('KIT_URL', 'KIT_COMMIT')) for b in blocks[name] if 'git clone' in b],
-                                 [INSTALL])
+                self.assertEqual([with_variables(b.strip() + '\n') for b in blocks[name] if 'git clone' in b],
+                                 [INSTALL if name in FOR_THE_INVITED else INSTALL_LATEST])
                 self.assertEqual([b.strip() for b in blocks[name] if '.bashrc' in b], [KEEP_PATH])
-                before = plain_text(KIT / name).split('git clone -n ')[0]          # said before the block is pasted, not after
+                before = re.split(r'git clone (?:-n )?(?:https|\{\{)', plain_text(KIT / name))[0]      # said before the block is pasted, not after
                 self.assertIn(WHERE_IT_GOES, before)
                 self.assertIn(ONLY_YOURS, before)
         for f in doc_files() + list(MANUALS):         # nothing is left of the way before it, a tarball and a list of hashes
@@ -645,6 +708,37 @@ class GetTheKitTests(unittest.TestCase):
             r = run(third, '~/pigeon-kit/bin/pigeon --version', named)
             self.assertEqual((r.returncode, marker.exists()), (0, False), r.stderr)
 
+    def test_the_one_who_invites_gets_the_newest_version_and_stays_on_it_with_one_line(self):
+        """The block of README.md and PLAYBOOK.md has nothing to fill in: it works as it is pasted. The line that updates the kit
+        works on what that block left (a branch) and on what the invited side's lines leave (a commit, and no branch)."""
+        def new_version(source, name):
+            (source / name).write_text('later\n', encoding='utf-8')
+            git(source, 'add', '-A')
+            git(source, '-c', 'user.name=kit', '-c', 'user.email=kit@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', name)
+            git(source, 'push', '-q', str(bare), 'HEAD:main')
+            return git(source, 'rev-parse', 'HEAD').strip()
+        bare, home = self.tmp / 'pigeon-kit.git', self.tmp / 'home'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(bare)], check=True)
+        env = shell_env(home, KIT_URL=bare.as_uri(), LC_ALL='C')
+
+        def run(shell, **more):
+            r = subprocess.run(['bash', '-c', shell], env=dict(env, **more), capture_output=True, text=True, cwd=str(self.tmp))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return r.stdout
+        with kit_copy(self.tmp, name='source') as source:
+            first = new_version(source, 'one.txt')
+            self.assertTrue(run(INSTALL_LATEST).startswith('pigeon-kit '))
+            self.assertIn('every file is exactly commit %s' % first, run('~/.local/bin/pigeon verify'))
+            git(bare, 'tag', 'origin/main', first)                    # (git would take the tag for `origin/main`)
+            for name, before in (('two.txt', None), ('three.txt', first)):
+                if before:
+                    run(UPDATE_KIT, KIT_COMMIT=before)
+                    self.assertFalse((home / 'pigeon-kit' / 'two.txt').exists())
+                newest = new_version(source, name)
+                run(UPDATE_LATEST)
+                self.assertIn('every file is exactly commit %s' % newest, run('~/.local/bin/pigeon verify'))
+                self.assertTrue((home / 'pigeon-kit' / name).is_file())
+
     def test_one_place_is_chosen_and_everything_that_grows_goes_there(self):
         """A home folder can be small. The reader changes the first line of the block and nothing else: the kit is there, the
         command works, and the first mailbox goes next to the kit. All that is left at home is the link to the command
@@ -673,13 +767,14 @@ class GetTheKitTests(unittest.TestCase):
         self.assertFalse((self.tmp / 'pigeon-kit').exists())
 
     def test_a_kit_and_its_mailboxes_can_move_to_another_place(self):
-        """What TROUBLESHOOTING.md says for a home folder that got too small: the kit is installed once more, in the new place, the
-        old one goes only when that worked, and then the mailboxes move. Whichever step fails, there is a `pigeon` that works. The
-        mailbox that was there goes on working (the settings know it by its old path), and the next one is made in the new place."""
-        blocks = [b for b in pasted_blocks()['TROUBLESHOOTING.md'] if 'mv ~/pigeon .' in b]
-        self.assertEqual(len(blocks), 1)
+        """What TROUBLESHOOTING.md says for a home folder that got too small: the kit is copied to the new place, the old one goes
+        only when that worked, and then the mailboxes move. Whichever step fails, there is a `pigeon` that works. The copy is the
+        same kit (its commit, and where it came from: no address and no commit to look up), the mailbox that was there goes on
+        working (the settings know it by its old path), and the next one is made in the new place."""
+        blocks = [b for b in pasted_blocks()['TROUBLESHOOTING.md'] if '<新的資料夾>' in b]
+        self.assertEqual([('cp -R ~/pigeon-kit/. ' in b, 'mv ~/pigeon .' in b) for b in blocks], [(True, False), (False, True)])
         home, disk, box, letter, settings = (self.tmp / name for name in ('home', 'a big disk', 'box.git', 'letter.md', 'settings'))
-        install_there, move = INSTALL.replace(PLACE, 'cd "%s" &&\n' % disk), blocks[0].replace('<新的資料夾>', "'%s'" % disk)
+        copy, move = (b.replace('<新的資料夾>', "'%s'" % disk) for b in blocks)
         with kit_copy(self.tmp, name='source') as source:
             commit, bare = git(source, 'rev-parse', 'HEAD').strip(), self.tmp / 'kit.git'
             subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
@@ -703,15 +798,13 @@ class GetTheKitTests(unittest.TestCase):
         create = ' --me acme --other bob --git-email acme@example.invalid\n'
         run(INSTALL)
         run('pigeon create before --project hello --remote "$BOX"' + create + 'git -C ~/pigeon/before push -q -u origin main\n')
-        told = run('git -C ~/pigeon-kit remote get-url origin && pigeon verify')            # what the first step needs once more
-        self.assertIn(bare.as_uri() + '\n', told)
-        self.assertIn('commit %s ' % commit, told)
-        something_in_the_way('pigeon-kit', install_there)
+        something_in_the_way('pigeon-kit', copy)
         back = re.search(r'`(ln -sf ~/pigeon-kit/\S+ \S+)`', (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8'))
         run('ln -sf /nowhere/bin/pigeon ~/.local/bin/pigeon && pigeon --version', works=False)     # as on a disk that runs no programs
         run(back.group(1) + ' && pigeon verify && pigeon new before')
-        run(install_there)
+        self.assertIn('ok: every file is exactly commit %s ' % commit, run(copy))
         shutil.rmtree(str(home / 'pigeon-kit'))
+        self.assertEqual(git(disk / 'pigeon-kit', 'remote', 'get-url', 'origin').strip(), bare.as_uri())
         something_in_the_way('pigeon', move)
         run(move)
         run('pigeon verify && pigeon send before/hello hi - "$LETTER"\npigeon create after' + create)
@@ -785,23 +878,33 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), box);
 const a = box.module.exports;
 console.log(JSON.stringify([
   a.validate('alias', ''), a.validate('alias', 'bad name') !== '', a.usable('email', '12345+bob@users.noreply.github.com'),
-  a.usable('email', 'bob@example.com'), a.usable('kiturl', 'pigeon-kit'), a.usable('kiturl', 'https://example.org/a/pigeon-kit.git'),
+  a.usable('email', 'bob@example.com'),
   a.pickChapter([0, 500, 900], 600, false), a.pickChapter([0, 500, 900], 10, true), a.cleanCopy('a\n\n'),
   // the shapes git or a shell would not take for a plain address or path
   a.usable('repo', 'git@github.com:alice/demo.git'), a.usable('repo', '~root/x'), a.usable('repo', 'ext::sh/x'),
   a.usable('repo', 'https://tok@github.com/a/b'), a.usable('repo', '-x/y'),
-  a.usable('email', '-x@users.noreply.github.com'), a.usable('kiturl', '/srv/pigeon-kit.git'), a.usable('kiturl', 'file:///srv/pigeon-kit.git'),
-  // a commit is given in full: 40 (or, with SHA-256, 64) hexadecimal digits
-  a.usable('kitcommit', 'ab'.repeat(20)), a.usable('kitcommit', 'AB'.repeat(32)), a.usable('kitcommit', 'abcdef1'),
-  a.usable('kitcommit', 'ab'.repeat(20) + 'c'), a.usable('kitcommit', 'xy'.repeat(20)),
+  a.usable('email', '-x@users.noreply.github.com'),
   // the place: a full path or one below the home folder, one bare word; not through .. (behind a link, cd and git do not agree on it)
   a.usable('place', '/data/alice'), a.usable('place', '~/work'), a.usable('place', 'data/alice'), a.usable('place', '/a big disk'),
   a.usable('place', '/work/current/..'), a.usable('place', '/資料'), a.validate('place', '') === '',
 ]));
 '''
-PROBE_EXPECTED = ['', True, True, False, False, True, 1, 2, 'a', True, False, False, False, False, False, False, True,
-                  True, True, False, False, False,
+PROBE_EXPECTED = ['', True, True, False, 1, 2, 'a', True, False, False, False, False, False,
                   True, True, False, False, False, False, True]
+
+
+PROBE_GUEST = r'''
+const fs = require('fs'), vm = require('vm');
+const box = { module: { exports: {} } };
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), box);
+const a = box.module.exports;
+console.log(JSON.stringify([
+  // a commit is given in full: 40 (or, with SHA-256, 64) hexadecimal digits
+  a.usable('kitcommit', 'ab'.repeat(20)), a.usable('kitcommit', 'AB'.repeat(32)), a.usable('kitcommit', 'abcdef1'),
+  a.usable('kitcommit', 'ab'.repeat(20) + 'c'), a.usable('kitcommit', 'xy'.repeat(20)),
+]));
+'''
+PROBE_GUEST_EXPECTED = [True, True, False, False, False]
 
 
 PROBE_OWNER = r'''
@@ -891,8 +994,9 @@ class ManualChecks:
         for needle in ('{{', '⟦', '⟧', 'TODO', '<cmd', '<sample'):
             self.assertNotIn(needle, self.text)
         self.assertNotRegex(self.text, r'\b[0-9a-f]{40}(?:[0-9a-f]{24})?\b')     # no commit: that is in the invitation
-        self.assertNotRegex(self.text, r'git@github\.com:[A-Za-z0-9_.-]+/')      # no repository address
-        self.assertNotRegex(self.text, r'https://github\.com/(?!settings/emails|new\b)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
+        text = self.text.replace(KIT_ADDRESS, '')                                # no repository address but the kit's own, which is public
+        self.assertNotRegex(text, r'git@github\.com:[A-Za-z0-9_.-]+/')
+        self.assertNotRegex(text, r'https://github\.com/(?!settings/emails|new\b)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
 
     def test_the_version_is_the_programs(self):
         from pigeon_kit import __version__
@@ -989,13 +1093,13 @@ class ManualChecks:
             self.assertEqual(attrs.get('aria-describedby'), 'e-' + name)
 
     def test_the_fields_that_may_start_with_a_tilde_are_never_inside_quotes(self):
-        """The address of the repository, that of the kit and the place for everything may start with ~/ because every command
-        card writes them as a bare word, where the shell expands it. In quotes the ~ would stay a ~ and the command would look
-        for a folder with that name."""
+        """The address of the repository and the place for everything may start with ~/ because every command card writes them as
+        a bare word, where the shell expands it. In quotes the ~ would stay a ~ and the command would look for a folder with
+        that name."""
         seen = {f for f, _ in self.page.placeholder_quotes}
-        self.assertTrue({'repo', 'kiturl', 'place'} <= seen, 'the cards no longer use the fields this test is about')
+        self.assertTrue({'repo', 'place'} <= seen, 'the cards no longer use the fields this test is about')
         for field, quote in self.page.placeholder_quotes:
-            if field in ('repo', 'kiturl', 'place'):
+            if field in ('repo', 'place'):
                 self.assertEqual(quote, '', '%s is inside quotes in a command card' % field)
 
     def test_every_path_in_the_chosen_folder_follows_the_field(self):
@@ -1007,7 +1111,7 @@ class ManualChecks:
         self.assertEqual(len(spots), len(re.findall(r'data-ph="place"', self.text)))           # this field has no spot without a default
         rest = re.sub(r'<span[^>]* data-default>~</span>', '', re.sub(r'<(style|script)\b.*?</\1>', '', self.text, flags=re.S))
         self.assertNotIn('~/pigeon', html.unescape(re.sub(r'<[^>]+>', '', rest)))
-        self.assertEqual(len(re.findall(r'cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;\ngit clone -n ', self.text)), 1)
+        self.assertEqual(len(re.findall(r'cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;\ngit clone ', self.text)), 1)
 
     def test_the_script_is_plain_es5(self):
         """The page is sent to people as a file and opened in whatever browser they have. `node --check` accepts all of the below,
@@ -1080,22 +1184,31 @@ class GuestManualTests(ManualChecks, unittest.TestCase):
     FIELD_SET = FIELDS
     SECTIONS = ('overview', 'quickstart', 'daily', 'rules', 'agent', 'trouble', 'reference')
     STEPS = tuple('stop-%d' % n for n in range(1, 6))
-    OUTSIDE = ('https://github.com/settings/emails',)
+    OUTSIDE = (PAGES + 'MANUAL-owner.html', 'https://github.com/settings/emails',
+               *(PAGES + x + '.html' for x in ('ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY', 'TROUBLESHOOTING', 'REFERENCE',
+                                               'MANUAL-owner', 'PLAYBOOK', 'COORDINATOR', 'PLAYBOOK')),
+               PAGES + 'MANUAL.html')
     LISTS = (('ol', 'route'), ('ol', 'loop'), ('ul', 'three'), ('ul', 'checks'))
     POINTED_TO_BY = ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'templates/INVITE.zh-TW.md')
+    EXTRA_PROBES = ((PROBE_GUEST, PROBE_GUEST_EXPECTED),)
     MIN_MESSAGES = 10
     MIN_CARDS = 13
 
 
 class OwnerManualTests(ManualChecks, unittest.TestCase):
-    """MANUAL-owner.html: the manual of the one who invites. It has two fields more (the other side's id and GitHub
-    account), links to GitHub's page for a new repository, and a table of the sentinel's events to keep honest."""
+    """MANUAL-owner.html: the manual of the one who invites. It has two fields of its own (the other side's id and GitHub
+    account), links to GitHub's page for a new repository and to the other side's manual, and a table of the sentinel's
+    events to keep honest."""
     PATH = MANUAL_OWNER
     AUDIENCE = '邀請人'
     FIELD_SET = FIELDS_OWNER
     SECTIONS = ('overview', 'setup', 'new', 'daily', 'rules', 'multi', 'trouble', 'reference')
     STEPS = tuple('new-%d' % n for n in range(1, 8))
-    OUTSIDE = ('https://github.com/settings/emails', 'https://github.com/new')
+    OUTSIDE = (PAGES + 'MANUAL.html', 'https://github.com/settings/emails', 'https://github.com/new', PAGES + 'MANUAL.html',
+               PAGES + 'MANUAL.html',
+               *(PAGES + x + '.html' for x in ('PLAYBOOK', 'COORDINATOR', 'MANUAL', 'ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY',
+                                               'TROUBLESHOOTING', 'REFERENCE')),
+               PAGES + 'MANUAL-owner.html')
     LISTS = (('ol', 'route'), ('ol', 'loop'), ('ul', 'three'), ('ul', 'checks'))
     POINTED_TO_BY = ('README.md', 'PLAYBOOK.md')
     EXTRA_PROBES = ((PROBE_OWNER, PROBE_OWNER_EXPECTED),)

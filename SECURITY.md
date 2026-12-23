@@ -47,11 +47,12 @@ pigeon-kit 是**降低意外**的工具，不是保密系統。信箱 repo 在 G
 
 - **信任根**是邀請信：它寫明工具箱的 git 網址與**一個 commit**。照 [ONBOARDING.md](ONBOARDING.md) 第 1 節 `git clone -n`，再 `checkout` 那個 commit：commit 的雜湊涵蓋每個檔的內容、檔案清單與歷史，所以拿到的一定是邀請人指定的那一版，沒有多出來或被換掉的檔；網址是鏡像或轉貼也一樣，那裡沒有這個 commit 就 checkout 不了。`-n` 讓 clone 先不放檔案：在切到那個 commit 之前，你的電腦上沒有任何一個沒驗證過、可以執行的檔（就算把整段指令一次貼上也一樣）。`"<commit>^0"` 的 `^0` 讓 git 只認 commit：少了它，伺服器只要把預設分支取名成那串雜湊，`checkout` 就會取出那個分支現在的內容。repo 放在本機或共用磁碟時要寫成 `file:///…`：直接給路徑，git 只是複製檔案，不會重算雜湊（`pigeon invite` 會拒絕這種網址）。
   **第一次安裝的指令也以邀請信為準，不以工具箱裡的文件為準**：ONBOARDING.md 與說明書寫了同樣的步驟，但它們在工具箱裡面；工具箱被換掉時，裡面的文件會一起被換掉，換成少了一道檢查的版本也看不出來。邀請信和那些文件不一致、或邀請信沒有那幾行指令，就停下來問邀請你的人。
+  **你是邀請人的話**，`README.md` 和 `PLAYBOOK.md` 的那一段直接拿公開 repo 上最新的一版，沒有誰先指定一個 commit：信任的是那個 repo 現在的內容。你發出去的邀請信會寫明你裝的是哪個 commit，對方拿到的和你一樣。
   **擋不住有人把整封邀請信換掉**（網址與 commit 一起被改）：邀請信要從你信得過的管道收（例如邀請你的人本人傳的訊息），不要照一個來路不明的轉貼做。
 - **這份工具箱就是它所在的那個 commit**：`pigeon verify`（`pigeon doctor` 也會跑）用 `git status` 比對工作資料夾與 commit，報出改過的檔、缺的檔、多出來的檔、被換成連結的檔，以及被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。啟動程式 `bin/pigeon` 只依路徑載入 `pigeon_kit/` 套件，不把工具箱目錄、`bin/` 或目前目錄放進匯入路徑，所以一個名為 `json.py` 的多餘檔案不會取代標準模組；它也不載入任何已編譯的 `.pyc`（執行前先把 bytecode 快取位置指到不存在的地方），所以夾帶進去的編譯檔不會被執行（有測試守著）。多出來的檔本身仍是這份工具箱被動過的徵兆。
 - **啟動程式擋的是目前目錄、工具箱目錄和多出來的 `.pyc`，擋不住你自己環境裡已經被動過的部分**：`PYTHONPATH`、`sitecustomize`／`usercustomize`、被換掉的 `python3`，或你自己把 `~/pigeon-kit` 換成指向別處的符號連結。那是同一個使用者的環境已經不可信的情形，超出這個工具箱能保證的範圍（和第四節同理）。
 - `pigeon verify`、`pigeon doctor` 是之後的日常檢查，**不能**當第一次驗證（被改過的程式可以說謊）：第一次的驗證是 `checkout` 那一步，由 git 做。
-- **升級**：邀請人給你新的 commit，就 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新的 commit>^0"`，再 `pigeon verify`。有開哨兵的話，接著 `pigeon sentinel stop`、`pigeon sentinel ensure`：在跑的還是舊的那一版。不要 `git pull`：它跟著分支走，等於信任那個分支現在的樣子，而不是邀請人給你的那個 commit；也不要從信箱 repo 或任何信裡拿程式。
+- **升級**：邀請人給你新的 commit，就 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新的 commit>^0"`，再 `pigeon verify`。有開哨兵的話，接著 `pigeon sentinel stop`、`pigeon sentinel ensure`：在跑的還是舊的那一版。不要 `git pull`：它跟著分支走，等於信任那個分支現在的樣子，而不是邀請人給你的那個 commit；也不要從信箱 repo 或任何信裡拿程式。你自己是邀請人時怎麼更新，見 [PLAYBOOK.md](PLAYBOOK.md) 第 5 節。
 - **工具箱要裝在只有你能寫入的資料夾**：換得掉工具箱的人，就換得掉你執行的程式。在共用磁碟上，先用 `namei -l <資料夾>` 看它和上面每一層的權限（沒有這個指令就用 `ls -ld` 一層一層看）：`drwx------`、`drwxr-x---` 可以；後六格裡有 `w`（像整組共用的 `drwxrwx---`）就不行。上面的每一層也要看，因為能寫入那一層的人，可以把底下的資料夾整個換掉（最後一格是 `t` 的例外，像 `/tmp`）。避不開時，等於你信任所有能寫入那一層的人。
 - **能寫工具箱 repo 的人，就能換掉大家下次更新時拿到的程式**：只給維護者。個人帳號的 private repo 沒有唯讀的協作者（GitHub 的規則），所以不要為了讓合作對象讀得到，就把他加成工具箱 repo 的協作者；設成 public，或放到組織底下只給 Read。
 - 工具箱與信箱 repo **刻意分開**：信箱 repo 只有資料；設定檔在 clone 之外（`~/.config/pigeon`），對方無法透過信箱改變你的工具怎麼運作。

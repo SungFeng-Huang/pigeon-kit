@@ -1,7 +1,7 @@
 # 開一個新合作：邀請人（owner）的固定流程
 
 每個新合作對象照同一套走，大約 20 分鐘（不含等對方回覆）。對方那邊只需要做 [ONBOARDING.md](ONBOARDING.md)。
-這份流程也有網頁版，寫給你自己看：裝好之後，用瀏覽器開工具箱資料夾裡的 `MANUAL-owner.html`（離線可用、指令一鍵複製、可先填入自己的資料）。給對方的網頁版是另一份：`MANUAL.html`（見第 5 節）。
+這份流程也有[網頁版](https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html)，寫給你自己看：指令一鍵複製，可以先填入自己的資料。給對方的是[另一份](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)（見第 5 節）。
 
 | # | 做什麼 | 誰 | 指令／位置 |
 |---|---|---|---|
@@ -17,7 +17,7 @@
 
 ## 1. 一次性準備
 
-工具箱是一個 git repo：從它的網址 clone 下來，固定在一個 commit，再讓 `pigeon` 變成指令。**你自己的安裝以維護者給你的網址與 commit 為準**：這份文件在工具箱裡面，不是信任根（[SECURITY.md](SECURITY.md) 第三節）。
+工具箱是一個公開的 git repo：把最新的一版 clone 下來，再讓 `pigeon` 變成指令。
 
 第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡。家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這份文件後面的 `~/pigeon-kit`、`~/pigeon` 也跟著換）。
 
@@ -25,7 +25,7 @@
 
 ```bash
 cd ~ &&
-git clone -n <工具箱網址> pigeon-kit && git -C pigeon-kit checkout -q "<維護者給你的 commit>^0" &&
+git clone https://github.com/SungFeng-Huang/pigeon-kit.git &&
 mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
 export PATH="$HOME/.local/bin:$PATH" && pigeon --version
 ```
@@ -36,8 +36,8 @@ export PATH="$HOME/.local/bin:$PATH" && pigeon --version
 echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 ```
 
-- **沒有人給你 commit**（工具箱是你自己的 repo，或你直接從公開頁面拿）：`git ls-remote <工具箱網址> refs/heads/main` 的第一欄就是最新的 commit。這等於信任那個 repo 現在的內容。
-- `checkout` 就是驗證：commit 的雜湊算過整份內容（請原樣照貼：`-n` 是先不放檔案，`^0` 是只認 commit、不認同名的分支）。`~/pigeon-kit` 已經存在、或找不到那個 commit 時怎麼辦，見 [ONBOARDING.md](ONBOARDING.md) 第 1 節。
+- 印出 `already exists`：`~/pigeon-kit` 已經有一份。先 `mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再貼一次。
+- 這樣裝等於信任那個 repo 現在的內容（[SECURITY.md](SECURITY.md) 第三節）。維護者另外指定了一個 commit 的話，改照 [ONBOARDING.md](ONBOARDING.md) 第 1 節那一段裝。
 - **deny list**：`~/.config/pigeon/deny.txt`（第一次 `create` 或 `join` 時自動從範本建立）。每行一個正規表示式（不分大小寫），出現在任何信或附件（含 tar／zip 裡面的檔）就拒絕寄出。
   預設擋私有 IP 與家目錄路徑；**補上你自己的**：公司內部網域、主機名、帳號、專案代號、未公開的名稱。這份清單只有你知道該放什麼，工具箱無法替你想。
   某個對象專屬的額外字串（例如「別的合作對象的專案名」）可以另放一個檔，用 `pigeon peers set <別名> --deny <檔案路徑>` 掛到那個信箱（拿掉：`--no-deny`）；它**只會增加**限制，永遠不能放寬全域清單。
@@ -103,12 +103,12 @@ pigeon invite <別名> --github-user <對方的 GitHub 帳號>
 
 - 終端機印出 `warning:` 的話，先處理：
   - 有哪幾項沒填：邀請信裡那一格會留著 `<…>` 佔位文字。補上 `--kit-url`、`--kit-commit`、`--github-user` 或 `--project`（信箱裡不只一個專案時）再跑一次；不要把留著佔位的邀請傳出去。
-  - 你的工具箱有改動，或它的 commit 還沒推上去：對方拿到的是那個 commit，不是你本機現在的樣子。
-- 對方要讀得到工具箱的 repo，不然他 `clone` 不下來。設成 public 最簡單；要保持 private，就放在組織底下，只給對方 **Read**。**不要在個人帳號的 private repo 把他加成協作者**：那裡沒有唯讀的協作者，他會拿到寫入權限，能改大家更新時拿到的工具箱。
+  - 你的工具箱有改動，或它的 commit 還沒推上去：對方拿不到你這一份。把 `~/pigeon-kit` 搬開，照第 1 節重裝，再跑一次。
+- 工具箱的 repo 是公開的，對方直接 `clone` 得下來。你改用自己放的一份（`--kit-url`）時：先跟他說，邀請信上的網址會和說明書寫的不一樣；也要確定他讀得到（公開，或放在組織底下、只給他 **Read**）。**不要在個人帳號的 private repo 把他加成協作者**：那裡沒有唯讀的協作者，他會拿到寫入權限，能改大家更新時拿到的工具箱。
 
-都好了，整段原樣複製，傳給對方。不要改寫成「照說明書做」：**說明書不是信任根**，第一次安裝照的是邀請信裡的指令。想讓他先看看，可以另外傳網頁版說明書 `~/pigeon-kit/MANUAL.html`（單一檔案、離線可用，不含這次邀請的任何帳號、網址或 commit）。
+都好了，整段原樣複製，傳給對方。不要改寫成「照說明書做」：**說明書不是信任根**，第一次安裝照的是邀請信裡的指令。想讓他先看看，可以給他[網頁版說明書](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)（裡面沒有這次邀請的任何資料）。
 
-**之後要更新對方的工具箱**：把新的 commit 告訴對方，他做 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新 commit>^0"`，再 `pigeon verify`。你自己更新也是同一行。有開哨兵的機器，更新後要 `pigeon sentinel stop` 再 `pigeon sentinel ensure`（在跑的還是舊的那一版）。
+**之後要更新工具箱**：你自己這份用 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main` 換到最新的一版，再 `pigeon verify`，它會印出那是哪個 commit。把那個 commit 告訴對方，他做 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新 commit>^0"`，再 `pigeon verify`。有開哨兵的機器，更新後要 `pigeon sentinel stop` 再 `pigeon sentinel ensure`（在跑的還是舊的那一版）。
 
 然後等對方回信（背景執行；不花 token）：
 
@@ -282,4 +282,4 @@ git -C ~/pigeon/<別名> show <舊>:<路徑>
 第一行找 forced-update 那一行：那行是新的，下一行是舊的。第二行是被丟掉的 commit，第三行是差了哪些檔，第四行是被改掉或刪掉的檔原本的內容。
 
 用另一個管道問對方本人。查清楚、確認無害，才 `pigeon sentinel ack <別名>#<編號>`；clone 會自己跟上新歷史（`pigeon new` 的 pull 會 rebase），不用手動 reset。不是他做的，或聯絡不上他：先把他移出協作者，再按上面的「對方帳號可能被盜」處理。
-**工具箱被改**：`pigeon doctor` 的 integrity 一行會 FAIL（`pigeon verify` 列出差異）；停止使用，把 `~/pigeon-kit` 搬開，重新 clone 並 `checkout` 維護者給你的 commit。
+**工具箱被改**：`pigeon doctor` 的 integrity 一行會 FAIL（`pigeon verify` 列出差異）；停止使用，把 `~/pigeon-kit` 搬開，照第 1 節重裝。

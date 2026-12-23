@@ -25,7 +25,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import (KIT, KIT_FILES, LAUNCHER, MailboxCase, Party, git, isolate_git_env, kit_copy, restore_env,  # noqa: E402
-                     run_cli)
+                     run_cli, wait_for)
 
 from pigeon_kit import cli, gitops, guard, letters  # noqa: E402
 from pigeon_kit.config import Config, Peer, load_config  # noqa: E402
@@ -632,17 +632,18 @@ class FlowTests(MailboxCase):
 
     def test_wait_for_a_project_that_does_not_exist_says_so_and_keeps_waiting(self):
         self.make_mailbox()
-        env = dict(os.environ, PIGEON_POLL='0.3')
-        p = subprocess.Popen([sys.executable, LAUNCHER, '--home', str(self.bob.home), 'wait', 'nosuch'], env=env,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        env, said = dict(os.environ, PIGEON_POLL='0.3'), self.tmp / 'said.txt'
+        with said.open('w') as err:
+            p = subprocess.Popen([sys.executable, LAUNCHER, '--home', str(self.bob.home), 'wait', 'nosuch'], env=env,
+                                 stdout=subprocess.DEVNULL, stderr=err)
         try:
-            time.sleep(1.5)
+            self.assertTrue(wait_for(lambda: 'typo' in said.read_text(), 30), said.read_text())
+            time.sleep(1.0)
             self.assertIsNone(p.poll())                  # the other side may still start that project: it waits
         finally:
             p.terminate()
-            out, err = p.communicate(timeout=30)
-        self.assertIn("no project 'nosuch' in mailbox demo yet (known: hello)", err)
-        self.assertIn('typo', err)
+            p.wait(timeout=30)
+        self.assertIn("no project 'nosuch' in mailbox demo yet (known: hello)", said.read_text())
 
     def test_two_senders_at_once_do_not_lose_letters(self):
         """Six sends from two parties at the same time, as separate processes: every letter arrives."""

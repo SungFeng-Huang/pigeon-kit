@@ -21,7 +21,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import KIT, LAUNCHER, MailboxCase, Party, drop_proxy_env, git, isolate_git_env, mine, restore_env  # noqa: E402
+from helpers import (KIT, LAUNCHER, MailboxCase, Party, drop_proxy_env, git, isolate_git_env, mine, restore_env,  # noqa: E402
+                     wait_for)
 
 from pigeon_kit import cli, notify as notifymod, proc, sentinel, sentinel_store as store  # noqa: E402
 from pigeon_kit.config import load_config  # noqa: E402
@@ -90,17 +91,6 @@ def kill_quietly(pid, start=None):
         os.kill(pid, signal.SIGKILL)
     except (OSError, TypeError):
         pass
-
-
-def wait_for(cond, wait=10.0, every=0.1):
-    """Poll `cond()` until it is true (returned) or `wait` seconds have passed (False)."""
-    end = time.time() + wait
-    while time.time() < end:
-        r = cond()
-        if r:
-            return r
-        time.sleep(every)
-    return False
 
 
 def pid_in(path):
@@ -1419,11 +1409,12 @@ class PulseTests(unittest.TestCase):
         self.assertIsNone(acquire_daemon_lock(self.home, S0, proc.snapshot()))
         stop = threading.Event()
         pulse = sentinel.Pulse(self.home, S0, time.time(), stop)
-        pulse.EVERY_S = 0.3
+        pulse.EVERY_S = 60.0
         self.assertTrue(pulse.beat())
         first = read_json(self.hb, {})['ts']
         self.assertTrue(pulse.tick())
         self.assertEqual(read_json(self.hb, {})['ts'], first)                # too soon: nothing is written
+        pulse.EVERY_S = 0.3
         time.sleep(0.4)
         self.assertTrue(pulse.tick())
         self.assertGreater(read_json(self.hb, {})['ts'], first)              # due: written from the middle of the round
@@ -2754,12 +2745,16 @@ class SessionFlowTests(SentinelCase):
         self.assertIn('acknowledged 1', self.bob.ok('sentinel', 'ack', '1'))
         self.assertIn('acknowledged 1', self.bob.ok('sentinel', 'ack', '1'))        # again: already done, still fine
 
+    def listener_files(self):
+        """What the `sentinel wait` that was just started says about itself."""
+        files = wait_for(lambda: list((self.bob.home / 'sentinel' / 'listeners').glob('*.json')), 30) or []
+        self.assertEqual(len(files), 1)
+        return files
+
     def test_wait_registers_a_listener_and_cleans_up(self):
         self.real_cycle()
         p = self.bob.spawn('sentinel', 'wait', '--max-seconds', '2', '--no-ensure')
-        time.sleep(0.8)
-        files = list((self.bob.home / 'sentinel' / 'listeners').glob('*.json'))
-        self.assertEqual(len(files), 1)
+        files = self.listener_files()
         rec = json.loads(files[0].read_text())
         self.assertIsNone(rec['peers'])                                  # unscoped, no --peer: covers every mailbox
         p.communicate(timeout=20)
@@ -2769,9 +2764,7 @@ class SessionFlowTests(SentinelCase):
     def test_a_scoped_listener_covers_only_its_own_mailbox(self):
         self.real_cycle()
         p = self.bob.spawn('--scope', 'demo', 'sentinel', 'wait', '--max-seconds', '2')
-        time.sleep(0.8)
-        files = list((self.bob.home / 'sentinel' / 'listeners').glob('*.json'))
-        self.assertEqual(json.loads(files[0].read_text())['peers'], ['demo'])
+        self.assertEqual(json.loads(self.listener_files()[0].read_text())['peers'], ['demo'])
         p.communicate(timeout=20)
 
     def test_registry_set_and_show(self):
@@ -2923,16 +2916,15 @@ class DaemonTests(SentinelCase):
         self.cfg_set('sentinel', {'sessions_dir': 'none', 'poll': 1})
         o = self.bob.ok('sentinel', 'ensure')
         self.assertIn('started', o + '')
-        hb = json.loads((self.bob.home / 'sentinel' / 'heartbeat.json').read_text())
+        hbfile = self.bob.home / 'sentinel' / 'heartbeat.json'
+        hb = json.loads(hbfile.read_text())
         lock = json.loads((self.bob.home / 'sentinel' / 'daemon.lock').read_text())
         self.assertEqual(hb['pid'], lock['pid'])
         self.assertNotEqual(hb['pid'], os.getpid())
         self.assertEqual(self.bob.ok('sentinel', 'ensure', '--quiet'), '')           # already running: silent
         self.assertIn('running', self.bob.ok('sentinel', 'status'))
-        time.sleep(1.6)
-        hb2 = json.loads((self.bob.home / 'sentinel' / 'heartbeat.json').read_text())
-        self.assertGreater(hb2['cycle'], hb['cycle'])
-        self.assertEqual(hb2['pid'], hb['pid'])
+        self.assertTrue(wait_for(lambda: json.loads(hbfile.read_text())['cycle'] > hb['cycle'], 30), 'it makes no further round')
+        self.assertEqual(json.loads(hbfile.read_text())['pid'], hb['pid'])
         code, o, e = self.bob.run('sentinel', 'daemon', '--max-cycles', '1')          # a second one refuses
         self.assertEqual(code, 3)
         code, o, e = self.bob.run('sentinel', 'once')
