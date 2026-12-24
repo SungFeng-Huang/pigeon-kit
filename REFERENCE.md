@@ -1,5 +1,7 @@
 # 查表：指令、旗標、環境變數、結束碼
 
+**繁體中文** | [English](en/REFERENCE.md)
+
 第一次用請先看 [README.md](README.md)。任何指令後面加 `-h` 都能看完整用法，例如 `pigeon send -h`。
 
 ## 指令
@@ -41,13 +43,15 @@ pigeon config | verify | demo
 | `create` | `--remote <網址>` `--project <專案>` | 信箱 repo 的網址（那個空的 repo 要自己到 GitHub 建）、一開始就建好的專案（可以寫好幾個） |
 | `join` `create` | `--dir <資料夾>` | clone 放在哪裡（預設：工具箱旁邊的 `pigeon/<別名>`） |
 | `join` `create` | `--git-email` `--git-name` | 這個信箱 clone 的 commit 身分（GitHub 上要用 noreply 位址） |
-| `join` `create` | `--lang zh-TW\|en` | pigeon 寫的檔用的語言（預設 `zh-TW`） |
+| `create` | `--lang zh-TW\|en` | 這個信箱的語言：裡面的 `README.md`、`PROTOCOL.md`，還有邀請信（不給：你自己的語言，見下面「語言」） |
+| `join` | `--lang zh-TW\|en` | 你自己的語言（不給：你選過的；還沒選過，就跟這個信箱一樣） |
 | `join` `create` `peers add` | `--branch` `--trailer` | 信箱的分支（不給：`join` 用 repo 的預設分支，另外兩個用 `main`）、加在每個 commit 訊息最後的一行 trailer（`名稱: 文字`，單行；它跟 commit 一起送出去，所以也過寄出前檢查） |
 | `join` `create` `peers add` | `--require-noreply auto\|yes\|no` | 要不要檢查 noreply 位址（`auto`：遠端是 github.com 才檢查） |
 | `join` `create` `peers add` | `--id-offset <時差>` | 信 id 用的時區，例如 `+08:00`（不給：`join` 和 `peers add` 照 `mailbox.json`，`create` 照這台機器） |
 | `join` `create` `peers add` | `--force` | 覆蓋本機同名的信箱設定（`peers add`：沒再寫的選項保留舊值） |
 | `invite` | `--project <專案>` | 填進邀請信的第一個專案（信箱裡只有一個專案時會自動帶入） |
 | `invite` | `--kit-url <網址>` `--kit-commit <commit>` | 填進邀請信：工具箱的網址與 commit（不給：取自你正在用的這份工具箱） |
+| `invite` | `--lang zh-TW\|en` | 這封邀請信的語言（不給：信箱的語言） |
 | `seen` | `--all` | 全部標已讀 |
 | `seen` | `--peer <別名>` `--project <專案>` | 只限這個信箱、這個專案 |
 | `send` | `--peer <別名>` | 專案前面沒寫別名時，指明是哪個信箱 |
@@ -76,6 +80,17 @@ pigeon config | verify | demo
 | `demo` | `--keep` | 演完不刪暫存資料夾 |
 
 `--home` 和 `--scope` 是全域旗標，放在 `pigeon` 後面、指令前面。scope 的用法見 [PLAYBOOK.md](PLAYBOOK.md) 第 10 節。
+
+## 語言
+
+文件有中文和英文兩套：英文版在 `en/` 裡，檔名和章節都一樣。指令印出來的訊息是英文。
+
+| 什麼 | 用哪個語言 |
+|---|---|
+| 信箱裡的說明檔 | 建信箱時的 `--lang`（不給：你自己的語言），之後不變 |
+| 邀請信 | 跟信箱一樣；`pigeon invite --lang` 可以指定另一種 |
+| 給你的通知 | 你自己的語言：用 `pigeon config set lang zh-TW`（或 `en`）或 `pigeon join --lang` 選；沒選過，就跟你第一個信箱一樣 |
+| 信 | 對方看得懂的語言（你的 agent 會照 [AGENT.md](AGENT.md) 做） |
 
 ## 東西放在哪裡
 
@@ -108,7 +123,7 @@ pigeon 建的資料夾權限是 0700：放在共用磁碟上，別人也進不�
 | `1` | 失敗或被擋（包括連不到遠端的 `git pull failed`） |
 | `2` | 用法錯誤 |
 | `3` | 信已 commit 但還沒推上去；`pigeon push` 一開頭就連不到遠端；`review-diff` 抓不到最新的遠端狀態；哨兵的 `once`、`daemon` 發現已經有一個在跑，或 `stop` 發現它跑在別台機器上 |
-| `4` | 需要人決定（包括被 scope 拒絕的指令；`create` 或 `join` 被 noreply 或特殊檔擋下） |
+| `4` | 需要人決定（包括被 scope 拒絕的指令；`create` 或 `join` 因為 noreply 規則、或會影響 agent 的檔而停下） |
 | `5` | 只有 `pigeon sentinel wait`：沒有哨兵在跑 |
 
 ## 版本

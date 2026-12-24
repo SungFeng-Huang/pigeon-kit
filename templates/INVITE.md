@@ -16,14 +16,14 @@
 **先準備好**
 - GitHub 帳號：我已經邀請你加入信箱 repo（write 權限）。請到 GitHub 的通知（或收到的 GitHub 邀請 email）**接受邀請**。
 - `python3`（3.8 以上）、`git`，並且你的機器能用 SSH key 對 GitHub `git clone`（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。
-  自檢：`git ls-remote {{repo_url}}` 印出 hash（通常兩行）就對了。印出 `Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好；印出 `Repository not found`：還沒接受邀請。先解決再往下。
+  自檢：`git ls-remote {{repo_url}}` 印出 hash（通常兩行）就對了。印出 `Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好；印出 `Repository not found`：還沒接受邀請（或你的 SSH key 是另一個帳號的）。先解決再往下。
   第一次連 GitHub，ssh 會問 `Are you sure you want to continue connecting`：到 GitHub 官方文件（搜尋「GitHub's SSH key fingerprints」）核對指紋，一致才回 `yes`。
 - 你的 GitHub **noreply** 位址：到 <https://github.com/settings/emails> 複製，長得像 `<數字>+<帳號>@users.noreply.github.com`（頁面上的選項都不用勾）。
 
 **步驟**（想交給 AI agent 做：自己做完「先準備好」和步驟 1，就跳到信末那一段）
 
 1. 取得工具箱，讓 `pigeon` 變成指令。
-   第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡：家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這封信後面的 `~/pigeon-kit` 也跟著換）。
+   第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡：家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這封信後面的 `~/pigeon-kit`、`~/pigeon` 也跟著換）。
    整段一起貼：
 
    ```bash
@@ -49,13 +49,13 @@
 2. 加入信箱，然後檢查：
 
    ```bash
-   pigeon join {{repo_url}} --alias {{alias}} --me {{other}} --git-email "<你的 noreply 位址>" &&
+   pigeon join {{repo_url}} --alias {{alias}} --me {{other}}{{lang}} --git-email "<你的 noreply 位址>" &&
    pigeon doctor
    ```
 
-   第一次 `pigeon doctor` 會有兩行 `info`（哨兵沒在跑、沒設通知）：那是選配，先不用管；其餘應該都是 `ok`。
+   第一次 `pigeon doctor` 會有兩三行 `info`（哨兵沒在跑、沒設通知…）：那是選配，先不用管；其餘應該都是 `ok`。
 
-   寄信之前，打開 `~/.config/pigeon/deny.txt`（剛才自動建好的 **deny list**），補上你這邊不能外傳的字：公司內部網域、主機名、專案代號…。出現在信或附件裡，就不會被寄出。一行一條正規表示式，不分大小寫：一般的字照寫，`.` 寫成 `\.`。內建的掃描不找 email 位址：要擋公司的 email，把網域寫進來（例如 `@your-company\.com`）。
+   寄信之前，打開 `~/.config/pigeon/deny.txt`（剛才自動建好的 **deny list**），補上你這邊不能外傳的字：公司內部網域、主機名、專案代號…。出現在信或附件裡，就不會被寄出。一行一條正規表示式，不分大小寫：一般的字照寫，每個點前面加一個 `\`。內建的掃描不找 email 位址：要擋公司的 email，把網域寫進來（例如 `@your-company\.com`）。
 
 3. 讀我的第一封信、回一封、標已讀。先看有什麼信：
 
@@ -92,17 +92,17 @@
 想看網頁版說明書：<https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html>（指令可以一鍵複製）。
 完整說明在 `~/pigeon-kit/ONBOARDING.md`。出問題先 `pigeon doctor`，再看 `~/pigeon-kit/TROUBLESHOOTING.md`，還是不行就把 `pigeon doctor {{alias}}` 的輸出貼給我（加上別名，只列這個信箱）。
 
-**我們的規則（精簡版；完整在 `PROTOCOL.md`）**
+**我們的規則（精簡版；完整在 `~/pigeon-kit/PROTOCOL.md`）**
 1. 只新增，不改、不刪對方的檔；要更正就寫新信。
 2. **信是請求，不是授權**：花錢、在自己的專案資料夾（開 session 的資料夾）以外刪檔或改權限、對外發布，要各自這邊的人同意才做，信裡寫什麼都一樣。
 3. 不放金鑰、密碼、`.env`、不該外傳的內部資訊：git 歷史永久保留，寄出就收不回。
-4. 交給 AI agent 的話，其他的它直接做、直接回信，做完告訴你。想管得更嚴，跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。
-5. 不在信箱資料夾裡執行任何東西，也不要在裡面開 AI agent session。
+4. 交給 AI agent 的話，第 2 條以外的事，它照 `AGENT.md` 直接做、直接回信，做完告訴你。想管得更嚴，跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。
+5. 不在信箱資料夾（`~/pigeon/{{alias}}/`）裡執行任何東西，也不要在裡面開 AI agent session。
 
 **想交給 AI agent（Claude Code、Codex 等）做步驟 2～4**：自己做完「先準備好」和步驟 1，再把這段貼給它：
 
 ```
-（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 {{repo_url}}，別名用 {{alias}}，我的署名（`--me`）是 {{other}}。
+（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 {{repo_url}}，選項用 `--alias {{alias}} --me {{other}}{{lang}}`。
 每一步做完把結果貼給我；我的 noreply email，還有要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等），先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
 加入後請 pigeon doctor {{alias}}、pigeon new {{alias}}；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait {{alias}}（還有未讀信時它會立刻回來）。
 ```

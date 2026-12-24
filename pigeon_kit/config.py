@@ -37,14 +37,14 @@ BRANCH_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}\Z')
 TRAILER_RE = re.compile(r'^[A-Za-z][A-Za-z0-9-]*: [^\x00-\x1f\x7f]{0,199}[^ \x00-\x1f\x7f]\Z')
 ROLES = ('owner', 'guest')
 NOREPLY_MODES = ('auto', 'yes', 'no')
-LANGS = ('zh-TW', 'en')
+LANGS = ('zh-TW', 'en')                    # the first one counts where nothing says which
 
 
 def check_branch(name: str) -> None:
     """A branch name that git accepts and that cannot be taken for an option or a path trick."""
     if (not BRANCH_RE.match(name or '') or '..' in name or '//' in name or name.endswith('/') or name.endswith('.')
             or any(part.endswith('.lock') for part in name.split('/')) or '/.' in name):
-        raise PigeonError('bad branch name %r (letters, digits, . _ - /; it must start with a letter or a digit)' % name)
+        raise PigeonError('bad branch name %r (English letters, digits, . _ - /; it must start with a letter or a digit)' % name)
 
 
 def pigeon_home(override: Optional[str] = None) -> Path:
@@ -95,10 +95,10 @@ class Peer:
 
     def validate(self) -> None:
         if not ALIAS_RE.match(self.alias):
-            raise PigeonError('bad peer alias %r (letters, digits, _ and -; at most 31 characters)' % self.alias)
+            raise PigeonError('bad peer alias %r (English letters, digits, _ and -; at most 31 characters)' % self.alias)
         for label, v in (('me', self.me), ('other', self.other)):
             if not ID_RE.match(v or ''):
-                raise PigeonError('bad name for %s: %r (letters, digits, _ and -; at most 39 characters)' % (label, v))
+                raise PigeonError('bad name for %s: %r (English letters, digits, _ and -; at most 39 characters)' % (label, v))
         if self.me == self.other:
             raise PigeonError('me and other must differ (both are %r)' % self.me)
         if self.role not in ROLES:
@@ -156,7 +156,7 @@ class Peer:
 class Config:
     home: Path
     peers: Dict[str, Peer] = dataclasses.field(default_factory=dict)
-    lang: str = 'zh-TW'
+    lang: Optional[str] = None                 # this side's own language (None: not chosen yet; see `language`)
     default_peer: Optional[str] = None
     notify: Dict[str, Any] = dataclasses.field(default_factory=dict)
     sentinel: Dict[str, Any] = dataclasses.field(default_factory=dict)
@@ -166,6 +166,11 @@ class Config:
     @property
     def path(self) -> Path:
         return self.home / 'config.json'
+
+    @property
+    def language(self) -> str:
+        """The language of what this side reads (notifications) and of the mailboxes it makes, unless one says otherwise."""
+        return self.lang or LANGS[0]
 
     def state_dir(self, alias: str) -> Path:
         return self.home / 'state' / alias
@@ -180,8 +185,10 @@ class Config:
         return [self.deny_path()] + ([peer.deny] if peer is not None and peer.deny else [])
 
     def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {'version': CONFIG_VERSION, 'lang': self.lang,
-                             'peers': {a: p.to_dict() for a, p in sorted(self.peers.items())}}
+        d: Dict[str, Any] = {'version': CONFIG_VERSION}
+        if self.lang:
+            d['lang'] = self.lang
+        d['peers'] = {a: p.to_dict() for a, p in sorted(self.peers.items())}
         if self.default_peer:
             d['default_peer'] = self.default_peer
         if self.notify:
@@ -411,7 +418,7 @@ def load_config(home: Optional[Path] = None, scope: Optional[str] = None) -> Con
     raw = read_settings(home / 'config.json')
     if raw is None:
         return cfg
-    cfg.lang = raw.get('lang', 'zh-TW') if raw.get('lang') in LANGS else 'zh-TW'
+    cfg.lang = raw.get('lang') if raw.get('lang') in LANGS else None
     cfg.default_peer = raw.get('default_peer') or None
     cfg.notify = raw.get('notify') if isinstance(raw.get('notify'), dict) else {}
     cfg.sentinel = raw.get('sentinel') if isinstance(raw.get('sentinel'), dict) else {}

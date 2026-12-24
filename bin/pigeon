@@ -22,12 +22,12 @@ sys.dont_write_bytecode = True
 # that is missing from this list, or from this Python, only costs that time once; tests/test_hardening.py checks the list.
 _STDLIB = ('argparse', 'array', 'ast', 'atexit', 'base64', 'binascii', 'bisect', 'bz2', 'calendar', 'collections',
            'concurrent.futures', 'contextlib', 'copy', 'copyreg', 'dataclasses', 'datetime', 'dis', 'email.message',
-           'enum', 'errno', 'fcntl', 'filecmp', 'fnmatch', 'functools', 'gettext', 'grp', 'hashlib', 'http.client',
-           'inspect', 'ipaddress', 'json', 'linecache', 'locale', 'logging', 'lzma', 'math', 'opcode', 'pathlib',
-           'pwd', 'quopri', 'random', 're', 'select', 'selectors', 'shlex', 'shutil', 'signal', 'socket', 'ssl', 'stat',
-           'string', 'struct', 'subprocess', 'tarfile', 'tempfile', 'textwrap', 'threading', 'time', 'token',
-           'tokenize', 'traceback', 'typing', 'unicodedata', 'urllib.error', 'urllib.parse', 'urllib.request',
-           'weakref', 'zipfile', 'zlib')
+           'enum', 'errno', 'fcntl', 'filecmp', 'fnmatch', 'functools', 'gettext', 'grp', 'gzip', 'hashlib', 'html',
+           'http.client', 'inspect', 'ipaddress', 'itertools', 'json', 'linecache', 'locale', 'logging', 'lzma',
+           'math', 'opcode', 'pathlib', 'pwd', 'quopri', 'random', 're', 'select', 'selectors', 'shlex', 'shutil',
+           'signal', 'socket', 'ssl', 'stat', 'string', 'struct', 'subprocess', 'tarfile', 'tempfile', 'textwrap',
+           'threading', 'time', 'token', 'tokenize', 'traceback', 'typing', 'unicodedata', 'urllib.error',
+           'urllib.parse', 'urllib.request', 'weakref', 'zipfile', 'zlib')
 for _name in _STDLIB:
     try:
         __import__(_name)

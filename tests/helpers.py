@@ -190,9 +190,11 @@ class MailboxCase(unittest.TestCase):
         except FileNotFoundError:
             pass
 
-    def make_mailbox(self, projects: List[str] = None, bob_extra: Tuple[str, ...] = ()) -> None:
+    def make_mailbox(self, projects: List[str] = None, bob_extra: Tuple[str, ...] = (), lang: str = '') -> None:
         args = ['create', 'demo', '--me', 'alice', '--other', 'bob', '--dir', str(self.alice.box),
                 '--remote', str(self.bare), '--git-email', 'alice@example.invalid', '--id-offset', '+00:00']
+        if lang:
+            args += ['--lang', lang]
         for p in (projects or ['hello']):
             args += ['--project', p]
         self.alice.ok(*args)

@@ -397,7 +397,7 @@ def _content_problems(cfg: Config, peer: Peer, repo: Repo, commits: List[Commit]
                 if repo.export_blob(path, c.sha, dest, peer.max_bytes):
                     found = [size_finding(name, peer.max_bytes + 1, peer.max_bytes)]
                 else:
-                    found = scan_file(str(dest), deny, peer.max_bytes)
+                    found = [f for f in scan_file(str(dest), deny, peer.max_bytes) if f.kind != 'note']   # said by `send`
                 for f in found:
                     (soft if f.kind == 'deny' else hard).append('commit %s, %s' % (c.sha[:7], f.msg))
     finally:
@@ -518,7 +518,7 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
     between the check and the send therefore cannot slip anything past the outbound checks."""
     repo = require_clone(peer)
     if not SLUG_RE.match(slug):
-        raise PigeonError('bad slug %r (letters, digits, . _ - ; start with a letter or digit)' % slug)
+        raise PigeonError('bad slug %r (English letters, digits, . _ - ; start with a letter or digit)' % slug)
     if not PROJECT_RE.match(project):
         raise PigeonError('bad project name %r' % project)
     if re_id is not None and not RE_ID_RE.match(re_id):
@@ -553,7 +553,7 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
         if KEYFILE_NAME_RE.match(n):
             raise PigeonError('blocked: the attachment name %r looks like key material' % n)
         if not ATTACH_NAME_RE.match(n) or n.startswith('.tmp_'):
-            raise PigeonError('attachment name %r: use letters, digits, . _ - only (rename the file)' % n)
+            raise PigeonError('attachment name %r: use English letters, digits, . _ - only (rename the file)' % n)
     if len(set(names)) != len(names):
         raise PigeonError('two attachments have the same file name')
 
@@ -608,7 +608,7 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
             findings += scan_bytes('(letter header: slug, names, project)', header.encode('utf-8'), deny)
             if len(letter_bytes) > peer.max_bytes:                       # the header counts: it is part of the file
                 findings.append(size_finding('the letter (with its header)', len(letter_bytes), peer.max_bytes))
-        hard = [x for x in findings if x.kind != 'deny']
+        hard = [x for x in findings if x.kind not in ('deny', 'note')]
         soft = [x for x in findings if x.kind == 'deny']
         if hard or (soft and not allow_internal):
             msg = 'blocked by the outbound checks:\n  ' + '\n  '.join(x.msg for x in hard + soft)
@@ -616,6 +616,9 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
                 msg += ('\nMask these, or -- only after the human has looked at exactly this file and agreed -- '
                         'rerun with --allow-internal (or PIGEON_ALLOW_INTERNAL=1).')
             raise PigeonError(msg)
+        for x in findings:
+            if x.kind == 'note':
+                print('note: ' + x.msg, file=sys.stderr)
         letter_copy = stage / '.letter-bytes'            # the exact bytes that were checked, to compare with what git stores
         write_new(letter_copy, letter_bytes)
 

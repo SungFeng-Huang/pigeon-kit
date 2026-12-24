@@ -1,0 +1,295 @@
+# Starting a collaboration: the steps for the one who invites (the owner)
+
+[繁體中文](../PLAYBOOK.md) | **English**
+
+The same steps for every new collaborator, about 20 minutes (not counting the time until they answer). On their side they only have to do [ONBOARDING.md](ONBOARDING.md).
+There is a [web page](https://sungfeng-huang.github.io/pigeon-kit/en/MANUAL-owner.html) of this too, for your own use, with buttons that copy the commands and fields for your own details. The one for your collaborator is [another page](https://sungfeng-huang.github.io/pigeon-kit/en/MANUAL.html) (see section 5).
+
+| # | What | Who | Where |
+|---|---|---|---|
+| 1 | Prepare, once: install the kit, complete the deny list, set up notifications | you | sections 1 and 7 |
+| 2 | Decide the names, the projects, and how far your agent may go by itself | you | section 2 |
+| 3 | Create the mailbox (on your machine, an empty repository on GitHub, the invitation to it) | you | section 3 |
+| 4 | Send a first letter, `hello` | you | section 4 |
+| 5 | Send them the invitation (the address and the version of the kit are in it), and wait for their answer | both | section 5 |
+| 6 | Put a handler session in charge, turn on the sentinel | you | section 6 |
+| 7 | From day to day: act only when something happens | you / your agent | section 9 |
+| 8 | Working with several people at once: keeping them apart | you | **section 10** |
+| 9 | Ending a collaboration | you | section 11 |
+
+## 1. Prepare, once
+
+The kit is a public git repository: clone the latest version, then make `pigeon` a command.
+
+The first line (`cd`) decides where the kit and all your mailboxes go. If space is tight in your home folder, replace `~` with another folder that only you can write to (make it first, no spaces in its path; `~/pigeon-kit` and `~/pigeon` further down in this document change with it).
+
+Paste the whole block at once. If the last line is `pigeon-kit` and a version number, it worked; if any step fails, nothing after it is run.
+
+```bash
+cd ~ &&
+git clone https://github.com/SungFeng-Huang/pigeon-kit.git &&
+mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
+export PATH="$HOME/.local/bin:$PATH" && pigeon --version
+```
+
+So that the terminals you open later find `pigeon` as well:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
+```
+
+- It prints `already exists`: there is a `~/pigeon-kit` already. Move it away with `mv ~/pigeon-kit ~/pigeon-kit.old`, then paste the block again.
+- Installing it this way means that you trust what that repository holds right now ([SECURITY.md](SECURITY.md), section 3). If its maintainer has named a commit for you, install it with the block in section 1 of [ONBOARDING.md](ONBOARDING.md) instead.
+- **The deny list**: `~/.config/pigeon/deny.txt` (made from a template by your first `create` or `join`). One regular expression per line, upper and lower case are the same; whatever matches one of them, in a letter or an attachment (also inside tar and zip files, and in the text of a PDF), is refused. The text of a PDF can be seen only when this machine has `pdftotext` or `gs`; `pigeon doctor` tells you whether it does.
+  It stops private IP addresses and the paths of home folders from the start; **add your own**: internal domains, host names, account names, code names of projects, names that are not public yet. Only you know what belongs in this list; the kit cannot think of it for you.
+  Strings that concern one collaborator only (the names of your projects with somebody else, for example) can go into another file: `pigeon peers set <alias> --deny <file path>` attaches it to that mailbox (`--no-deny` takes it off again). It **only adds** rules and can never loosen the general list.
+- **Your GitHub noreply address**: copy it from <https://github.com/settings/emails>; it looks like `<number>+<account>@users.noreply.github.com`. You need not tick anything on that page: "Keep my email addresses private" is only about commits you make on the GitHub website, and it applies to all your repositories.
+- You do not need `gh`: the repository and the collaborator are set up on the GitHub website.
+
+## 2. Decide three things
+
+1. **The alias and the name of the repository**: the alias is what you call this mailbox on your machine (`--alias`; English letters, digits, `_` and `-`). For the repository we suggest `<me>-<other>` in lower case (`pigeon create` prints a suggestion), for example `acme-bob`. **One collaboration, one repository.**
+2. **The projects**: the first level of folders in the mailbox. Every project has its own letters (`outbox/`, `inbox/`, `files/`). Start with one; add more whenever you like with `pigeon send --new-project`.
+3. **How far your agent may go by itself.** The default is this (the rules in full are in section 1 of [AGENT.md](AGENT.md), and the other side has the same ones):
+
+   | How | What |
+   |---|---|
+   | **does it, sends it, and tells you afterwards** | answering: progress, confirmations, answers to questions, arrangements, attachments too; work that costs nothing; running a script the other side attached (it reads all of it first); deleting files and changing permissions inside the project folder |
+   | **asks you first** | spending money (a paid API, a command that calls a model and uses up tokens, machines charged by use); deleting files or changing permissions outside the project folder (the folder you open the session in); sharing anything beyond the two sides |
+   | **never sends** | keys and credentials, internal host names, IP addresses and account names, data of others or of another collaborator, names that are not public |
+
+   - To keep it on a shorter leash, tell it so when you open the session, for example "show me every letter first" or "do not run scripts from the other side". The risk of the latter is described in section 1 of [SECURITY.md](SECURITY.md).
+   - Nobody looks at a letter again before it goes out, so put the strings that must **never be sent** into the deny list first.
+
+   **Status letters that a program sends by itself (optional)**: only when a script of yours (not an agent) is to send its progress in a fixed format from time to time do you need `pigeon send --auto`. What it may send is written in `~/.config/pigeon/state/<alias>/policy.json` (only you edit it; the example is `en/templates/policy.example.json`; copy it with `install -m 600 <example> <destination>`, so that only you can read the file and `pigeon doctor` has no warning about it). Without that file, `--auto` is always refused. The form is `{"auto": {"allow": true, "slug_prefix": "status-auto", "max_body_bytes": 800, "attachments": false, "line_regexes": ["…"]}}`: the slug of the letter starts with `slug_prefix`, the text is no longer than `max_body_bytes`, there are no attachments (unless `attachments` is `true`), and **every line that is not empty matches, as a whole,** one of the `line_regexes` (Python regular expressions). Anything else and the whole letter is refused. `--auto` is only one more restriction on the format, and the summary line falls under it too (it is the only place where free text could go, so the example accepts only sentences like `Summary: round N started`, `… is running`, `… is done`, `… failed`; make yours as narrow as your task allows, and never loosen it to `.*`); the usual checks before sending (keys, the deny list and so on) apply as always.
+
+## 3. Create the mailbox
+
+```bash
+pigeon create <alias> --other <their GitHub account> --project <first project> \
+    --remote git@github.com:<your account>/<repo name>.git --git-email "<your noreply address>" [--lang en] [--id-offset +08:00]
+```
+
+- **Names**: letters are signed with GitHub account names. Theirs is the one you write in `--other`, yours is the one in the noreply address. For another name (a team, say), add `--me <name>` for yourself, or write theirs in `--other` directly (English letters, digits, `_`, `-`; at most 39 characters). The name stays in every letter: do not use an e-mail address.
+- `--lang en`: the other side reads English, so the `README.md` and the `PROTOCOL.md` in the mailbox, and the invitation, are in English. Without it they are in your own language, the one the sentinel notifies you in: Chinese by default, or English if your first mailbox is in English; `pigeon config set lang en` (or `zh-TW`) changes it.
+- `--id-offset`: the UTC offset for the ids and times of letters, **shared by both sides** (it is written in `mailbox.json`). The default is that of this machine. You may well be in different time zones; you only agree on one.
+- It makes a local git repository in `~/pigeon/<alias>/` (with `mailbox.json`, `README.md`, `PROTOCOL.md` and a folder for each project) and records the baseline of "files a person has seen".
+
+Then, on the GitHub website:
+
+1. New repository → the same name as in `--remote` → **Private** → do **not** tick README, .gitignore or license (it has to be empty).
+2. Back in the terminal, push for the first time:
+
+   ```bash
+   git -C ~/pigeon/<alias> push -u origin main
+   ```
+3. Repo → Settings → Collaborators → Add people → enter their GitHub account (you can also invite them by e-mail, when that is all you have). In a repository of a personal account there is no permission to choose: whoever is added can write. Only in an organization do you have to choose: take **Write**.
+
+## 4. Send a first letter, hello
+
+Send it before the invitation: when they get to the step "read my first letter", this is the one they read.
+
+```bash
+mkdir -p ~/pigeon-work
+cat > ~/pigeon-work/hello.md <<'EOF'
+Summary: welcome; answer with one line, and we know that mail works both ways.
+From now on we write to each other in this mailbox; the rules are in PROTOCOL.md.
+EOF
+pigeon send <alias>/<project> hello - ~/pigeon-work/hello.md
+```
+
+`~/pigeon-work` is a working folder of your own: drafts and attachments go there, not into the mailbox clone (`~/pigeon/<alias>`).
+
+## 5. Send the invitation, and wait for their answer
+
+```bash
+pigeon invite <alias>
+```
+
+What it prints is the invitation to send them. **The address and the commit of the kit are filled in by themselves** (taken from the kit you are using; or name them with `--kit-url` and `--kit-commit`, the commit with all its 40 characters). Before you send it:
+
+- When the terminal shows a `warning:`, deal with it first:
+  - Something could not be filled in: there is a `<…>` in its place in the invitation. Give the missing `--kit-url`, `--kit-commit` or `--project` (when the mailbox has more than one project) and run it again; do not send an invitation with a gap in it.
+  - Your copy of the kit was changed, or its commit has not been pushed yet: they could not get the version you have. Move `~/pigeon-kit` away, install it again as in section 1, and run it again.
+  - The host name has no dot in it (like `git@gitserver:…`): most likely only your machine or your network knows it. If it does not work for them, use the full host name before you send it.
+  - A git rule on your machine (`insteadOf`) turns the address into another one: the invitation has the one git really uses. If they should use the other one, change that first.
+- The repository of the kit is public, so they can simply `clone` it. When you use a copy of your own (`--kit-url`): tell them beforehand that the address in the invitation differs from the one in the manual, and make sure that they can read it (public, or in an organization where they have **Read** only). **Do not add them as a collaborator to a private repository of a personal account**: there are no read-only collaborators there; they would have write access, and could change the kit that everybody gets with the next update.
+
+When all is well, copy the whole text as it is and send it to them. Do not turn it into "just follow the manual": **the manual is not the root of trust**, and the first installation follows the commands in the invitation. If they would like to have a look first, give them the [manual on the web](https://sungfeng-huang.github.io/pigeon-kit/en/MANUAL.html) (it has nothing of this invitation in it).
+
+**Updating the kit later**: bring your own copy to the latest version with `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main`, then `pigeon verify`, which prints the commit it is at. Then write to **every one of your collaborators** and ask them to update too (a fix is complete only when both sides have it); put that commit into the letter, and what they have to run: `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<the new commit>^0"`, then `pigeon verify`. On a machine with a sentinel, run `pigeon sentinel stop` and `pigeon sentinel ensure` after the update (what is running is still the old version).
+
+Then wait for their answer (in the background; it costs no tokens):
+
+```bash
+pigeon wait <alias>
+```
+
+The mailbox is open for work when all of this is true:
+
+- [ ] their `pigeon doctor` is all ok (ask them to paste the output of `pigeon doctor <alias>`)
+- [ ] they have answered: you see the letter with `pigeon new`, and mark it as read with `pigeon seen`
+- [ ] the commits of both sides carry noreply addresses (look at the authors on the GitHub website)
+- [ ] they know what to do about `CHANGED`, and that a letter is a request, not an authorization (paste them the rules at the end of ONBOARDING)
+
+## 6. The handler session and the sentinel
+
+- **The handler session**: the agent session that reads and writes the letters of this mailbox. Open it in a working folder **of your own** (not in the mailbox clone), with a scope:
+
+  ```bash
+  PIGEON_SCOPE=<alias> <your agent's command>
+  ```
+
+  Start by asking it to read [AGENT.md](AGENT.md), to run `pigeon doctor` and `pigeon new`, and to keep `pigeon wait <alias>` running in the background.
+- **The sentinel**: `pigeon sentinel ensure` (one for each home, shared by all mailboxes; you do not start one for each collaborator). When something happens and nobody takes care of it, it notifies you.
+- Tell the sentinel which projects must always have somebody waiting, and what duties are in progress (without this, only "a letter lies unread" reminds you; and only a project that once had a waiter gets reminders that nobody is waiting any more):
+
+  ```bash
+  pigeon sentinel registry set <alias>/<project> --watch --duty "send the results within two days"
+  ```
+
+  A project is over and needs no more watching: `pigeon sentinel registry set <alias>/<project> --status archived`.
+
+## 7. The notification channel
+
+How the sentinel notifies you is `notify` in the settings (for all mailboxes); a mailbox that is to have a channel of its own gets a `notify` of its own. There are two kinds. Whichever you set up, **do test it**: `pigeon sentinel test-notify`.
+
+**(a) Any command**: `{message}` is replaced by the text, which is passed as an argument (without a shell).
+
+```bash
+pigeon config set notify '{"command": ["notify-send", "pigeon", "{message}"]}'
+```
+
+An example for macOS (it passes the text to AppleScript as an argument; do not build the message into the AppleScript string. This example was not tried on the machines the kit was tested on):
+
+```bash
+pigeon config set notify '{"command": ["osascript", "-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"pigeon\"", "-e", "end run", "{message}"]}'
+```
+
+**(b) A webhook** (Slack, Discord, ntfy, or plain JSON): its address goes into a file with permissions 600, not into the settings. Paste this line; it then waits for your input: paste the address of the webhook, press Enter, then Ctrl-D (this way the address does not get into the history of your shell).
+
+```bash
+( umask 077; mkdir -p ~/.config/pigeon; cat > ~/.config/pigeon/webhook.url )
+```
+
+Then set the channel; `kind` is `slack`, `discord`, `ntfy` or `json`:
+
+```bash
+pigeon config set notify '{"webhook": {"kind": "slack", "url_file": "~/.config/pigeon/webhook.url"}}'
+```
+
+The address can also be in an environment variable: write `"url_env": "<name of the variable>"` instead of `"url_file": …`. The address (the value of the variable, or what is in the file) is used as it is, nothing is trimmed: only **one** line end at the very end of the file is taken off; any other space, line end or invisible character in it or around it is refused (`test-notify` says which character it is, and does not print the address). The sentinel in the background starts with only a few variables such as `PATH` and `HOME`, **plus the one that `url_env` names** (with the value it has, at that moment, in the shell that starts it): `test-notify` runs in your own terminal and works as soon as the variable is there; when you set the variable while a sentinel was running already, run `pigeon sentinel stop` and then `ensure`, or it will not get it. The webhook has to answer with 2xx itself: pigeon does not follow redirects (a POST that is redirected becomes a GET without a body, and a 200 from somewhere else does not mean it was delivered), so that counts as not delivered, and `test-notify` says that it was a redirect; only `http` and `https` addresses are accepted.
+
+A notification holds the alias, the name of the project, letter ids, counts, the minutes that have passed, your own words in `--duty`, the name of the session in charge, and the paths of the files concerned in `CHANGED` and `HISTORY` events. It does **not hold the text or the summary of a letter**; so do not put a secret into `--duty`, a slug or the name of a project. The budget: at most 4 an hour and 12 a day for each mailbox, 12 an hour and 40 a day for all together; the same matter is notified 3 times at most (6 hours apart). These are the defaults, and all of them can be changed (see the table below). For each matter the session in charge gets some time first; you are notified only when nobody has acted.
+
+To give one collaborator a channel of its own (another Slack channel for this collaboration, for example):
+
+```bash
+pigeon peers set <alias> --notify '{"webhook": {"kind": "ntfy", "url_file": "~/.config/pigeon/acme-bob.url"}}'
+pigeon sentinel test-notify --peer <alias>
+```
+
+With `--peer` you test the channel of that mailbox, without it the general one. To go back to the general channel: `pigeon peers set <alias> --no-notify`.
+
+### Numbers you can change
+
+They are all in the `sentinel` part of the settings; change one with `pigeon config set sentinel.<name> <value>` (a single number as it is; a list as JSON, for example `pigeon config set sentinel.stale '[60, 240, 2880]'`). It takes effect in the next round; the sentinel need not be restarted. A wrong name or value is refused and not stored.
+
+| Name | Default | Meaning |
+|---|---|---|
+| `poll` | `60` | how many seconds one round takes (`pigeon sentinel ensure --poll N` sets it for once, for trying things out). A finite number above 0 and up to 86400 (one day); `inf`, `nan`, 0, negative and larger values are refused |
+| `stale` | `[30, 120, 1440]` | a letter has not been marked as read for so many minutes: first the session in charge is reminded, after that you are notified |
+| `waiter` | `[15, 60]` | the session in charge is alive, but no `pigeon wait` is running: after so many minutes it is reminded, then you are notified |
+| `owner` | `[5, 60, 1440, 2880, …, 10080]` | a project that should have somebody waiting (it has a duty, `--watch` is set, or it once had a waiter) has nobody watching any more: after so many minutes the first time, the second time, then about once a day, for 7 days at most. It is raised as well when there is no session information at all (then it notifies you directly) |
+| `unpushed` | `[10, 120]` | a letter is committed but cannot be pushed: notify after so many minutes |
+| `grace_attending_human`, `grace_attending_window` | `300`, `900` | while a session is listening (it keeps `pigeon sentinel wait` running, or has just been woken): how many seconds an event may lie there before you are notified; the first for what only a person can decide, the second for what a session can do |
+| `grace_away_human`, `grace_away_window` | `120`, `300` | the same, while no session is listening |
+| `remind_s`, `remind_max` | `21600`, `2` | the seconds between two reminders of the same matter, and how many reminders may follow the first notification |
+| `rate_hour`, `rate_day` | `4`, `12` | how many notifications an hour and a day for each mailbox |
+| `rate_hour_total`, `rate_day_total` | `12`, `40` | for all mailboxes together |
+| `fetch_timeout`, `fetch_fail_limit` | `90`, `30` | how many seconds one `git fetch` may take; after how many failed rounds in a row `FETCH_FAILING` is raised (rounds, not minutes: about 30 minutes at 60 seconds a round) |
+| `sessions_dir` | `~/.claude/sessions` (only if it exists) | the folder where agent sessions register themselves; with `none` the session in charge is not looked for, and every event goes straight to you |
+
+The others (`new_grace_min`, `notify_fail_max`, `listener_fresh_s`, `woken_s`, `listen_poll_s`, `wait_down_s`, `redeliver_s`, `ensure_wait_s`) are internal timings that are better left alone; the full list with the defaults is `Settings` in `pigeon_kit/sentinel_rules.py`.
+
+## 8. It works without an AI agent too
+
+Read "you" wherever it says agent: `pigeon new` to read, `pigeon send` to send, `pigeon wait` in the background (`tmux` or `screen`), and the sentinel notifies you when a letter lies unread.
+
+## 9. From day to day
+
+- Normally there is nothing to do: the sentinel and `pigeon wait` are in the background; when a new letter comes, the `wait` ends and prints `NEW …`, the agent deals with it and starts `wait` again.
+- What you are notified of: a new letter nobody is looking at, a letter that has waited too long, a waiter that is gone, a file that can influence an agent and was changed by the other side, a letter that was not pushed, a remote that cannot be read, **a history that was changed**.
+- Attachments go with the letter, and like the letter they stay in the clones of both sides for good: a finished report, a picture, a script can simply be attached; what is big, is made again and again, or may have to be withdrawn goes somewhere else, with a link in the letter.
+- Once a week, look at `pigeon sentinel status`: is there a mailbox that cannot be read, or a project nobody has taken?
+
+## 10. Several collaborators: keeping them apart
+
+**The aim**: while you work with A, B and C at the same time, (1) none of them sees that the others exist, or what they write; (2) when something happens on one side (a key leaks, an account is stolen, an agent is led astray by a letter), the others are not affected; (3) when one side is noisy (many letters, or down), it does not crowd out the notifications of the others.
+
+### The three layers there are
+
+| Layer | How | Against what | How strong |
+|---|---|---|---|
+| **L1 one repository for each collaborator** | a private repository for each, and each is invited to their own only | seeing the letters and the project names of others | **hard isolation** (GitHub gives access by repository) |
+| **L2 one scoped session for each collaborator** | the handler session runs with `PIGEON_SCOPE=<alias>`: it sees that mailbox only; changing settings, adding and removing mailboxes is refused; attachments and texts may not come out of any mailbox clone by default | an agent that a letter leads to read or send what belongs to somebody else; pasting into the wrong mailbox by mistake | stops carelessness and being led astray; **does not stop a malicious program of the same OS user, nor a process that clears the environment variable on purpose** (see below) |
+| **L3 a home of its own for each** (or even an OS user or a container of its own) | another `PIGEON_HOME`: settings, state, sentinel, notification channel and deny list are all separate. **The clones are not part of that**: `create` and `join` put a clone into `pigeon/<alias>` next to the kit by default, so give each its own `--dir` when you separate homes | settings and state influencing each other; other programs on the same machine | depends on how you separate: homes under the same OS user only keep things tidy (the check that nothing out of a clone is sent does recognise clones of other homes, but the processes can still read each other's files); separate OS users or containers are hard isolation |
+
+Inside, pigeon follows the same principle: the record of read letters, the baseline, `policy.json`, the events, the state of the sentinel and the notification budget of each mailbox are all under `state/<alias>/` and shared with no other; notifications can use separate channels; a mailbox that is broken does not affect how the others are watched.
+A coordinator (a session without a scope) looks only at the metadata of the sentinel's events (alias, project, letter id, how many) and **does not read the letters of any mailbox**.
+
+### What we suggest
+
+- **By default L1 + L2** (cheap, and already in the kit): for each collaborator one repository, one handler session, one alias.
+- The data is particularly sensitive, or you do not trust the environment of a collaborator: **add L3**, an OS user (or a container) of its own that has only that one mailbox.
+- The same person works with you on two projects of different sensitivity: **use two repositories** (one for each project), not two folders in one repository (a collaborator can read all of a repository).
+
+### Other ideas, and why not
+
+| Idea | For it | Against it | Verdict |
+|---|---|---|---|
+| a repository for each (collaborator × project) | the finest isolation; trouble in one project stays there | many repositories, several clones for the other side; a longer `peers` | only when the sensitivity differs |
+| two repositories for each collaborator, each side writes its own (they read mine with a deploy key) | "they cannot change the files I wrote" | personal GitHub accounts have no read-only collaborators, only deploy keys; everything is done twice; pigeon has one clone for each mailbox at present | not for now; when it really has to be tamper-proof, think about your own server (next line) |
+| your own git server (Gitea, gitolite) with access control for each repository and a pre-receive hook | can **enforce** add-only, forbid a force push, give read or write access to each side; leaves an audit trail | you have to run it, and the other side needs an account there | worth it for an organization with many collaborators and audits; otherwise not |
+| one repository, a branch for each collaborator | looks simple | **a branch is not a boundary of access**: a collaborator can read all branches | no |
+| one repository, encrypted with a key for each collaborator | helps when the transport cannot be trusted | file names, times and authors are visible anyway; managing keys and searching become a burden | no (unless the remote itself cannot be trusted) |
+| putting the project and code names of the others into the deny list of this one automatically | keeps you from mentioning B in a letter to A | the list has to be kept up to date | a mailbox can have a deny file of its own already (section 1 above); for now it is kept by hand |
+
+### What isolation does not cover (honestly)
+
+- A GitHub collaborator with **write access can rewrite the history** (force push, changed files). What the kit does about it: it never force pushes; the sentinel raises `HISTORY` and notifies you when the **history was rewritten**, or a **letter or attachment that existed was changed or deleted**. It **detects** this and does not **prevent** it (it compares the state of the branch in two consecutive rounds: what is changed between them and put back by another ordinary commit is not seen); to really prevent it you need your own server, or a paid plan with branch protection.
+- The mailbox repository can be seen on GitHub: the letters, attachments, file names, times, and who wrote what. What has to stay secret must not be sent; encryption is not what this relies on.
+- A scope is an agreement at the level of the process, kept by the environment variable `PIGEON_SCOPE` and checks in the program; it is not isolation by the operating system. In particular: the scope in the environment variable is the ceiling, and `--scope` can only narrow it, never widen or clear it; `send --allow-clone-path` (the flag to send a file out of a mailbox clone after all) is refused outright in a scoped session (exit code 4; a person has to run it in a shell without a scope). Both are covered by tests. It stops carelessness, and agents led astray by a letter; it cannot stop a process that means to get around it (which can clear the environment variable: `env -u PIGEON_SCOPE pigeon …`). To really stop that, use L3 (separate OS users or containers).
+
+## 11. Ending a collaboration, and accidents
+
+**Ending a collaboration**: in this order.
+
+1. Send a last letter that says it is over, and ask for a line that they got it (you can leave this out; whether they have read it cannot be seen on your side). Deal with the letters that are still unread, and mark them as read.
+2. GitHub → repo → Settings → Collaborators, remove them: from then on they can neither read nor write, but the clone they made before is still on their side. If you gave them access to a repository of the kit, take that back too.
+3. Archive every project: `pigeon sentinel registry set <alias>/<project> --status archived`.
+4. Close the handler session of this mailbox, and any `pigeon wait` that is still running.
+5. `pigeon sentinel events`: when there are still events of this mailbox, deal with them, or settle them with `pigeon sentinel ack <alias>#<number>`.
+6. Only at the very end `pigeon peers remove <alias>`: after that the alias no longer exists in your settings, and it is too late to settle anything. `~/pigeon/<alias>` and `~/.config/pigeon/state/<alias>` on your machine and the repository on GitHub are all still there; if you want to delete them, this is the time.
+
+**A key, or something that must not leave your side, was sent**: git keeps history for good, and rewriting it does not take back the copy the other side has cloned already.
+
+1. **Revoke and replace** that key or credential at once (this is the only thing that really helps).
+2. Ask the other side not to use it, and to delete their clone.
+3. If need be, clear the history with `git filter-repo` and force push it (**both sides have to clone again**); but that does not replace step 1.
+4. Add that string to the deny list, so that it does not happen again.
+
+**The other side's account may have been stolen, or a letter looks suspicious**: do not do what it says; ask the person themselves through another channel (a call, a message); if need be, remove the collaborator first and move to a new repository.
+**The sentinel raised `HISTORY`**: stop sending, and tell the handler to stop too. `git log refs/remotes/origin/main` has only the rewritten history, and `git reflog` does not show what was dropped either; look for it like this (`old` and `new` in the event are the two SHAs; do not run `git gc` before this is cleared up):
+
+```bash
+git -C ~/pigeon/<alias> reflog show refs/remotes/origin/main
+git -C ~/pigeon/<alias> log --oneline <new>..<old>
+git -C ~/pigeon/<alias> diff --stat <old> <new>
+git -C ~/pigeon/<alias> show <old>:<path>
+```
+
+The first command: find the line with forced-update; that line is the new one, the line below it the old one. The second lists the commits that were dropped, the third the files that differ, the fourth shows what a changed or deleted file said before.
+
+Ask the person themselves through another channel. Only when it is cleared up, and harmless, `pigeon sentinel ack <alias>#<number>`; the clone follows the new history by itself (the pull of `pigeon new` rebases), you need not reset anything. If it was not them, or you cannot reach them: remove them from the collaborators first, then go on as described above for a stolen account.
+**The kit was changed**: the integrity line of `pigeon doctor` says FAIL (`pigeon verify` lists the differences). Stop using it, move `~/pigeon-kit` away, and install it again as in section 1.

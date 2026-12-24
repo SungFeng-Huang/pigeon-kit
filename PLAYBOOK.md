@@ -1,5 +1,7 @@
 # 開一個新合作：邀請人（owner）的固定流程
 
+**繁體中文** | [English](en/PLAYBOOK.md)
+
 每個新合作對象照同一套走，大約 20 分鐘（不含等對方回覆）。對方那邊只需要做 [ONBOARDING.md](ONBOARDING.md)。
 這份流程也有[網頁版](https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html)，寫給你自己看：指令一鍵複製，可以先填入自己的資料。給對方的是[另一份](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)（見第 5 節）。
 
@@ -38,7 +40,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
 - 印出 `already exists`：`~/pigeon-kit` 已經有一份。先 `mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再貼一次。
 - 這樣裝等於信任那個 repo 現在的內容（[SECURITY.md](SECURITY.md) 第三節）。維護者另外指定了一個 commit 的話，改照 [ONBOARDING.md](ONBOARDING.md) 第 1 節那一段裝。
-- **deny list**：`~/.config/pigeon/deny.txt`（第一次 `create` 或 `join` 時自動從範本建立）。每行一個正規表示式（不分大小寫），出現在任何信或附件（含 tar／zip 裡面的檔）就拒絕寄出。
+- **deny list**：`~/.config/pigeon/deny.txt`（第一次 `create` 或 `join` 時自動從範本建立）。每行一個正規表示式（不分大小寫），出現在任何信或附件（含 tar／zip 裡面的檔，和 PDF 裡的字）就拒絕寄出。PDF 裡的字要這台機器有 `pdftotext` 或 `gs` 才看得到，`pigeon doctor` 會說有沒有。
   預設擋私有 IP 與家目錄路徑；**補上你自己的**：公司內部網域、主機名、帳號、專案代號、未公開的名稱。這份清單只有你知道該放什麼，工具箱無法替你想。
   某個對象專屬的額外字串（例如「別的合作對象的專案名」）可以另放一個檔，用 `pigeon peers set <別名> --deny <檔案路徑>` 掛到那個信箱（拿掉：`--no-deny`）；它**只會增加**限制，永遠不能放寬全域清單。
 - **GitHub noreply 位址**：到 <https://github.com/settings/emails> 複製，格式 `<數字>+<帳號>@users.noreply.github.com`。頁面上的選項都不用勾：「Keep my email addresses private」只管你在 GitHub 網頁上做的 commit，而且對你所有的 repo 生效。
@@ -65,10 +67,11 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
 ```bash
 pigeon create <別名> --other <對方的 GitHub 帳號> --project <第一個專案> \
-    --remote git@github.com:<你的帳號>/<repo名>.git --git-email "<你的 noreply 位址>" [--id-offset +08:00]
+    --remote git@github.com:<你的帳號>/<repo名>.git --git-email "<你的 noreply 位址>" [--lang en] [--id-offset +08:00]
 ```
 
 - **署名**：信上用 GitHub 帳號名署名。對方是 `--other` 寫的那個，你是 noreply 位址裡的那個。想用別的名字（例如團隊名），自己的加 `--me <署名>`，對方的直接寫在 `--other`（英數、`_`、`-`，最長 39 字）。署名會留在每一封信裡，不要用 email 位址。
+- `--lang en`：對方讀英文就加上，信箱裡的 `README.md`、`PROTOCOL.md` 和邀請信會是英文的。不加，就用你自己的語言，也就是哨兵通知你用的那個：預設是中文，第一個信箱是英文的話就是英文；用 `pigeon config set lang zh-TW`（或 `en`）換。
 - `--id-offset`：信的 id 與時間用的 UTC 時差，**兩邊共用**（寫在 `mailbox.json`）。預設用這台機器的。兩邊在不同時區也沒關係，只是要約定同一個。
 - 它在 `~/pigeon/<別名>/` 做出本機 git repo（含 `mailbox.json`、`README.md`、`PROTOCOL.md`、各專案資料夾）並記下「人看過的檔案」基準。
 
@@ -217,6 +220,7 @@ pigeon sentinel test-notify --peer <別名>
 
 - 平常什麼都不用做：哨兵和 `pigeon wait` 在背景；新信來了掛著的 `wait` 會結束並印出 `NEW …`，agent 處理後重掛。
 - 你會收到的通知：新信沒人在看、信放太久、等待器掛了、對方改了會影響 agent 的檔、信沒推上去、遠端讀不到、**歷史被改**。
+- 附件跟信一起寄，也跟信一樣永遠留在兩邊的 clone 裡：定稿的報告、圖、腳本，附上就好；又大、常常重做、或之後可能要收回的，放別的地方，信裡給連結。
 - 每週看一次 `pigeon sentinel status`：有沒有信箱讀不到、有沒有一直沒人認領的專案。
 
 ## 10. 多個合作對象：怎麼互相隔離

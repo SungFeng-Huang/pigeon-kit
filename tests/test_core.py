@@ -4,12 +4,14 @@ Run:  python3 -B tests/test_core.py        (from the kit directory; standard lib
 """
 from __future__ import annotations
 
+import bz2
 import contextlib
 import datetime
 import errno
 import gzip
 import io
 import json
+import lzma
 import os
 import re
 import shutil
@@ -21,6 +23,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -114,6 +117,38 @@ class LetterTests(unittest.TestCase):
             self.assertIn(p, got)
         for p in ('p/files/run.sh', 'p/outbox/20261201-0000_a.md', 'p/files/data.tar.gz', 'notes.txt'):
             self.assertNotIn(p, got)
+
+
+def small_pdf(*pages):
+    """A PDF with one line of text on each page, compressed as every program that writes PDF files does it."""
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>',
+               b'<< /Type /Pages /Count %d /Kids [%s] >>' % (len(pages), b' '.join(b'%d 0 R' % (4 + 2 * i) for i in range(len(pages)))),
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    for i, words in enumerate(pages):
+        stream = zlib.compress(b'BT /F1 12 Tf 72 700 Td (%s) Tj ET' % words.encode('ascii'))
+        objects.append(b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R '
+                       b'/Resources << /Font << /F1 3 0 R >> >> >>' % (5 + 2 * i))
+        objects.append(b'<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream' % (len(stream), stream))
+    out, where = b'%PDF-1.4\n', []
+    for n, body in enumerate(objects, start=1):
+        where.append(len(out))
+        out += b'%d 0 obj\n%s\nendobj\n' % (n, body)
+    table = b''.join(b'%010d 00000 n \n' % at for at in where)
+    return out + (b'xref\n0 %d\n0000000000 65535 f \n%strailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n'
+                  % (len(where) + 1, table, len(where) + 1, len(out)))
+
+
+@contextlib.contextmanager
+def pdf_programs(folder, **scripts):
+    """On PATH there is nothing but these programs (name -> what its shell script does)."""
+    folder.mkdir(exist_ok=True)
+    for name, does in scripts.items():
+        (folder / name).write_text('#!/bin/sh\n%s\n' % does, encoding='utf-8')
+        (folder / name).chmod(0o755)
+    guard._pdf_seen.clear()
+    with mock.patch.dict(os.environ, PATH=str(folder)):
+        yield
+    guard._pdf_seen.clear()
 
 
 class GuardTests(unittest.TestCase):
@@ -319,8 +354,249 @@ class GuardTests(unittest.TestCase):
         with zipfile.ZipFile(str(z), 'w') as zf:
             zf.writestr('a/readme.txt', 'about SECRET-CODENAME\n')
         self.assertEqual(self.kinds(str(z), d), ['deny'])
-        broken = self.f('broken.tar.gz', b'not a tarball')
-        self.assertEqual(self.kinds(broken), ['scan'])                 # what we cannot look into is not sent
+        for name, data in (('broken.tar.gz', b'not a tarball'), ('broken.zip', b'not a zip file'), ('cut-off.docx', z.read_bytes()[:60])):
+            self.assertEqual(self.kinds(self.f(name, data)), ['scan'], name)       # what we cannot look into is not sent
+
+    def test_an_office_file_is_looked_into_like_the_zip_it_is(self):
+        d = self.deny(r'secret-codename')
+        for name in ('report.docx', 'talk.pptx', 'numbers.xlsx', 'without-extension'):
+            for words, want in (('about Secret-Codename', ['deny']), ('nothing here', [])):
+                with self.subTest(name=name, words=words):
+                    z = self.d / name
+                    with zipfile.ZipFile(str(z), 'w', zipfile.ZIP_DEFLATED) as zf:
+                        zf.writestr('word/document.xml', '<w:document>%s<w:t>%s</w:t></w:document>' % ('<w:p/>' * 500, words))
+                    self.assertEqual(self.kinds(str(z), d), want)
+
+    def test_the_words_of_an_office_file_are_what_a_reader_sees(self):
+        """Word cuts a word in pieces wherever somebody has edited it, and `&` is written `&amp;` in all of them. Two paragraphs
+        are two lines all the same, and so are two cells: a pattern must not match what nobody can read there."""
+        d = self.deny(r'R&D-Codename', r'^north star$', r'onetwo')
+        cases = (
+            ('an entity', 'word/document.xml', '<w:p><w:r><w:t>the R&amp;D-codename</w:t></w:r></w:p>', ['deny']),
+            ('two runs', 'word/document.xml', '<w:p><w:r><w:t>R&amp;D-co</w:t></w:r><w:proofErr w:type="spellStart"/><w:r><w:rPr><w:b/>'
+                                              '</w:rPr><w:t>dename</w:t></w:r></w:p>', ['deny']),
+            ('a whole paragraph', 'word/document.xml', '<w:p><w:r><w:t>first</w:t></w:r></w:p><w:p><w:r><w:t>north </w:t></w:r><w:r><w:t>star'
+                                                       '</w:t></w:r></w:p>', ['deny']),
+            ('two paragraphs', 'word/document.xml', '<w:p><w:t>one</w:t></w:p><w:p><w:t>two</w:t></w:p>', []),
+            ('two lines', 'word/document.xml', '<w:p><w:t>one</w:t><w:br/><w:t>two</w:t></w:p>', []),
+            ('a slide', 'ppt/slides/slide1.xml', '<a:p><a:r><a:t>R&amp;D-</a:t></a:r><a:r><a:t>codename</a:t></a:r></a:p>', ['deny']),
+            ('a sheet', 'xl/sharedStrings.xml', '<si><r><t>R&amp;D-code</t></r><r><t>name</t></r></si>', ['deny']),
+            ('two cells', 'xl/sharedStrings.xml', '<si><t>one</t></si><si><t>two</t></si>', []),
+            ('an open document', 'content.xml', '<text:p>R&amp;D-<text:span text:style-name="T1">codename</text:span></text:p>', ['deny']),
+            ('a link', 'word/_rels/document.xml.rels', '<Relationship Target="https://example.com/onetwo"/>', ['deny']),
+            ('a link with an entity', 'word/_rels/document.xml.rels', '<Relationship Target="https://example.com/?a=1&amp;b=R&amp;D-codename"/>',
+             ['deny']),
+            ('the name of a sheet', 'xl/workbook.xml', '<sheets><sheet name="R&amp;D-codename" sheetId="1"/></sheets>', ['deny']),
+            ('two values of a chart', 'xl/charts/chart1.xml', '<c:pt><c:v>one</c:v></c:pt><c:pt><c:v>two</c:v></c:pt>', []),
+            ('a space that LibreOffice counted', 'content.xml', '<text:p>north<text:s/>star</text:p>', ['deny']),
+            ('and it keeps two words apart', 'content.xml', '<text:p>one<text:s text:c="2"/>two</text:p>', []),
+            ('a hyphen that ends no line', 'word/document.xml', '<w:p><w:t>R&amp;D</w:t><w:noBreakHyphen/><w:t>codename</w:t></w:p>', ['deny']),
+            # what was deleted while changes were tracked is in the file; Word shows the line with it, or without it
+            ('a letter deleted', 'word/document.xml', '<w:p><w:t>R&amp;D-co</w:t><w:del w:id="1"><w:delText>x</w:delText></w:del><w:t>dename</w:t>'
+                                                      '</w:p>', ['deny']),
+            ('a part of it deleted', 'word/document.xml', '<w:p><w:t>R&amp;D-co</w:t><w:del w:id="1"><w:delText>dename</w:delText></w:del></w:p>',
+             ['deny']),
+            ('a name in a tag', 'docProps/core.xml', '<cp:coreProperties name="onetwo"><dc:creator>x</dc:creator></cp:coreProperties>', ['deny']),
+            ('a key', 'word/document.xml', '<w:p><w:t>%s</w:t><w:t>%s</w:t></w:p>' % (KEY_GH[:12], KEY_GH[12:]), ['key']),
+            # both are said: a human may let the words go out (--allow-internal), and has to know that a key goes with them
+            ('words, and a key in a tag', 'word/document.xml', '<w:p><w:t>onetwo</w:t><w:docPr descr="%s"/></w:p>' % KEY_GH, ['deny', 'key']),
+            ('a key, and a name in a tag', 'word/document.xml', '<w:p><w:t>%s</w:t><w:docPr descr="onetwo"/></w:p>' % KEY_GH, ['deny', 'key']))
+        for what, member, xml, want in cases:
+            for chunk in (1 << 20, 41):                                         # (the pieces a big file is read in)
+                with self.subTest(what=what, chunk=chunk), mock.patch.object(guard, 'CHUNK', chunk):
+                    path = str(self.d / 'a.docx')
+                    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as zf:
+                        zf.writestr(member, '<?xml version="1.0"?>\n<x>%s</x>' % xml)
+                    self.assertEqual(self.kinds(path, d), want)
+
+    def test_the_bytes_of_a_file_count_whatever_it_is(self):
+        """What is found inside comes on top of what stands in the file itself: a line in front of a zip file, the name that a
+        compressed file keeps of the file it was made from, the author of a PDF."""
+        d = self.deny(r'secret-codename')
+        tool = self.f('tool.pyz', '#!/opt/secret-codename/bin/python3\n')
+        with zipfile.ZipFile(tool, 'a') as zf:
+            zf.writestr('__main__.py', 'print(1)')
+        self.assertTrue(zipfile.is_zipfile(tool))
+        self.assertEqual(self.kinds(tool, d), ['deny'])
+        with open(str(self.d / 'log.gz'), 'wb') as raw, gzip.GzipFile('Secret-Codename.txt', 'wb', fileobj=raw) as fh:
+            fh.write(b'fine')
+        self.assertEqual(self.kinds(str(self.d / 'log.gz'), d), ['deny'])
+        with pdf_programs(self.d / 'bin', pdftotext='echo fine > "$5"'):
+            self.assertEqual(self.kinds(self.f('a.pdf', small_pdf('one') + b'\n% /Author (Secret-Codename)\n'), d), ['deny'])
+
+    def test_one_compressed_file_is_looked_into(self):
+        d = self.deny(r'secret-codename')
+        for ext, opener in (('gz', gzip.open), ('bz2', bz2.open), ('xz', lzma.open)):
+            for words, want in (('about Secret-Codename', ['deny']), ('nothing here', [])):
+                with self.subTest(ext=ext, words=words):
+                    path = str(self.d / ('run.log.' + ext))
+                    with opener(path, 'wb') as fh:
+                        fh.write(b'line\n' * 5000 + words.encode() + b'\n')
+                    self.assertEqual(self.kinds(path, d), want)
+            self.assertEqual(self.kinds(self.f('broken.' + ext, b'not compressed')), ['scan'])
+
+    def test_more_than_the_limit_out_of_a_compressed_file_is_not_sent(self):
+        with tarfile.open(str(self.d / 'a.tar.gz'), 'w:gz') as tf:
+            info = tarfile.TarInfo('big')
+            info.size = 5000
+            tf.addfile(info, io.BytesIO(b'x' * 5000))
+        with zipfile.ZipFile(str(self.d / 'a.zip'), 'w', zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr('big', b'x' * 5000)
+        with gzip.open(str(self.d / 'a.gz'), 'wb') as fh:
+            fh.write(b'x' * 5000)
+        for limit, want in ((4999, ['scan']), (5000, [])):
+            with mock.patch.object(guard, 'ARCHIVE_SCAN_LIMIT', limit):
+                for name in ('a.tar.gz', 'a.zip', 'a.gz'):
+                    with self.subTest(name=name, limit=limit):
+                        found = guard.scan_file(str(self.d / name), None, 10_000_000)
+                        self.assertEqual([x.kind for x in found], want)
+                        self.assertTrue(all('too large to scan inside' in x.msg for x in found))
+
+    def test_what_was_not_opened_is_said(self):
+        """A packed file in an archive, and a file of a kind that is not opened: `send` goes on, and names them. (The check of the
+        other files is not touched by that.) What such a file is, its first bytes say: a .jar is a zip file, whatever its name.
+        And so does its name: a program that unpacks it may stand in front of a zip file."""
+        d = self.deny(r'secret-codename')
+        packed = {kind: begins[0] for kind, begins in guard.PACKED.items()}
+        inner = [('a/report', packed['.pdf']), ('tool.JAR', packed['.zip']), ('old.tar.gz', packed['.gz']), ('plain.tar', b'any'),
+                 ('cut-off.pdf', b''), ('fast', bz2.compress(b'fine', 1)), ('installer.zip', b'#!/bin/sh\n' + packed['.zip']),
+                 ('notes.txt', b'fine'), ('a.zip.txt', b'about a zip file'),
+                 ('empty', b'')]
+        with tarfile.open(str(self.d / 'a.tar.gz'), 'w:gz') as tf:
+            tf.addfile(tarfile.TarInfo('folder.zip/'), None)
+            for name, data in inner:
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+        with zipfile.ZipFile(str(self.d / 'a.zip'), 'w') as zf:
+            for name, data in inner:
+                zf.writestr(name, data)
+            zf.writestr('a/folder.zip/', b'')
+        for name in ('a.tar.gz', 'a.zip'):
+            with self.subTest(name=name):
+                self.assertEqual([tuple(x) for x in guard.scan_file(str(self.d / name), d, 10_000_000)], [
+                    ('note', '%s: what is in a/report, tool.JAR, old.tar.gz and 4 more was not checked (only one level is '
+                             'opened)' % name)])
+        with zipfile.ZipFile(str(self.d / 'b.zip'), 'w') as zf:
+            zf.writestr('one.pdf', packed['.pdf'])
+            zf.writestr('two.txt', 'about secret-codename')
+        self.assertEqual(self.kinds(str(self.d / 'b.zip'), d), ['deny', 'note'])
+        for name, data in (('a.7z', packed['.7z']), ('a.rar', packed['.rar']), ('log.ZST', packed['.zst']), ('old.xls', packed['.doc']),
+                           ('with-a-password.docx', packed['.doc']), ('picture.svgz', packed['.gz'])):
+            with self.subTest(name=name):
+                note = ('note', '%s: what is inside was not checked (files of this kind are not opened)' % name)
+                self.assertEqual([tuple(x) for x in guard.scan_file(self.f(name, data + b'??'), d, 10_000_000)], [note])
+                self.assertEqual([tuple(x) for x in guard.scan_file(self.f(name, data + b'secret-codename'), d, 10_000_000)][1:], [note])
+        for name, inside in (('report.pdf.gz', 'report.pdf'), ('more.BZ2', 'more'), ('old.tar.xz.xz', 'old.tar.xz')):
+            with guard.UNPACK[name[name.rindex('.'):].lower()](str(self.d / name), 'wb') as fh:
+                fh.write(packed['.zip'] + b'about secret-codename' * 50)
+            with self.subTest(name=name):
+                self.assertEqual([tuple(x) for x in guard.scan_file(str(self.d / name), d, 10_000_000)], [
+                    ('deny', '%s:%s: 1 line(s) match your deny list (line 1)' % (name, inside)),
+                    ('note', '%s: what is in %s was not checked (only one level is opened)' % (name, inside))])
+        with gzip.open(str(self.d / 'log.txt.gz'), 'wb') as fh:
+            fh.write(b'fine')
+        self.assertEqual(self.kinds(str(self.d / 'log.txt.gz'), d), [])
+        self.assertEqual(self.kinds(self.f('plain.txt', 'fine'), d), [])
+        for text in ('7z is a kind of archive', 'BZhang wrote this', 'PK, Rar! and the others'):
+            self.assertEqual(self.kinds(self.f('names.txt', text), d), [])
+
+    def test_the_text_of_a_pdf_is_looked_at_page_by_page(self):
+        d = self.deny(r'secret-codename')
+        pdf = self.f('report.pdf', small_pdf('one', 'two'))
+        with pdf_programs(self.d / 'bin', pdftotext="printf 'one\\f\\nabout Secret-Codename\\nand again Secret-Codename\\f%s\\f' '" + KEY_GH
+                                                    + "' > \"$5\""):
+            found = guard.scan_file(pdf, d, 10_000_000)
+            self.assertEqual([(x.kind, x.msg) for x in found],
+                             [('key', 'report.pdf: the text on 1 page(s) holds what looks like a key or token (page 3)'),
+                              ('deny', 'report.pdf: the text on 1 page(s) matches your deny list (page 2)')])
+            attached = io.BytesIO()
+            with zipfile.ZipFile(attached, 'w') as zf:
+                zf.writestr('notes.txt', b'fine')
+            for name, data in (('no-extension', small_pdf('one', 'two')),                                   # by what it is
+                               ('later.pdf', b'\n' + small_pdf('one', 'two')),                              # by its name
+                               ('with-a-zip.pdf', small_pdf('one', 'two') + attached.getvalue())):          # not a zip file
+                with self.subTest(name=name):
+                    self.assertEqual(self.kinds(self.f(name, data), d), ['deny', 'key'])
+            self.assertTrue(zipfile.is_zipfile(str(self.d / 'with-a-zip.pdf')))
+        with pdf_programs(self.d / 'bin2', gs="for n in 1 2 3 4 5 6 7 8 9 10 11; do echo secret-codename > $n; done"):
+            found = guard.scan_file(pdf, d, 10_000_000)                       # one file for each page, in the order of the numbers
+            self.assertEqual([x.msg for x in found], ['report.pdf: the text on 11 page(s) matches your deny list (page 1, 2, 3, 4, 5, ...)'])
+        with pdf_programs(self.d / 'bin3', gs='echo fine > 1'):
+            self.assertEqual(guard.scan_file(pdf, d, 10_000_000), [])
+
+    def test_a_pdf_that_cannot_be_read_is_said_to_be_unchecked(self):
+        pdf = self.f('report.pdf', small_pdf('one'))
+        for what, programs, says in (
+                ('no program', {}, 'neither `pdftotext` (poppler) nor `gs` (Ghostscript) is installed'),
+                ('both fail', {'pdftotext': 'exit 1', 'gs': 'echo half > 1; exit 1'}, 'could not be read'),
+                ('it takes too long', {'gs': 'while :; do :; done'}, 'could not be read'),
+                ('a scan', {'pdftotext': "printf '\\f \\n\\f' > \"$5\""}, 'no text was found in it')):
+            with self.subTest(what=what), pdf_programs(self.d / what.replace(' ', '-'), **programs), \
+                    mock.patch.object(guard, 'PDF_TIMEOUT_S', 1):
+                found = guard.scan_file(pdf, None, 10_000_000)
+                self.assertEqual([x.kind for x in found], ['note'])
+                self.assertIn('report.pdf: what is written in this PDF was not checked (', found[0].msg)
+                self.assertIn(says, found[0].msg)
+        with pdf_programs(self.d / 'one-of-two', pdftotext='exit 1', gs='echo secret-codename > 1'):          # the other one can
+            self.assertEqual(self.kinds(pdf, self.deny('secret-codename')), ['deny'])
+
+    def test_the_pages_of_a_pdf_that_have_no_text_are_named(self):
+        """A report with one scanned page among the others: what is on that page nobody has read."""
+        d, pdf = self.deny('secret-codename'), self.f('report.pdf', small_pdf('one'))
+        note = 'report.pdf: what is on page %s of this PDF was not checked (no text was found there: a scan, a picture, or nothing at all)'
+        for what, programs, pages, want in (
+                ('form feeds', {'pdftotext': "printf 'one\\f \\n\\fthree\\f' > \"$5\""}, '2', []),
+                ('the last page', {'pdftotext': "printf 'one\\ftwo\\f\\f' > \"$5\""}, '3', []),
+                ('one file for each page', {'gs': 'echo one > 1; : > 2; echo secret-codename > 3; : > 4'}, '2, 4', ['deny']),
+                ('many', {'gs': 'for n in 1 2 3 4 5 6 7; do : > $n; done; echo eight > 8'}, '1, 2, 3, 4, 5, ...', [])):
+            with self.subTest(what=what), pdf_programs(self.d / what.replace(' ', '-'), **programs):
+                found = guard.scan_file(pdf, d, 10_000_000)
+                self.assertEqual([x.kind for x in found], ['note'] + want)
+                self.assertEqual(found[0].msg, note % pages)
+
+    def test_a_program_that_reads_a_pdf_is_stopped_when_it_writes_too_much_or_takes_too_long(self):
+        """A small PDF can hold more text than the disk has room for. The program is stopped, nothing of it stays behind, and what
+        was in the file counts as not looked at."""
+        pdf, temp, pid = self.f('report.pdf', small_pdf('one')), self.d / 'temp', self.d / 'pid'
+        temp.mkdir()
+        for what, does, limits in (
+                ('writes for ever', 'while :; do echo 0123456789012345678901234567890123456789 >> 1; done', {}),
+                ('has written too much', 'echo 0123456789 > 1', {'PDF_TEXT_LIMIT': 10}),
+                ('never ends', 'while :; do :; done', {'PDF_TIMEOUT_S': 1})):
+            with self.subTest(what=what), pdf_programs(self.d / what.replace(' ', '-'), gs='echo $$ > "%s"; %s' % (pid, does)), \
+                    mock.patch.object(tempfile, 'tempdir', str(temp)), \
+                    mock.patch.multiple(guard, **dict({'PDF_TEXT_LIMIT': 100_000, 'PDF_TIMEOUT_S': 60}, **limits)):
+                started = time.monotonic()
+                found = guard.scan_file(pdf, None, 10_000_000)
+                self.assertLess(time.monotonic() - started, 30)
+                self.assertEqual([x.kind for x in found], ['note'])
+                self.assertIn('very long?', found[0].msg)
+                self.assertEqual(os.listdir(str(temp)), [])
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid.read_text()), 0)
+
+    def test_the_same_pdf_is_read_once(self):
+        data = small_pdf('one')
+        with pdf_programs(self.d / 'bin', pdftotext='echo run >> "%s"; echo fine > "$5"' % (self.d / 'runs')):
+            for name in ('a.pdf', 'b.pdf', 'a.pdf'):
+                self.assertEqual(self.kinds(self.f(name, data)), [])
+            self.assertEqual((self.d / 'runs').read_text(), 'run\n')
+            self.assertEqual(self.kinds(self.f('a.pdf', small_pdf('two'))), [])                # another file is another file
+            self.assertEqual((self.d / 'runs').read_text(), 'run\nrun\n')
+
+    @unittest.skipUnless(guard.pdf_readers(), 'no program that reads PDF files here')
+    def test_a_real_pdf_with_the_programs_that_are_installed_here(self):
+        """Every program of the list that is here, one at a time: the bytes of the file say nothing, its text does."""
+        data = small_pdf('nothing here', 'about Secret-Codename')
+        self.assertNotIn(b'odename', data)
+        d = self.deny(r'secret-codename')
+        for program, args in guard.pdf_readers():
+            with self.subTest(program=program), mock.patch.object(guard, 'pdf_readers', lambda: [(program, args)]):
+                guard._pdf_seen.clear()
+                found = guard.scan_file(self.f('report.pdf', data), d, 10_000_000)
+                self.assertEqual([x.msg for x in found], ['report.pdf: the text on 1 page(s) matches your deny list (page 2)'])
+        guard._pdf_seen.clear()
 
     def test_match_across_a_long_line(self):
         blob = b'A' * (5 * 1024 * 1024) + KEY_GH.encode() + b'B' * 100          # one 5 MB "line", key beyond 4 MB
@@ -470,7 +746,7 @@ class FlowTests(MailboxCase):
         blocked('摘要：相對路徑\n', 'relative/file.txt', expect='absolute')
         blocked('摘要：不存在\n', '/nonexistent/file.txt', expect='not a file')
         spaced = self.alice.write('has space.txt', 'x')
-        blocked('摘要：空白\n', spaced, expect='use letters, digits')
+        blocked('摘要：空白\n', spaced, expect='use English letters, digits')
 
     def test_allow_internal_overrides_only_the_deny_list(self):
         self.make_mailbox()
@@ -506,6 +782,45 @@ class FlowTests(MailboxCase):
         self.assertEqual(code, 1)
         self.assertIn('different file named data.txt', e)
         self.assertEqual(git(self.alice.box, 'status', '--porcelain'), '')
+
+    def test_a_pdf_whose_text_matches_the_deny_list_is_not_sent(self):
+        self.make_mailbox()
+        with open(str(self.alice.home / 'deny.txt'), 'a', encoding='utf-8') as fh:
+            fh.write('secret-codename\n')
+        body = self.alice.write('b.md', '摘要：報告\n')
+        pdf = self.alice.root / 'report.pdf'
+        pdf.write_bytes(small_pdf('one'))
+        real, tools = os.environ['PATH'], self.tmp / 'tools'
+        tools.mkdir()
+
+        def reader(does):
+            (tools / 'pdftotext').write_text('#!/bin/sh\n%s\n' % does, encoding='utf-8')
+            (tools / 'pdftotext').chmod(0o755)
+            guard._pdf_seen.clear()
+        with mock.patch.dict(os.environ, PATH=str(tools) + os.pathsep + real):
+            reader('echo about Secret-Codename > "$5"')
+            code, o, e = self.alice.run('send', 'demo/hello', 'report', '-', body, str(pdf))
+            self.assertEqual((code, o), (1, ''))
+            self.assertIn('report.pdf: the text on 1 page(s) matches your deny list (page 1)', e)
+            self.assertFalse((self.alice.box / 'hello' / 'files' / 'report.pdf').exists())
+            reader('echo fine > "$5"')
+            code, o, e = self.alice.run('send', 'demo/hello', 'report', '-', body, str(pdf))
+            self.assertEqual((code, e), (0, ''))
+            reader('exit 1')                                 # cannot be read: sent, and said, once
+            with mock.patch.object(guard, 'PDF_READERS', guard.PDF_READERS[:1]):
+                pdf.write_bytes(small_pdf('another one'))
+                again = self.alice.root / 'report-2.pdf'
+                again.write_bytes(pdf.read_bytes())
+                code, o, e = self.alice.run('send', 'demo/hello', 'report-2', '-', body, str(again))
+                self.assertEqual(code, 0, e)
+                self.assertEqual(e, 'note: report-2.pdf: what is written in this PDF was not checked (it could not be read: is it '
+                                    'encrypted, broken or very long?)\n')
+                self.assertIn('read with %s' % (tools / 'pdftotext'), self.alice.ok('doctor'))
+        guard._pdf_seen.clear()
+        with mock.patch.object(guard, 'PDF_READERS', ()):
+            self.assertIn('info text in PDF attachments: not checked', self.alice.ok('doctor'))
+        git(self.bob.box, 'pull', '-q')
+        self.assertEqual((self.bob.box / 'hello' / 'files' / 'report-2.pdf').read_bytes(), small_pdf('another one'))
 
     def test_peers_set_max_bytes(self):
         self.make_mailbox()
@@ -1325,6 +1640,170 @@ class SignatureTests(MailboxCase):
         self.assertEqual([cli.side_of(n, 'Acme', 'bob') for n in ('Acme', 'ACME', 'bob', 'Bob', 'eve', '')],
                          ['owner', 'owner', 'guest', 'guest', None, None])
         self.assertEqual([cli.side_of(n, 'bob', 'Bob') for n in ('bob', 'Bob', 'BOB')], ['owner', 'guest', None])   # not guessed
+
+
+class LanguageTests(MailboxCase):
+    """A mailbox has the language it was made in: its README.md, its PROTOCOL.md and its invitation. Each side has one of its own for
+    what only it reads (its notifications, the notes in its deny list): that of the first mailbox, until it is changed."""
+
+    CHINESE = re.compile('[\u4e00-\u9fff]')
+
+    @staticmethod
+    def own(who):
+        return load_config(str(who.home)).lang
+
+    def papers(self, box):
+        """(the heading of the README, the language of the PROTOCOL, the entry in mailbox.json) of a clone."""
+        protocol = (box / 'PROTOCOL.md').read_bytes()
+        lang, = (lang for lang, folder in (('zh-TW', KIT), ('en', KIT / 'en')) if (folder / 'PROTOCOL.md').read_bytes() == protocol)
+        return ((box / 'README.md').read_text(encoding='utf-8').splitlines()[0], lang,
+                json.loads((box / 'mailbox.json').read_text(encoding='utf-8')).get('lang', '(none)'))
+
+    def invitation(self, alias, *more):
+        return self.alice.ok('invite', alias, '--project', 'hello', '--kit-url', 'https://example.invalid/pigeon-kit.git',
+                             '--kit-commit', 'ab' * 20, *more)
+
+    def another(self, alias, *more):
+        """Another mailbox of alice's; returns its clone."""
+        box = self.tmp / alias
+        self.alice.ok('create', alias, '--me', 'alice', '--other', 'carol', '--dir', str(box), '--project', 'hello',
+                      '--git-email', 'alice@example.invalid', *more)
+        return box
+
+    def test_a_mailbox_made_in_english_is_english_for_both_sides(self):
+        self.make_mailbox(lang='en')                                                      # (and bob's join does not stop)
+        for who in (self.alice, self.bob):
+            self.assertEqual(self.papers(who.box), ('# Mailbox: alice \u21c4 bob', 'en', 'en'))
+            self.assertEqual(self.own(who), 'en')
+            self.assertEqual((who.home / 'deny.txt').read_bytes(), (KIT / 'en' / 'templates' / 'deny.example.txt').read_bytes())
+        self.assertNotRegex(self.invitation('demo'), self.CHINESE)
+        self.assertRegex(self.invitation('demo', '--lang', 'zh-TW'), self.CHINESE)        # one print in the other language
+        self.bob.ok('send', 'demo/hello', 'hi', '-', self.bob.write('letter.md', 'Summary: got it\n'))
+        self.assertIn('NEW demo/hello', self.alice.ok('new'))
+
+    def test_a_mailbox_made_without_a_word_about_it_is_what_it_always_was(self):
+        """In Chinese, and without an entry in mailbox.json: a kit from before there was a choice joins it without a stop."""
+        self.make_mailbox()
+        for who in (self.alice, self.bob):
+            self.assertEqual(self.papers(who.box), ('# \u4fe1\u7bb1\uff1aalice \u21c4 bob', 'zh-TW', '(none)'))
+            self.assertEqual(self.own(who), 'zh-TW')
+            self.assertEqual((who.home / 'deny.txt').read_bytes(), (KIT / 'templates' / 'deny.example.txt').read_bytes())
+        self.assertRegex(self.invitation('demo'), self.CHINESE)
+        self.assertNotRegex(self.invitation('demo', '--lang', 'en'), self.CHINESE)
+
+    def test_an_invitation_in_another_language_than_the_mailbox_has_that_language_in_its_commands(self):
+        """Whoever is invited in English reads English: without the option, their notifications would follow the mailbox."""
+        self.make_mailbox()
+        english = self.invitation('demo', '--lang', 'en')
+        self.assertIn(' --alias demo --me bob --lang en --git-email "<', english)                         # the line to paste
+        self.assertIn('`--alias demo --me bob --lang en`', english)                                       # and the one for an agent
+        for text in (self.invitation('demo'), self.invitation('demo', '--lang', 'zh-TW')):
+            self.assertIn(' --alias demo --me bob --git-email "<', text)
+            self.assertIn('`--alias demo --me bob`', text)
+            self.assertNotIn('--lang', text)
+        self.another('second', '--lang', 'en')
+        self.assertIn('`--alias second --me carol --lang zh-TW`', self.invitation('second', '--lang', 'zh-TW'))
+        self.assertNotIn('--lang', self.invitation('second'))
+
+    def test_a_clone_that_is_registered_by_hand_counts_as_the_first_mailbox_too(self):
+        self.make_mailbox(lang='en')
+        for alias, chosen, want in (('bare', None, 'en'), ('chosen', 'zh-TW', 'zh-TW')):
+            home = Party(self.tmp, alias)
+            if chosen:
+                home.ok('config', 'set', 'lang', chosen)
+            home.ok('peers', 'add', 'demo', '--clone', str(self.bob.box), '--me', 'bob', '--other', 'alice', '--role', 'guest')
+            self.assertEqual(self.own(home), want)
+        old = self.tmp / 'no-manifest'
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(old)], check=True)
+        home = Party(self.tmp, 'other')
+        home.ok('peers', 'add', 'demo', '--clone', str(old), '--me', 'bob', '--other', 'alice', '--role', 'guest')
+        self.assertIsNone(self.own(home))                                                 # nothing to go by: not chosen
+
+    def test_a_later_mailbox_does_not_change_my_own_language(self):
+        """One collaborator reads English, the next one Chinese: what I read myself stays as it is."""
+        self.make_mailbox()
+        self.assertEqual(self.papers(self.another('second', '--lang', 'en'))[1:], ('en', 'en'))
+        self.assertEqual(self.own(self.alice), 'zh-TW')
+        self.assertNotRegex(self.invitation('second'), self.CHINESE)                      # each in the language of its mailbox
+        self.assertRegex(self.invitation('demo'), self.CHINESE)
+        self.alice.ok('config', 'set', 'lang', 'en')                                      # my own, and that of the mailboxes from now on
+        self.assertEqual((self.own(self.alice), self.papers(self.another('third'))[1:]), ('en', ('en', 'en')))
+        self.assertEqual(self.papers(self.another('fourth', '--lang', 'zh-TW'))[1:], ('zh-TW', '(none)'))
+        self.assertEqual(self.own(self.alice), 'en')
+        self.assertRegex(self.invitation('demo'), self.CHINESE)                           # the first one is still what it was
+
+    def test_whoever_joins_can_choose_another_language_for_themselves(self):
+        self.make_mailbox(lang='en')
+        carol = Party(self.tmp, 'carol')
+        carol.ok('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(carol.box), '--git-email', 'c@example.invalid',
+                 '--lang', 'zh-TW')
+        self.assertEqual((self.own(carol), self.papers(carol.box)[1]), ('zh-TW', 'en'))
+        code, o, e = carol.run('config', 'set', 'lang', 'fr')
+        self.assertEqual(code, 1)
+        self.assertIn('lang must be one of zh-TW, en', e)
+        self.assertEqual(self.own(carol), 'zh-TW')
+
+    def test_a_config_that_names_no_language_or_an_unknown_one_reads_as_not_chosen(self):
+        self.make_mailbox(lang='en')
+        path = self.alice.home / 'config.json'
+        for value in (None, 'fr', 7):
+            raw = json.loads(path.read_text(encoding='utf-8'))
+            raw.pop('lang', None)
+            if value is not None:
+                raw['lang'] = value
+            path.write_text(json.dumps(raw), encoding='utf-8')
+            cfg = load_config(str(self.alice.home))
+            self.assertEqual((cfg.lang, cfg.language), (None, 'zh-TW'))
+            cfg.save()
+            self.assertNotIn('lang', json.loads(path.read_text(encoding='utf-8')))
+
+    def test_join_stops_when_the_papers_are_not_in_the_language_the_mailbox_names(self):
+        """`mailbox.json` says which papers to compare with: neither a language this kit does not have nor the papers of the other
+        language pass for what `create` writes. A person can still accept them."""
+        def push(edit):
+            path = self.alice.box / 'mailbox.json'
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+            edit(manifest)
+            path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+            git(self.alice.box, 'commit', '-q', '-am', 'edit')
+            git(self.alice.box, 'push', '-q', 'origin', 'main')
+        self.make_mailbox(lang='en')
+        for n, (value, odd) in enumerate((('fr', ['README.md', 'PROTOCOL.md', 'mailbox.json']), (['en'], ['README.md', 'PROTOCOL.md', 'mailbox.json']),
+                                          ('zh-TW', ['README.md', 'PROTOCOL.md']))):
+            push(lambda manifest: manifest.update(lang=value))
+            guest = Party(self.tmp, 'guest%d' % n)
+            args = ['join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(guest.box), '--git-email', 'c@example.invalid']
+            code, o, e = guest.run(*args)
+            with self.subTest(value):
+                self.assertEqual(code, 4, o + e)
+                for name in ('README.md', 'PROTOCOL.md', 'mailbox.json'):
+                    self.assertEqual(name in o, name in odd, (name, o))
+                self.assertFalse((guest.home / 'config.json').exists())
+                guest.ok(*args, '--accept-steering')
+                self.assertEqual(self.own(guest), 'zh-TW' if value == 'zh-TW' else None)     # nothing to go by: not chosen
+
+    def test_a_manifest_that_cannot_be_read_is_none_at_all(self):
+        """The other side writes mailbox.json. Lists in lists in lists: more of them than Python's own reader can take, which is an
+        error of another kind than "this is not JSON"."""
+        self.make_mailbox()
+        path = self.alice.box / 'mailbox.json'
+        for n, data in enumerate((b'{"lang": ' + b'[' * 100_000 + b']' * 100_000 + b'}', b'{"lang": ', b'\xff\xfe', b'"en"')):
+            path.write_bytes(data)
+            git(self.alice.box, 'commit', '-q', '-am', 'edit')
+            git(self.alice.box, 'push', '-q', 'origin', 'main')
+            guest = Party(self.tmp, 'guest%d' % n)
+            with self.subTest(n):
+                code, o, e = guest.run('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(guest.box),
+                                       '--git-email', 'c@example.invalid')
+                self.assertEqual(code, 1, o + e)
+                self.assertIn('no mailbox.json that names the two parties', e)
+                self.assertRegex(self.invitation('demo'), self.CHINESE)                    # (alice has the same file in her clone)
+                code, o, e = guest.run('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(guest.box),
+                                       '--git-email', 'c@example.invalid', '--role', 'guest', '--other', 'alice')
+                self.assertEqual(code, 4, o + e)                                           # a person looks at such a file first
+                self.assertIn('  mailbox.json ', o)
+                guest.ok('peers', 'add', 'demo', '--clone', str(self.alice.box), '--me', 'bob', '--other', 'alice', '--role', 'guest')
+                self.assertIsNone(self.own(guest))                                         # nothing to go by: not chosen
 
 
 class IsolationTests(MailboxCase):

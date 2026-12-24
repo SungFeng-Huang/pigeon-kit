@@ -1,5 +1,7 @@
 # 疑難排解
 
+**繁體中文** | [English](en/TROUBLESHOOTING.md)
+
 **先跑 `pigeon doctor`。** 它檢查：Python 與 git、工具箱完整性（含多出來的檔、連結、編譯過的 Python）、設定檔、deny list，以及每個信箱的 clone、遠端連線、commit 身分（git 實際會用的作者與 committer）、`core.symlinks`、分支、人看過的基準、`CHANGED`、有沒有沒推上去的信（包括不是 pigeon 寄的 commit），最後是哨兵與通知。
 `ok` 沒事、`info` 選配、`warn` 看一下、`FAIL` 要處理。找不到原因時，把 **`pigeon doctor <別名>`** 的輸出（不要附信件內容）貼給邀請你的人。要加別名：不加的 `pigeon doctor` 會列出這台機器上**每一個**信箱的別名、遠端網址與資料夾，那是別的合作對象的資訊，不該貼給這個對象。
 
@@ -35,13 +37,14 @@
 
 | 症狀 | 可能原因 → 處置 |
 |---|---|
-| 結束碼 1、`blocked by the outbound checks:` | 逐行看它指出的檔案與行號：**金鑰格式**、**deny list 命中**、**檔案太大**（訊息會寫你的上限，預設 50 MB）、**壓縮檔掃不進去**（壞掉、加密）。修正內容後重寄。deny list 命中而你確定那份檔可以離開（親眼看過），才加 `--allow-internal`；金鑰沒有旗標能繞過。 |
+| 結束碼 1、`blocked by the outbound checks:` | 逐行看它指出的檔案與行號（PDF 是第幾頁）：**金鑰格式**、**deny list 命中**、**檔案太大**（訊息會寫你的上限，預設 50 MB）、**壓縮檔掃不進去**（壞掉、加密）。修正內容後重寄。deny list 命中而你確定那份檔可以離開（親眼看過），才加 `--allow-internal`；金鑰沒有旗標能繞過。 |
 | 結束碼 1、`blocked: the attachment name '…' looks like key material` | 附件檔名像金鑰檔（`.env*`、`*.pem`、`id_rsa*`…，不分大小寫）。這一條沒有 `by the outbound checks:` 的標頭，也沒有旗標能繞過：換掉要寄的東西，或不寄。 |
 | `paths must be absolute (start with /)` | 內文或附件給了相對路徑。用絕對路徑（`~/x` 由 shell 展開沒問題）。 |
 | 結束碼 1、`git pull failed: …` | 信**沒有**被 commit，原樣重跑同一個指令是安全的。多半是連不到遠端（網路、SSH key、帳號被移出協作者），網路好了再跑。訊息含 `Cannot rebase onto multiple branches`、`no candidate for rebasing` 或 `cannot lock ref` 的話，是同一刻另一個 pigeon 程式（哨兵、`wait`）正好在 fetch 同一個 clone：pigeon 遇到這種情形會自己再試，最多試 3 次（中間分別等 1 秒、2 秒左右），3 次都撞上才會停下來，所以很少見到，原樣再跑一次就好。 |
 | `this session is scoped to … needs an unscoped shell`（結束碼 4） | 這個行程是用 `PIGEON_SCOPE` 開的：不能 `join`、`create`、改設定、動哨兵、用 `--allow-clone-path`。請人在沒有 scope 的 shell 做。 |
-| `the first line of the letter must be 摘要：…` | 內文第一行寫 `摘要：<一句話結論>`（≤ 80 字）。 |
-| `attachment name 'x': use letters, digits, . _ - only` | 把附件改成只有英數與 `. _ -` 的檔名。 |
+| `the first line of the letter must be …` | 內文第一行寫 `摘要：<一句話結論>` 或 `Summary: <one sentence>`（≤ 80 字）。 |
+| 寄出時印 `note: … was not checked (…)` | 附件裡有檢查看不到的東西，括號裡是原因。信不會因此被擋下：最後印出 `sent <信id>`，就是寄出去了。PDF：這台機器沒有 `pdftotext`（poppler）或 `gs`（Ghostscript），裝一個就看得到；它加了密；或那幾頁沒有字（掃描、圖片、空白頁）。壓縮檔裡面的壓縮檔、Office 檔或 PDF：只拆一層。`.7z`、`.rar`、舊的或加了密碼的 Office 檔：不會打開。那個檔請自己看過；不該寄的已經寄出去了，照 [PLAYBOOK.md](PLAYBOOK.md) 第 11 節處理。 |
+| `attachment name 'x': use English letters, digits, . _ - only` | 把附件改成只有英數與 `. _ -` 的檔名。 |
 | `blocked: … is inside a mailbox clone` | 內文或附件檔放在某個信箱 clone 裡，那裡的檔屬於某個合作，不能隨手帶去另一個。你自己的草稿放在工作資料夾（例如 `~/pigeon-work/`）就不會碰到。真的要寄那份檔，是**人**決定的事：`--allow-clone-path`（在 scoped session 裡會被拒，要在沒有 scope 的 shell 下）。 |
 | `no project 'x' in this mailbox (known: …)` | 專案名打錯：`pigeon projects` 列出有哪些。確定要開新專案才加 `--new-project`。 |
 | `the clone is on branch 'x', not 'main'` | 有人把 clone 切到別的分支：`git -C ~/pigeon/<別名> switch main`。 |
@@ -124,7 +127,7 @@ pigeon push <別名>
 ## 六、其他
 
 - **想從頭來過**：`pigeon peers remove <別名>`（只從設定移除），確定不要了再自己刪 `~/pigeon/<別名>` 與 `~/.config/pigeon/state/<別名>`，然後重新 `pigeon join`。
-- **換電腦**：在新機器重新安裝工具箱、`pigeon join`；舊機器的「已看過」紀錄不會跟著走，會把舊信再列成未讀一次，用 `pigeon seen --all --peer <別名>` 一次標完。
+- **換電腦**：在新機器重新安裝工具箱、`pigeon join`；**寄信之前，先把舊機器的 `~/.config/pigeon/deny.txt` 拷過來**（`join` 建的只是範本）；替某個信箱另外掛過 deny 檔的，那個檔也拷過來，用 `pigeon peers set <別名> --deny <檔案路徑>` 再掛一次。通知也要重新設。已讀紀錄也不會跟著走，會把舊信再列成未讀一次，用 `pigeon seen --all --peer <別名>` 一次標完。
 - **裝好之後想搬到另一個資料夾**（例如家目錄快滿了）：`<新的資料夾>` 先建好，要只有你能寫入，路徑不要有空白。有開哨兵就先 `pigeon sentinel stop`。
   1. 把工具箱複製過去，讓 `pigeon` 改指到新的那一份：
 
@@ -142,6 +145,7 @@ pigeon push <別名>
      原來的 `~/pigeon` 會變成連結，不要刪：設定裡記的路徑靠它才找得到信箱。
 
   要用哨兵的話，最後再 `pigeon sentinel ensure`。
+- **想換語言**：你收到的通知用 `pigeon config set lang zh-TW`（或 `en`）換；邀請信用 `pigeon invite <別名> --lang en` 印另一種；信箱裡的 `README.md`、`PROTOCOL.md` 用哪一種，建信箱時就定了（`pigeon create --lang`）。指令印出的訊息都是英文。
 - **平台**：Linux（實測過）；macOS 預期可用但還沒實測；Windows 請用 WSL。
 - **工具箱完整性 FAIL**：`pigeon verify` 會列出哪些檔被改、缺、多，以及被換成連結的檔、被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。停止使用：`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再把安裝的那一段整段貼一次：有人邀請你，用邀請信的步驟 1（[ONBOARDING.md](ONBOARDING.md) 第 1 節）；你是邀請人，用 [PLAYBOOK.md](PLAYBOOK.md) 第 1 節的。
 - **取得工具箱時，`git clone` 說 `destination path '…/pigeon-kit' already exists`**：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再把安裝的那一段整段貼一次。只是要更新，不用重新 clone：見 [ONBOARDING.md](ONBOARDING.md) 第 1 節的「更新」（你是邀請人的話，見 [PLAYBOOK.md](PLAYBOOK.md) 第 5 節）。

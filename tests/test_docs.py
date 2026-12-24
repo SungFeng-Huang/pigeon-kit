@@ -1,8 +1,10 @@
 """The documents and templates must not drift from the program: every command they mention exists, every link
-points somewhere, the example policy really works and the invitation text renders completely."""
+points somewhere, the example policy really works and the invitation text renders completely. There is a Chinese and an
+English version of each of them: both are held to the same tests (`Docs`), and to each other (TwoLanguagesTests)."""
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import html
 import json
 import os
@@ -13,28 +15,161 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import KIT, MailboxCase, git, isolate_git_env, kit_copy, restore_env  # noqa: E402
+from helpers import KIT, MailboxCase, git, isolate_git_env, kit_copy, restore_env, run_cli  # noqa: E402
 
-from pigeon_kit import cli, config, gitops, mail, sentinel  # noqa: E402
-
-
-def pull_retry_problems(row):
-    """What a row of a document about a failed `git pull` must say to match `Repo.pull`: every message after which
-    the program tries again, how many tries it makes, and how long it waits between them."""
-    plain = re.sub(r'<[^>]+>', '', row).replace('`', '').lower()
-    problems = ['does not name the message: %s' % sign for sign in gitops.PULL_RACE_SIGNS if sign not in plain]
-    tries = '最多試 %d 次' % gitops.PULL_TRIES
-    pauses = '中間分別等 %s左右' % '、'.join('%g 秒' % (gitops.PULL_RETRY_S * n) for n in range(1, gitops.PULL_TRIES))
-    problems += ['does not say "%s"' % s for s in (tries, pauses) if s not in plain]
-    return problems
-
+from pigeon_kit import cli, config, gitops, guard, mail, sentinel  # noqa: E402
 
 KIT_ADDRESS = 'https://github.com/SungFeng-Huang/pigeon-kit.git'  # where the kit is: every document writes it out, so that there is nothing to look up
 PAGES = 'https://sungfeng-huang.github.io/pigeon-kit/'            # the same repository as a web site: where a link opens a manual, and not its source
+
+
+class Docs:
+    """The documents in one language: where they are, the address of their pages, and the words that the tests look for in them.
+    The English ones are the same files one folder down, in `en/`."""
+
+    def __init__(self, lang, folder, html_lang, **words):
+        self.lang, self.html_lang = lang, html_lang
+        self.root, self.pages = KIT / folder, PAGES + folder
+        self.manual = self.root / 'MANUAL.html'                   # the manual of the collaborator, the one who is invited
+        self.manual_owner = self.root / 'MANUAL-owner.html'       # the manual of the one who invites
+        self.manuals = (self.manual, self.manual_owner)
+        vars(self).update(words)
+
+    def __repr__(self):
+        return self.lang
+
+    def read(self, name):
+        return (self.root / name).read_text(encoding='utf-8')
+
+    def name(self, path):
+        """What the tests call a document: its path below the folder of the language, the same in both."""
+        return path.relative_to(self.root).as_posix()
+
+    def markdown(self):
+        return sorted(list(self.root.glob('*.md')) + list((self.root / 'templates').rglob('*.md')))
+
+    def all(self):
+        return self.markdown() + list(self.manuals)
+
+
+ZH = Docs(
+    'zh-TW', '', 'zh-Hant-TW',
+    # what it takes to get the kit
+    where_it_goes='第一行 cd 到哪裡，工具箱和之後的信箱就放在哪裡',
+    only_yours='換成另一個只有你能寫入的資料夾',             # who can replace the kit can replace the program that the reader runs
+    other_place=r'跟著換|裝在別的資料夾的話，換成那裡|文件裡寫成',
+    new_folder='<新的資料夾>',
+    kit_address=r'<[^<>\n]*(?:工具箱|這個 repo)[^<>\n]*網址>',
+    onboarding_1=r'\[ONBOARDING\.md\]\(ONBOARDING\.md\) 第 1 節',
+    replaced='本身被換掉（網址和 commit 一起被改）',
+    cannot_stop='擋不住有人把整封邀請信換掉',
+    first_commands={
+        'ONBOARDING.md': ('第一次安裝，以邀請信裡的指令為準',),
+        'MANUAL.html': ('第一次安裝，以邀請信裡的指令為準',),
+        'MANUAL-owner.html': ('信任那個 repo 現在的內容', '第一次安裝還是照邀請信裡的指令'),
+        'PLAYBOOK.md': ('信任那個 repo 現在的內容', '說明書不是信任根'),
+        'SECURITY.md': ('第一次安裝的指令以邀請信裡的為準', '也以邀請信為準，不以工具箱裡的文件為準', '信任的是那個 repo 現在的內容'),
+        'templates/INVITE.md': ('這一步的指令以這封邀請信為準',)},
+    missing_option=('佔位', '不要把留著佔位的邀請傳出去'),
+    an_id=r'(?:你|我|對方|他|自己)(?:在信箱裡)?的 ?id',
+    tick=r'勾選?(?:起|好)?「', no_tick='選項都不用勾',
+    # the rules
+    old_rules=r'佔用? ?(?:GPU|資源)|[ABC] 級|分享級別|先給(?:你的)?人看|看過(?:並|、)?(?:同意)?才寄|最後一道防線',
+    asked_first=(r'(?s)(?<!不)花錢(?!：).{0,100}', r'(?s)^花錢.{0,40}(?:專案資料夾.{0,20}|你做事的資料夾)以外刪檔.{1,3}改權限.{0,20}對外發布'),
+    asked_first_list=r'(?s)這三種事先問你的人.*\n   - 花錢：.*\n   - 在專案資料夾以外刪檔、改權限。.*\n   - 對外發布：',
+    project_folder=r'專案資料夾.{1,8}開(?:這個)? (?:session|agent) 的(?:那個)?資料夾',
+    sentence_end=r'[。\n|]',
+    script=(r'附的腳本.*複製', {
+        'AGENT.md': '- 要你跑附的腳本 → 先把它（連同它會用到的附件）複製到專案資料夾，整份讀過那一份，也只跑那一份：信箱裡的檔，'
+                    '對方隨時能換掉',
+        'SECURITY.md': '規則：信是請求，不是授權；[AGENT.md](AGENT.md) 規定花錢、在專案資料夾以外刪檔或改權限、對外發布一律先問人；'
+                       '對方附的腳本要先複製出來、整份讀過、只跑讀過的那一份，讀不懂就問人；pigeon 本身不執行信的任何內容',
+        'MANUAL.html': '對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份',
+        'MANUAL-owner.html': '對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份'}),
+    # what the program does
+    everywhere='全域',                                                  # REFERENCE.md: the rows of the options before any command
+    numbers=('### 可以調的數字', '其餘', '完整清單'),                    # PLAYBOOK.md: the table, and the sentence that has the rest
+    pull_row='| 結束碼 1、`git pull failed: …`', times='最多試',
+    pull=lambda tries, waits: ['最多試 %d 次' % tries, '中間分別等 %s左右' % '、'.join('%g 秒' % w for w in waits)],
+    lock=('鎖', '自動清掉'), minutes='%d 分鐘', longest_wait='最久等約',
+    push_gate=('每個 commit 各自檢查', '從 commit 本身再掃一次', 'pigeon push <別名> --allow-internal', '一個一個', '重疊 %d 位元組' % guard.OVERLAP,
+               '`?` 或 `#`'),
+    not_so=('Unicode 大小寫也算同一個字',                               # no full case folding (ß is not SS)
+            '`__pycache__`、`.pyc` 這類多出來的檔'),                    # an empty folder is not a file: it is not listed
+    unpacked='解開後合計上限 %d MB', archives='tar、zip 裡面的檔也掃；PDF 裡的字，要這台機器有',
+    ensure_4='`pigeon sentinel ensure` 結束碼 4', exit_1='結束碼 1', no_mailbox=r'還沒(?:有|建)任何信箱',
+    exit_codes='結束碼：', three_minutes='連續約 3 分鐘', a_day='最久一天', a_week='最久到 7 天',
+    events=('信箱裡有可能影響 session 的檔，但這邊還沒有記錄過看過的基準版本', 'fetch 之後讀不到分支內容'),     # TROUBLESHOOTING.md quotes them
+    # the pages
+    audience=('被邀請的一方', '邀請人'), copy_label='複製：',
+    # letters
+    status=('摘要：第 %d 輪%s\n', '進度：%d / 10（%d%%）\n開始：2026-12-01 09:00\n預估結束：2026-12-03 18:30\n', '完成', '執行中'),
+    free_text='摘要：第 4 輪完成\n順便說一下，結果出來了，你看看。\n', free_summary='摘要：這次實驗的分數是 82，內部主機 gpu-7 上跑的。\n')
+
+EN = Docs(
+    'en', 'en/', 'en',
+    where_it_goes='The first line (cd) decides where the kit and all your mailboxes go',
+    only_yours='another folder that only you can write to',
+    other_place=r'changes? with it|if yours are elsewhere, read those instead|\(written ~/pigeon-kit in these documents\)',
+    new_folder='<new folder>',
+    kit_address=r'<[^<>\n]*(?:address[^<>\n]*(?:kit|this repo)|(?:kit|this repo)[^<>\n]*address)[^<>\n]*>',
+    onboarding_1=r'section 1 of \[ONBOARDING\.md\]\(ONBOARDING\.md\)|\[ONBOARDING\.md\]\(ONBOARDING\.md\),? section 1',
+    replaced='a forged invitation (address and commit changed together)',
+    cannot_stop='It cannot stop somebody from replacing the whole invitation',
+    first_commands={
+        'ONBOARDING.md': ('For the first installation, the commands in the invitation are the ones that count',),
+        'MANUAL.html': ('For the first installation, the commands in the invitation are the ones that count',),
+        'MANUAL-owner.html': ('you trust what that repository holds right now', 'the first installation follows the commands in the invitation'),
+        'PLAYBOOK.md': ('you trust what that repository holds right now', 'the manual is not the root of trust'),
+        'SECURITY.md': ('For the first installation, the commands in the invitation are the ones that count',
+                        'the commands in the invitation count, not the documents in the kit', 'what you trust is what that repository holds right now'),
+        'templates/INVITE.md': ('For this step, only the commands in this letter count',)},
+    missing_option=('in its place in the invitation', 'do not send an invitation with a gap in it'),
+    an_id=r'(?i)\b(?:your|my|their|his|her|own) id\b',
+    tick=r'(?i)\btick(?:ed)? ["“]', no_tick='need not tick anything on that page',
+    old_rules=r'(?i)\bGPUs?\b|\blevel [ABC]\b|sharing level|last line of defen[cs]e',
+    asked_first=(r'(?is)\bspend(?:s|ing)? money(?!:).{0,250}',
+                 r'(?is)^spend(?:s|ing)? money.{0,90}delet(?:e|es|ing) files or chang(?:e|es|ing) permissions outside.{0,90}'
+                 r'shar(?:e|es|ing) (?:any|some)thing beyond the two sides'),
+    asked_first_list=r'(?s)Ask your user before any of these three.*\n   - Spending money: .*\n'
+                     r'   - Deleting files or changing permissions outside the project folder\. .*\n   - Sharing anything beyond the two sides: ',
+    project_folder=r'project folder (?:is |\()the (?:one|folder) .{0,40}\bopen(?:ed)? .{0,15}\bin\b',
+    sentence_end=r'(?<=[a-z)])\.(?=\s|$)|[\n|]',
+    script=(r'(?i)\bscript\b.*\bcop(?:y|ied)\b', {
+        'AGENT.md': '- It asks you to run an attached script → first copy it (with the attachments it uses) into the project folder, read that '
+                    'copy from beginning to end, and run only that copy: the other side can replace a file in the mailbox at any moment',
+        'SECURITY.md': '[AGENT.md](AGENT.md) makes the agent ask a person before it spends money, deletes files or changes permissions outside the '
+                       'project folder, or shares anything beyond the two sides; a script from the other side is copied out first, read from beginning to end, and '
+                       'only the copy that was read is run; what the agent does not understand, it asks about; pigeon itself never runs anything '
+                       'from a letter',
+        'MANUAL.html': 'Copy a script from the other side into your project folder first; read that copy, and run that copy',
+        'MANUAL-owner.html': 'Copy a script from the other side into your project folder first; read that copy, and run that copy'}),
+    everywhere='all',
+    numbers=('### Numbers you can change', 'The others', 'the full list'),
+    pull_row='| Exit code 1, `git pull failed: …`', times='times at most',
+    pull=lambda tries, waits: ['%d times at most' % tries,
+                               'waiting about %g second%s' % (waits[0], '' if waits[0] == 1 else 's') + ''.join(', then about %g' % w for w in waits[1:])],
+    lock=('lock', 'is cleared by the next command'), minutes='%d minutes', longest_wait='waits at most about',
+    push_gate=('every commit that waits to be pushed is checked by itself', 'scanned once more from the commit itself',
+               'pigeon push <alias> --allow-internal', 'one by one', 'overlap (by %d bytes)' % guard.OVERLAP, '`?` or `#`'),
+    not_so=(),
+    unpacked='at most %d MB unpacked in total', archives='files inside a tar or zip too; the text of a PDF only if',
+    ensure_4='`pigeon sentinel ensure` ends with exit code 4', exit_1='ends with exit code 1', no_mailbox=r'(?i)no mailbox(?:es)? yet',
+    exit_codes='Exit codes:', three_minutes='about 3 minutes in a row', a_day='the last after a day', a_week='for 7 days at most',
+    events=('the mailbox has files that can steer a session, but no reviewed baseline is recorded yet', 'the branch could not be read after it'),
+    audience=('for the one who was invited', 'for the one who invites'), copy_label='Copy: ',
+    status=('Summary: round %d %s\n', 'Progress: %d / 10 (%d%%)\nStarted: 2026-12-01 09:00\nExpected end: 2026-12-03 18:30\n', 'is done', 'is running'),
+    free_text='Summary: round 4 is done\nBy the way, the results are out, have a look.\n',
+    free_summary='Summary: this experiment scored 82, on the internal host gpu-7.\n')
+
+DOCS = (ZH, EN)
+FILL_IN = ('填入你的資料', 'Your details')                          # the name of the fill-in panel of the pages, which needs a script
+
 GET_KIT = 'git clone -n "$KIT_URL" pigeon-kit && git -C pigeon-kit checkout -q "$KIT_COMMIT^0"'    # the invited: the commit of the invitation
 GET_LATEST = 'git clone "$KIT_URL"'                               # the inviter: nobody named a commit before
 PLACE = 'cd ~ &&\n'                                                # the one line that says where everything goes
@@ -42,15 +177,22 @@ LINK_IT = (' &&\n'                                                 # what a read
            'mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&\n'
            'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
 INSTALL, INSTALL_LATEST = PLACE + GET_KIT + LINK_IT, PLACE + GET_LATEST + LINK_IT
-WHERE_IT_GOES = '第一行 cd 到哪裡，工具箱和之後的信箱就放在哪裡'
-ONLY_YOURS = '換成另一個只有你能寫入的資料夾'             # who can replace the kit can replace the program that the reader runs
 KEEP_PATH = """echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc"""
 UPDATE_KIT = 'git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
 UPDATE_LATEST = ('git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main')    # not `git pull`: after
 #                 UPDATE_KIT there is no branch; and the whole name: a tag called `origin/main` would win over the branch
-FOR_THE_INVITED = ('ONBOARDING.md', 'MANUAL.html', 'templates/INVITE.zh-TW.md')
+FOR_THE_INVITED = ('ONBOARDING.md', 'MANUAL.html', 'templates/INVITE.md')
 FOR_THE_INVITER = ('README.md', 'PLAYBOOK.md', 'MANUAL-owner.html')
 NO_SUCH_COMMIT = 'did not match any file(s) known to git'       # what git says to `checkout <commit>^0` when it does not have it
+
+
+def pull_retry_problems(d, row):
+    """What a row of a document about a failed `git pull` must say to match `Repo.pull`: every message after which
+    the program tries again, how many tries it makes, and how long it waits between them."""
+    plain = re.sub(r'<[^>]+>', '', row).replace('`', '')
+    problems = ['does not name the message: %s' % sign for sign in gitops.PULL_RACE_SIGNS if sign not in plain.lower()]
+    waits = [gitops.PULL_RETRY_S * n for n in range(1, gitops.PULL_TRIES)]
+    return problems + ['does not say "%s"' % s for s in d.pull(gitops.PULL_TRIES, waits) if s not in plain]
 
 
 def with_variables(shell):
@@ -58,14 +200,14 @@ def with_variables(shell):
     document and filled in by `pigeon invite` in the invitation, the commit is a spot to fill in (`<...>`, `{{...}}`, a yellow
     spot of a page). So what runs below never goes to the real address."""
     shell = shell.replace(KIT_ADDRESS, '"$KIT_URL"').replace('{{kit_url}}', '"$KIT_URL"')
-    return re.sub(r'"(?:\{\{kit_commit\}\}|<[^<>]*commit>)\^0"', '"$KIT_COMMIT^0"', shell)
+    return re.sub(r'"(?:\{\{kit_commit\}\}|<[^<>]*commit[^<>]*>)\^0"', '"$KIT_COMMIT^0"', shell)
 
 
-def git_lines(needle):
+def git_lines(d, needle):
     """{document: its command lines that hold `needle` and speak of pigeon-kit}, see `with_variables`; the `&&` that joins
     such a line to the next one of its block is left out."""
     found = {}
-    for doc, span in doc_spans():
+    for doc, span in doc_spans(d):
         for line in span.splitlines():
             if needle in line and 'pigeon-kit' in line:
                 found.setdefault(doc, []).append(with_variables(re.sub(r'\s*&&\s*$', '', line.strip())))
@@ -80,13 +222,12 @@ def plain_text(path):
     return text.replace('`', '')
 
 
-def pasted_blocks():
+def pasted_blocks(d):
     """{document: the blocks that a person copies into a terminal}: the ```bash blocks of the documents for people (the ones
     for an agent, AGENT.md and COORDINATOR.md, are not pasted) and the command cards of the pages."""
-    blocks = {f.relative_to(KIT).as_posix(): [textwrap.dedent(b) for b in re.findall(r'^ *```bash\n(.*?)^ *```', f.read_text(encoding='utf-8'),
-                                                                                     re.S | re.M)]
-              for f in doc_files() if f.name not in ('AGENT.md', 'COORDINATOR.md')}
-    blocks.update((path.name, manual_page(path).cards) for path in MANUALS)
+    blocks = {d.name(f): [textwrap.dedent(b) for b in re.findall(r'^ *```bash\n(.*?)^ *```', f.read_text(encoding='utf-8'), re.S | re.M)]
+              for f in d.markdown() if f.name not in ('AGENT.md', 'COORDINATOR.md')}
+    blocks.update((d.name(path), manual_page(path).cards) for path in d.manuals)
     return {name: found for name, found in blocks.items() if found}
 
 
@@ -125,19 +266,16 @@ def all_options(parser):
     return opts
 
 
-def options_by_command(parser, path=''):
-    """{(command, --option)} of a parser and of all the parsers nested below it; the options before any command belong to 全域."""
+def options_by_command(parser, everywhere, path=''):
+    """{(command, --option)} of a parser and of all the parsers nested below it; the options before any command belong to
+    `everywhere`, the word of the documents for them."""
     found = set()
     for act in parser._actions:                      # noqa: SLF001
-        found.update((path or '全域', o) for o in act.option_strings if o.startswith('--') and o != '--help')
+        found.update((path or everywhere, o) for o in act.option_strings if o.startswith('--') and o != '--help')
         if getattr(act, 'choices', None) and isinstance(act.choices, dict):
             for name, sp in act.choices.items():
-                found |= options_by_command(sp, ('%s %s' % (path, name)).strip())
+                found |= options_by_command(sp, everywhere, ('%s %s' % (path, name)).strip())
     return found
-
-
-def doc_files():
-    return sorted(list(KIT.glob('*.md')) + list((KIT / 'templates').rglob('*.md')))
 
 
 def code_spans(text):
@@ -148,10 +286,7 @@ def code_spans(text):
     return spans
 
 
-MANUAL = KIT / 'MANUAL.html'                    # the manual of the collaborator, the one who is invited
-MANUAL_OWNER = KIT / 'MANUAL-owner.html'        # the manual of the one who invites
-MANUALS = (MANUAL, MANUAL_OWNER)
-MANUAL_NAMES = {p.name for p in MANUALS}
+MANUAL_NAMES = {p.name for p in ZH.manuals}
 FIELDS = {'repo', 'alias', 'project', 'email', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
 FIELDS_OWNER = FIELDS - {'kitcommit'} | {'ghuser'}              # the owner has no commit to name, and says whom to invite
 
@@ -179,7 +314,7 @@ def quote_state(shell):
 
 
 class ManualPage(HTMLParser):
-    """The facts about MANUAL.html that the tests need. The page is one file: markup, styles and two scripts."""
+    """The facts about a page that the tests need. The page is one file: markup, styles and two scripts."""
     VOID = {'meta', 'br', 'hr', 'img', 'input', 'link', 'col', 'area', 'base', 'wbr', 'source', 'track', 'embed'}
     LOADING = ('src', 'srcset', 'poster', 'data', 'action', 'formaction', 'background', 'ping', 'manifest')
 
@@ -292,7 +427,7 @@ class ManualPage(HTMLParser):
             self._in_nav = False
 
     def handle_data(self, data):
-        if '填入你的資料' in data and not (self._quiet and self._quiet[-1]):
+        if any(name in data for name in FILL_IN) and self._script is None and not (self._quiet and self._quiet[-1]):
             self.stray_fill_text.append(data.strip()[:60])
         if self._pre is not None:
             self._pre.append(data)
@@ -306,31 +441,33 @@ class ManualPage(HTMLParser):
             self._script.append(data)
 
 
-def manual_page(path=MANUAL):
+def manual_page(path):
     cache = manual_page.__dict__.setdefault('cache', {})
     if path not in cache:
         cache[path] = ManualPage(path.read_text(encoding='utf-8'))
     return cache[path]
 
 
-def doc_spans():
+def doc_spans(d):
     """(document name, text) of everything in the documents that looks like a command: fenced and inline code of the
     Markdown files, and the command cards and inline code of the pages of the manual."""
-    for f in doc_files():
+    for f in d.markdown():
         for span in code_spans(f.read_text(encoding='utf-8')):
-            yield f.name, span
-    for path in MANUALS:
+            yield d.name(f), span
+    for path in d.manuals:
         page = manual_page(path)
         for span in page.cards + [text for _, text in page.inline]:
-            yield path.name, span
+            yield d.name(path), span
 
 
-class DocLintTests(unittest.TestCase):
+class DocLint:
+    """What the documents of one language say about the program is so. (The two classes below name the language.)"""
+    D = None
+
     def test_the_troubleshooting_row_about_a_failed_pull_says_what_the_program_does(self):
-        rows = [line for line in (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8').splitlines()
-                if line.startswith('| 結束碼 1、`git pull failed: …`')]
+        rows = [line for line in self.D.read('TROUBLESHOOTING.md').splitlines() if line.startswith(self.D.pull_row)]
         self.assertEqual(len(rows), 1)
-        self.assertEqual(pull_retry_problems(rows[0]), [])
+        self.assertEqual(pull_retry_problems(self.D, rows[0]), [])
 
     def test_every_command_the_docs_mention_exists(self):
         top = choices(cli.build_parser())
@@ -343,7 +480,7 @@ class DocLintTests(unittest.TestCase):
                          r'(sentinel\s+)?([a-z][a-z-]*)\b', re.M)
         bad = []
         seen = from_manual = 0
-        for name, span in doc_spans():
+        for name, span in doc_spans(self.D):
             for m in pat.finditer(span):
                 seen += 1
                 from_manual += name in MANUAL_NAMES
@@ -364,7 +501,7 @@ class DocLintTests(unittest.TestCase):
                          r'(sentinel\s+)?([a-z][a-z-]*)\b([^;&|)\n]*)', re.M)
         bad = []
         checked = from_manual = 0
-        for name, span in doc_spans():
+        for name, span in doc_spans(self.D):
             span = re.sub(r'\\\n\s*', ' ', span)                   # join continuation lines
             for m in pat.finditer(span):
                 known = sent if m.group(1) else per_cmd.get(m.group(2))
@@ -382,8 +519,8 @@ class DocLintTests(unittest.TestCase):
     def test_the_sentinel_tunables_in_the_playbook_match_the_code(self):
         """The table of adjustable numbers must name real settings, state their real defaults, and leave none out."""
         from pigeon_kit.sentinel_rules import Settings
-        text = (KIT / 'PLAYBOOK.md').read_text(encoding='utf-8')
-        section = text.split('### 可以調的數字', 1)[1].split('\n## ', 1)[0]
+        heading, others, full_list = self.D.numbers
+        section = self.D.read('PLAYBOOK.md').split(heading, 1)[1].split('\n## ', 1)[0]
         fields = {f.name for f in dataclasses.fields(Settings)}
         defaults = Settings()
         listed = set()
@@ -410,7 +547,7 @@ class DocLintTests(unittest.TestCase):
                         self.assertEqual(nums, list(cur), (n, v))
                 else:
                     self.assertEqual(float(v), float(cur), (n, v))
-        rest = section.split('其餘', 1)[1].split('完整清單', 1)[0]
+        rest = section.split(others, 1)[1].split(full_list, 1)[0]
         listed.update(re.findall(r'`([a-z_]+)`', rest))
         self.assertEqual(fields - listed, set(), 'settings the playbook never mentions')
         self.assertEqual(listed - fields, set(), 'names in the playbook that are not settings')
@@ -421,9 +558,10 @@ class DocLintTests(unittest.TestCase):
         Only the switches for trying the sentinel out may be left out."""
         internal = {('sentinel daemon', '--max-cycles'), ('sentinel daemon', '--no-fetch'),
                     ('sentinel once', '--no-fetch'), ('sentinel ensure', '--announce')}
-        program = options_by_command(cli.build_parser()) | options_by_command(sentinel.build_parser(), 'sentinel')
+        word = self.D.everywhere
+        program = options_by_command(cli.build_parser(), word) | options_by_command(sentinel.build_parser(), word, 'sentinel')
         rows = set()
-        for line in (KIT / 'REFERENCE.md').read_text(encoding='utf-8').splitlines():
+        for line in self.D.read('REFERENCE.md').splitlines():
             cells = re.split(r'(?<!\\)\|', line)[1:-1]
             if len(cells) == 3:
                 commands = re.findall(r'`([^`]+)`', cells[0]) or [cells[0].strip()]
@@ -449,7 +587,7 @@ class DocLintTests(unittest.TestCase):
             'blocked by the outbound checks',
         ]
         code = '\n'.join(p.read_text(encoding='utf-8') for p in (KIT / 'pigeon_kit').glob('*.py'))
-        docs = '\n'.join(f.read_text(encoding='utf-8') for f in doc_files())
+        docs = '\n'.join(f.read_text(encoding='utf-8') for f in self.D.markdown())
         for q in quoted:
             self.assertIn(q, code, 'the program does not print: %s' % q)
             self.assertIn(q, docs, 'no document quotes: %s' % q)
@@ -459,40 +597,33 @@ class DocLintTests(unittest.TestCase):
         for one; the documents that name the times give those (they said 5 minutes when it was 5, and went on saying so
         after it became 15; and "the longest wait is about 15 minutes" when a command gives up after 10)."""
         self.assertLess(gitops.LOCK_WAIT_S, gitops.LOCK_STALE_S)
-        minutes = '%d 分鐘' % (gitops.LOCK_STALE_S // 60)
-        waits = '%d 分鐘' % (gitops.LOCK_WAIT_S // 60)
+        minutes = self.D.minutes % (gitops.LOCK_STALE_S // 60)
+        waits = self.D.minutes % (gitops.LOCK_WAIT_S // 60)
         for name in ('TROUBLESHOOTING.md', 'ONBOARDING.md'):
-            text = (KIT / name).read_text(encoding='utf-8')
-            lines = [ln for ln in text.splitlines() if '鎖' in ln and '自動清掉' in ln]
+            lines = [ln for ln in self.D.read(name).splitlines() if all(word in ln for word in self.D.lock)]
             with self.subTest(name):
                 self.assertEqual(len(lines), 1, lines)
                 self.assertIn(minutes, lines[0])
                 self.assertIn(waits, lines[0])
-                self.assertNotIn('5 分鐘', lines[0].replace(minutes, ''))
-                self.assertNotIn('最久等約', lines[0])
+                self.assertNotIn(self.D.minutes % 5, lines[0].replace(minutes, ''))
+                self.assertNotIn(self.D.longest_wait, lines[0])
 
     def test_what_the_commit_cannot_protect_against_is_said_the_same_way_everywhere(self):
         """The commit pins every file of the kit, and it is only as good as the message it came in: the documents the invited
         reader follows say so in one voice."""
         for name in ('ONBOARDING.md', 'MANUAL.html'):
             with self.subTest(name):
-                self.assertIn('本身被換掉（網址和 commit 一起被改）', (KIT / name).read_text(encoding='utf-8'))
-        self.assertIn('擋不住有人把整封邀請信換掉', (KIT / 'SECURITY.md').read_text(encoding='utf-8'))
+                self.assertIn(self.D.replaced, self.D.read(name))
+        self.assertIn(self.D.cannot_stop, self.D.read('SECURITY.md'))
 
     def test_the_first_commands_come_from_the_invitation_and_the_kits_own_documents_say_so(self):
         """A kit that was replaced brings its documents with it: they are no root of trust. The first install and
         the commit that is checked out are what the invitation says (it does not come out of the kit), and every document
         that has the same steps says that. The one who invites has no invitation: their documents say what that means."""
-        marks = {
-            'ONBOARDING.md': ('第一次安裝，以邀請信裡的指令為準',),
-            'MANUAL.html': ('第一次安裝，以邀請信裡的指令為準',),
-            'MANUAL-owner.html': ('信任那個 repo 現在的內容', '第一次安裝還是照邀請信裡的指令'),
-            'PLAYBOOK.md': ('信任那個 repo 現在的內容', '說明書不是信任根'),
-            'SECURITY.md': ('第一次安裝的指令以邀請信裡的為準', '也以邀請信為準，不以工具箱裡的文件為準', '信任的是那個 repo 現在的內容'),
-            'templates/INVITE.zh-TW.md': ('這一步的指令以這封邀請信為準',),
-        }
-        for name, phrases in marks.items():
-            text = (KIT / name).read_text(encoding='utf-8')
+        self.assertEqual(set(self.D.first_commands), {'ONBOARDING.md', 'MANUAL.html', 'MANUAL-owner.html', 'PLAYBOOK.md', 'SECURITY.md',
+                                                      'templates/INVITE.md'})
+        for name, phrases in self.D.first_commands.items():
+            text = self.D.read(name)
             for phrase in phrases:
                 with self.subTest(name=name, phrase=phrase):
                     self.assertIn(phrase, text)
@@ -501,26 +632,36 @@ class DocLintTests(unittest.TestCase):
         """The checkout of the named commit is the verification of a new kit: in every document that has the steps it comes
         before the first run of `pigeon`."""
         for name in FOR_THE_INVITED:
-            text = (KIT / name).read_text(encoding='utf-8')
+            text = self.D.read(name)
             with self.subTest(name):
                 self.assertLess(text.index('checkout -q'), text.index('pigeon --version'))
 
     def test_the_security_notes_describe_what_the_push_gate_and_the_deny_list_really_do(self):
-        from pigeon_kit import guard
-        text = (KIT / 'SECURITY.md').read_text(encoding='utf-8')
-        for phrase in ('每個 commit 各自檢查', '從 commit 本身再掃一次', 'pigeon push <別名> --allow-internal', '一個一個', 're.IGNORECASE',
-                       '重疊 %d 位元組' % guard.OVERLAP, 'PYTHONPATH', '`?` 或 `#`', 'refusing to write', '<U+XXXX>'):
+        text = self.D.read('SECURITY.md')
+        for phrase in self.D.push_gate + ('re.IGNORECASE', 'PYTHONPATH', 'refusing to write', '<U+XXXX>'):
             with self.subTest(phrase):
                 self.assertIn(phrase, text)
-        self.assertNotIn('Unicode 大小寫也算同一個字', text)           # not so: no full case folding (ß is not SS)
-        self.assertNotIn('`__pycache__`、`.pyc` 這類多出來的檔', text)   # an empty folder is not a file: it is not listed
+        for phrase in self.D.not_so:
+            self.assertNotIn(phrase, text)
+
+    def test_the_security_notes_name_the_files_the_outbound_check_opens_and_the_limit_it_keeps(self):
+        """SECURITY.md teaches what the scan looks into, and what it does not: the lists are the ones in guard.py, and so is the
+        size it stops at. The pages say in a few words what is opened."""
+        text = self.D.read('SECURITY.md')
+        in_code = set(guard.TAR_NAMES) | set(guard.UNPACK) | set(guard.PACKED) - {'.pdf'}                # (a PDF has a point of its own)
+        for ext in sorted(in_code | {'.docx', '.xlsx', '.pptx', '.xls', '.ppt'}):                        # and the Office files: zip or old
+            self.assertIn('`%s`' % ext, text, ext)
+        for reader, _ in guard.PDF_READERS:
+            self.assertIn('`%s`' % reader, text)
+        self.assertIn(self.D.unpacked % (guard.ARCHIVE_SCAN_LIMIT // 1_000_000), text)
+        for path in self.D.manuals:
+            self.assertIn(self.D.archives, path.read_text(encoding='utf-8'), path.name)
 
     def test_both_manuals_say_what_seen_all_without_a_mailbox_does(self):
         """Without --peer, --all marks the default mailbox when one is set and every mailbox when none is: the guest's
         manual said "every mailbox", whatever was set."""
-        for name in ('MANUAL.html', 'MANUAL-owner.html'):
-            text = (KIT / name).read_text(encoding='utf-8')
-            rows = [r for r in re.findall(r'<tr>(.*?)</tr>', text, re.S) if '--all [--peer' in r]
+        for name in sorted(MANUAL_NAMES):
+            rows = [r for r in re.findall(r'<tr>(.*?)</tr>', self.D.read(name), re.S) if '--all [--peer' in r]
             with self.subTest(name):
                 self.assertEqual(len(rows), 1)
                 self.assertIn('default_peer', rows[0])
@@ -530,156 +671,225 @@ class DocLintTests(unittest.TestCase):
         kit, its commit or the project; an invitation is not to be sent like that (without the commit the other side cannot
         check what it got)."""
         for name in ('PLAYBOOK.md', 'MANUAL-owner.html'):
-            text = (KIT / name).read_text(encoding='utf-8')
+            text = self.D.read(name)
             with self.subTest(name):
-                self.assertIn('佔位', text)
-                self.assertIn('不要把留著佔位的邀請傳出去', text)
-                for opt in ('--kit-url', '--kit-commit', '--project'):
-                    self.assertIn(opt, text)
+                for phrase in self.D.missing_option + ('--kit-url', '--kit-commit', '--project'):
+                    self.assertIn(phrase, text)
 
     def test_no_document_asks_for_a_name_that_pigeon_can_find_itself(self):
         """Both sides sign with their GitHub account names, and the reader's own is in the noreply address they give anyway: the
         commands to copy do not ask for it a second time. Only the invitation spells the name out, because the inviter may
         have chosen another one, and the one who is invited cannot know that."""
         seen = 0
-        for f in doc_files() + list(MANUALS):
-            text = plain_text(f)
+        for f in self.D.all():
+            text, name = plain_text(f), self.D.name(f)
             for command, what in re.findall(r'(pigeon (create|join) <(?:\\\n|[^\n])*)', text):
                 seen += 1
-                with self.subTest(name=f.name, command=command):
+                with self.subTest(name=name, command=command):
                     self.assertNotIn('--me', command)
                     self.assertIn('--git-email', command)
                     self.assertEqual('--other' in command, what == 'create')             # whom to invite is the one name to give
-            with self.subTest(name=f.name):                                              # and a name is never called an id: a letter has one
-                self.assertNotRegex(text, r'(?:你|我|對方|他|自己)(?:在信箱裡)?的 ?id|--(?:me|other) <[^<>]*id[^<>]*>')
+            with self.subTest(name=name):                                                # and a name is never called an id: a letter has one
+                self.assertNotRegex(text, r'%s|--(?:me|other) <[^<>]*\bid\b[^<>]*>' % self.D.an_id)
         self.assertGreaterEqual(seen, 8)
-        template = (KIT / 'templates' / 'INVITE.zh-TW.md').read_text(encoding='utf-8')
-        self.assertEqual([ln.count('--me {{other}} ') for ln in template.splitlines() if 'pigeon join {{repo_url}}' in ln], [1])
+        self.assertEqual([ln.count('--me {{other}}{{lang}} ') for ln in self.D.read('templates/INVITE.md').splitlines() if 'pigeon join {{repo_url}}' in ln],
+                         [1])
 
     def test_no_document_asks_to_change_a_setting_of_the_whole_account(self):
         """The noreply address is shown on GitHub's page as it is. The options there change every repository of the reader, and
         pigeon needs none of them: it sets the address for the one mailbox."""
-        named = 0
-        for f in doc_files() + list(MANUALS):
-            text = plain_text(f)
-            with self.subTest(f.name):
-                self.assertNotRegex(text, r'勾選?(?:起|好)?「')
-                if 'settings/emails' in text and f.name != 'TROUBLESHOOTING.md':
-                    named += 1
-                    self.assertIn('選項都不用勾', text)
-        self.assertEqual(named, 5)                              # the playbook, the onboarding, the invitation and both pages
+        named = set()
+        for f in self.D.all():
+            text, name = plain_text(f), self.D.name(f)
+            with self.subTest(name):
+                self.assertNotRegex(text, self.D.tick)
+                if 'settings/emails' in text and name != 'TROUBLESHOOTING.md':
+                    named.add(name)
+                    self.assertIn(self.D.no_tick, text)
+        self.assertEqual(named, {'PLAYBOOK.md', 'ONBOARDING.md', 'templates/INVITE.md'} | MANUAL_NAMES)
 
     def test_every_document_names_the_same_things_that_a_person_is_asked_about_first(self):
         """AGENT.md says what an agent does by itself and what it asks about first. A document that says it in other words makes
         a second rule of it, and one that says that somebody reads every letter before it goes is wrong: nobody does."""
-        defined = {'AGENT.md', 'PROTOCOL.md', 'PLAYBOOK.md', 'ONBOARDING.md', 'templates/INVITE.zh-TW.md'} | MANUAL_NAMES
+        defined = {'AGENT.md', 'PROTOCOL.md', 'PLAYBOOK.md', 'ONBOARDING.md', 'templates/INVITE.md'} | MANUAL_NAMES
         by_link = {'README.md', 'SECURITY.md', 'COORDINATOR.md'}
+        find, rule = self.D.asked_first
         say_it = set()
-        for f in doc_files() + list(MANUALS):
-            name, text = f.relative_to(KIT).as_posix(), plain_text(f).replace('*', '')
+        for f in self.D.all():
+            name, text = self.D.name(f), plain_text(f).replace('*', '')
             with self.subTest(name):
-                self.assertNotRegex(text, r'佔用? ?(?:GPU|資源)|[ABC] 級|分享級別|先給(?:你的)?人看|看過(?:並|、)?(?:同意)?才寄|最後一道防線')
-                for rule in re.findall(r'(?<!不)花錢(?!：).{0,100}', text, re.S):
-                    self.assertRegex(rule, r'(?s)^花錢.{0,40}專案資料夾.{0,20}以外刪檔.{1,3}改權限.{0,20}對外發布')
+                self.assertNotRegex(text, self.D.old_rules)
+                for said in re.findall(find, text):
+                    self.assertRegex(said, rule)
                     say_it.add(name)
                 if name in defined:                                      # (a mailbox has folders of projects as well)
-                    self.assertRegex(text, r'專案資料夾.{1,8}開(?:這個)? session 的資料夾')
+                    self.assertRegex(text, self.D.project_folder)
         self.assertEqual(say_it, defined - {'AGENT.md'} | by_link)
-        text = plain_text(KIT / 'AGENT.md').replace('*', '')
-        self.assertRegex(text, r'(?s)這三種事先問你的人.*\n   - 花錢：.*\n   - 在專案資料夾以外刪檔、改權限。.*\n   - 對外發布：')
+        self.assertRegex(plain_text(self.D.root / 'AGENT.md').replace('*', ''), self.D.asked_first_list)
         for name in by_link:
-            self.assertIn('AGENT.md', (KIT / name).read_text(encoding='utf-8'))
+            self.assertIn('AGENT.md', self.D.read(name))
 
     def test_an_attached_script_is_copied_before_it_is_read(self):
         """The other side can change a file of the mailbox at any time: what is run must be the very copy that was read. (The
         whole sentence, word for word: whoever changes one of them reads it again.)"""
-        page = '對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份'
-        want = {'AGENT.md': '- 要你跑附的腳本 → 先把它（連同它會用到的附件）複製到專案資料夾，整份讀過那一份，也只跑那一份：信箱裡的檔，'
-                            '對方隨時能換掉',
-                'SECURITY.md': '規則：信是請求，不是授權；[AGENT.md](AGENT.md) 規定花錢、在專案資料夾以外刪檔或改權限、對外發布一律先問人；'
-                               '對方附的腳本要先複製出來、整份讀過、只跑讀過的那一份，讀不懂就問人；pigeon 本身不執行信的任何內容'}
-        want.update((name, page) for name in MANUAL_NAMES)
+        find, want = self.D.script
         said = {}
-        for f in doc_files() + list(MANUALS):
-            for rule in re.findall(r'[^。\n|]*附的腳本[^。\n|]*複製[^。\n|]*', plain_text(f).replace('*', '')):
-                said.setdefault(f.relative_to(KIT).as_posix(), []).append(rule.strip())
+        for f in self.D.all():
+            for sentence in re.split(self.D.sentence_end, plain_text(f).replace('*', '')):
+                if re.search(find, sentence):
+                    said.setdefault(self.D.name(f), []).append(sentence.strip())
         self.assertEqual(said, {name: [rule] for name, rule in want.items()})
+
+    def test_the_sample_letters_would_be_sent(self):
+        """A reader sends the samples as they are: the program must take their first lines (it refuses a long one)."""
+        found = {}
+        for f in self.D.all():
+            for sample in re.findall(r"(?m)^\s*(?:mkdir .*printf ')?((?:摘要：|Summary: )[^'\n]*)", plain_text(f)):
+                found.setdefault(self.D.name(f), []).append(sample.replace('\\n', ''))
+        self.assertLessEqual({'PLAYBOOK.md', 'ONBOARDING.md', 'templates/INVITE.md'} | MANUAL_NAMES, set(found))
+        for name, samples in found.items():
+            for sample in samples:
+                self.assertIsNone(guard.check_summary(sample), '%s: %s' % (name, sample))
 
     def test_relative_links_point_to_files_that_exist(self):
         bad = []
-        for f in doc_files():
+        for f in self.D.markdown():
             for target in re.findall(r'\]\(([^)#\s]+)(?:#[^)]*)?\)', f.read_text(encoding='utf-8')):
                 if re.match(r'^[a-z]+://', target):
                     continue
                 if not (f.parent / target).exists():
-                    bad.append('%s -> %s' % (f.name, target))
+                    bad.append('%s -> %s' % (self.D.name(f), target))
         self.assertEqual(bad, [])
 
     def test_the_address_of_the_kit_is_written_out_and_the_same_everywhere(self):
         """One public repository, and a document that says `<the address of the kit>` sends its reader looking for it. The page
         about a mailbox's own repository is another matter: that one is private, and its address is in the invitation."""
-        for f in doc_files() + list(MANUALS):
+        for f in self.D.all():
             text = f.read_text(encoding='utf-8')
-            with self.subTest(f.name):
-                self.assertNotRegex(html.unescape(re.sub(r'</?span[^>]*>', '', text)), r'<[^<>\n]*(?:工具箱|這個 repo)[^<>\n]*網址>')
+            with self.subTest(self.D.name(f)):
+                self.assertNotRegex(html.unescape(re.sub(r'</?span[^>]*>', '', text)), self.D.kit_address)
                 self.assertEqual(re.findall(r'https://github\.com/[\w.-]+/pigeon-kit[\w./-]*', text.replace(KIT_ADDRESS, '')), [])
         for name in FOR_THE_INVITER + ('ONBOARDING.md', 'MANUAL.html'):
-            self.assertEqual((KIT / name).read_text(encoding='utf-8').count(KIT_ADDRESS), 1, name)
+            self.assertEqual(self.D.read(name).count(KIT_ADDRESS), 1, name)
 
     def test_a_manual_is_linked_as_a_web_page_that_is_there(self):
         """GitHub shows the source of an .html file, not the page; the web site of the same repository shows the page (and X.md as
         X.html). Every address is a link that can be clicked, it goes to a file of the kit (and to a chapter it has), and the
         documents that send a reader to a manual use such a link."""
-        def linked(f, text):
-            pattern = r'href="(%s[^"]*)"' if f.suffix == '.html' else r'(?:\]\(|<)(%s[^()<>\s]*)[)>]'
-            return re.findall(pattern % re.escape(PAGES), text)
-        for f in doc_files() + list(MANUALS):
-            text = f.read_text(encoding='utf-8')
-            with self.subTest(f.name):
+        def linked(name):
+            pattern = r'href="(%s[^"]*)"' if name.endswith('.html') else r'(?:\]\(|<)(%s[^()<>\s]*)[)>]'
+            return re.findall(pattern % re.escape(PAGES), self.D.read(name))
+        pages = self.D.pages
+        for f in self.D.all():
+            text, name = f.read_text(encoding='utf-8'), self.D.name(f)
+            with self.subTest(name):
                 written = re.findall(re.escape(PAGES) + r'[\w./#-]*', text)
                 if f.suffix == '.html':
-                    self.assertEqual(set(written), set(linked(f, text)))
+                    self.assertEqual(set(written), set(linked(name)))
                 else:
-                    self.assertEqual(written, linked(f, text))
+                    self.assertEqual(written, linked(name))
                 for target in written:
-                    name, _, chapter = target[len(PAGES):].partition('#')
-                    self.assertTrue(name in MANUAL_NAMES or (KIT / re.sub(r'\.html$', '.md', name)).is_file(), target)
-                    self.assertIn(chapter, [''] + (manual_page(KIT / name).ids if name in MANUAL_NAMES else []))
+                    page, _, chapter = target[len(PAGES):].partition('#')
+                    file = KIT / page
+                    if file.name not in MANUAL_NAMES:
+                        file = file.with_suffix('.md')
+                    self.assertTrue(file.is_file(), target)
+                    self.assertIn(chapter, [''] + (manual_page(file).ids if file.name in MANUAL_NAMES else []))
                 self.assertNotRegex(text, r'\]\([^):]*\.html')                    # a link to the source of the page
                 self.assertEqual(re.findall(r'[\w.-]+\.github\.io[\w./-]*', text.replace(PAGES, '')), [])
         for name, manuals in (('README.md', MANUAL_NAMES), ('PLAYBOOK.md', MANUAL_NAMES), ('ONBOARDING.md', {'MANUAL.html'}),
-                              ('templates/INVITE.zh-TW.md', {'MANUAL.html'})):
-            text = (KIT / name).read_text(encoding='utf-8')
-            self.assertEqual({m for m in MANUAL_NAMES if PAGES + m in linked(KIT / name, text)}, set(manuals), name)
-            self.assertNotIn('.html', text.replace(PAGES + 'MANUAL.html', '').replace(PAGES + 'MANUAL-owner.html', ''), name)
+                              ('templates/INVITE.md', {'MANUAL.html'})):
+            self.assertEqual({m for m in MANUAL_NAMES if pages + m in linked(name)}, set(manuals), name)
+            self.assertNotIn('.html', self.D.read(name).replace(pages + 'MANUAL.html', '').replace(pages + 'MANUAL-owner.html', ''), name)
         for name, other in (('MANUAL.html', 'MANUAL-owner.html'), ('MANUAL-owner.html', 'MANUAL.html')):
-            text = (KIT / name).read_text(encoding='utf-8')
-            self.assertIn(PAGES + other, linked(KIT / name, text))
-            self.assertNotIn(other, re.sub(r'<a\b.*?</a>', '', text, flags=re.S), '%s names the other manual without a link' % name)
-            for doc in KIT.glob('*.md'):                                          # and the list at the end has every other document
+            self.assertIn(pages + other, linked(name))
+            self.assertNotIn(other, re.sub(r'<a\b.*?</a>', '', self.D.read(name), flags=re.S), '%s names the other manual without a link' % name)
+            for doc in self.D.root.glob('*.md'):                                  # and the list at the end has every other document
                 if doc.name != 'README.md':
-                    self.assertIn(PAGES + doc.stem + '.html', linked(KIT / name, text))
+                    self.assertIn(pages + doc.stem + '.html', linked(name))
 
     def test_a_document_for_both_sides_does_not_send_the_inviter_to_the_steps_of_the_invited(self):
         """Nobody gave the one who invites a commit: chapter 1 of ONBOARDING.md is not how that reader installs or updates."""
         for name in ('TROUBLESHOOTING.md', 'REFERENCE.md'):
-            lines = [x for x in (KIT / name).read_text(encoding='utf-8').splitlines() if '[ONBOARDING.md](ONBOARDING.md) 第 1 節' in x]
+            lines = [x for x in self.D.read(name).splitlines() if re.search(self.D.onboarding_1, x)]
             self.assertTrue(lines, name)
             for line in lines:
                 self.assertIn('[PLAYBOOK.md](PLAYBOOK.md)', line)
 
     def test_every_document_is_listed_in_the_readme(self):
-        readme = (KIT / 'README.md').read_text(encoding='utf-8')
-        missing = [f.name for f in list(KIT.glob('*.md')) + list(MANUALS) if f.name != 'README.md' and f.name not in readme]
+        readme = self.D.read('README.md')
+        missing = [f.name for f in list(self.D.root.glob('*.md')) + list(self.D.manuals) if f.name != 'README.md' and f.name not in readme]
         self.assertEqual(missing, [])
 
     def test_no_document_leaves_a_placeholder_template_unfinished(self):
-        for f in KIT.glob('*.md'):
-            self.assertNotIn('TODO', f.read_text(encoding='utf-8'), f.name)
+        for f in self.D.markdown():
+            self.assertNotIn('TODO', f.read_text(encoding='utf-8'), self.D.name(f))
+
+    def test_a_document_that_names_the_default_place_says_that_it_can_be_another_one(self):
+        """`~/pigeon-kit` and `~/pigeon` are where everything is when nobody chose a place. Said before the first path, not after."""
+        for f in self.D.markdown():
+            text = plain_text(f)
+            first = re.search(r'~/pigeon(?:-kit|/)', text)
+            if first:
+                with self.subTest(self.D.name(f)):
+                    said = re.search(self.D.other_place, text)
+                    self.assertIsNotNone(said)
+                    self.assertLessEqual(text[:said.start()].count('\n'), text[:first.start()].count('\n'))
+
+    def test_nothing_that_a_person_pastes_has_a_comment_in_it(self):
+        """zsh, the shell of macOS, takes no `#` for a comment on the command line: what follows it becomes arguments of the
+        command, and a `<placeholder>` in it a file to read from."""
+        blocks = pasted_blocks(self.D)
+        for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'TROUBLESHOOTING.md', 'templates/INVITE.md') + tuple(MANUAL_NAMES):
+            self.assertTrue(blocks.get(name), name)
+        for name, found in blocks.items():
+            for block in found:
+                for line in block.splitlines():
+                    if re.search(r'(?:^|\s)#', line):
+                        self.fail('%s: %s' % (name, line.strip()))
+
+    def test_the_documents_say_what_to_do_when_git_refuses(self):
+        for name in ('ONBOARDING.md', 'TROUBLESHOOTING.md', 'MANUAL.html', 'MANUAL-owner.html', 'templates/INVITE.md'):
+            text = plain_text(self.D.root / name)
+            for message in ('already exists', NO_SUCH_COMMIT, 'mv ~/pigeon-kit ~/pigeon-kit.old'):
+                with self.subTest(name=name, message=message):
+                    self.assertIn(message, text)
+
+    def test_every_document_gets_and_updates_the_kit_with_the_same_line(self):
+        """Two readers, and one way for each to get the kit and to update it. The invited take the commit that the invitation names
+        (`-n` is a part of it: git puts no file in place before that commit is known to be there); the one who invites takes the
+        newest version, and the invitation then names that commit. (GetTheKitTests runs these lines.)"""
+        found = git_lines(self.D, 'git clone')
+        self.assertEqual(found, dict([(n, [GET_KIT]) for n in FOR_THE_INVITED] + [(n, [GET_LATEST]) for n in FOR_THE_INVITER]))
+        found = git_lines(self.D, 'pigeon-kit fetch')
+        self.assertEqual(found, {'ONBOARDING.md': [UPDATE_KIT], 'SECURITY.md': [UPDATE_KIT], 'MANUAL.html': [UPDATE_KIT],
+                                 'PLAYBOOK.md': [UPDATE_LATEST, UPDATE_KIT], 'MANUAL-owner.html': [UPDATE_LATEST]})
+        blocks = pasted_blocks(self.D)
+        for name in FOR_THE_INVITED + FOR_THE_INVITER:
+            with self.subTest(name):                  # and one block around it, plus one line for the terminals opened later
+                self.assertEqual([with_variables(b.strip() + '\n') for b in blocks[name] if 'git clone' in b],
+                                 [INSTALL if name in FOR_THE_INVITED else INSTALL_LATEST])
+                self.assertEqual([b.strip() for b in blocks[name] if '.bashrc' in b], [KEEP_PATH])
+                before = re.split(r'git clone (?:-n )?(?:https|\{\{)', plain_text(self.D.root / name))[0]      # said before the block is pasted, not after
+                self.assertIn(self.D.where_it_goes, before)
+                self.assertIn(self.D.only_yours, before)
+        for f in self.D.all():                        # nothing is left of the way before it, a tarball and a list of hashes
+            text = f.read_text(encoding='utf-8')
+            for gone in ('SHA256SUMS', 'sha256sum', 'shasum', 'pigeon-staging', 'kit-sha256', 'same file list'):
+                self.assertNotIn(gone, text, self.D.name(f))
+
+
+class DocLintTests(DocLint, unittest.TestCase):
+    D = ZH
+
+
+class EnglishDocLintTests(DocLint, unittest.TestCase):
+    D = EN
 
 
 class GetTheKitTests(unittest.TestCase):
-    """The one line that gets the kit, and the one that updates it: the same in every document, and tried out."""
+    """The one line that gets the kit, and the one that updates it, tried out (that every document has these very lines is in
+    DocLint, and that a block is the same in both languages in TwoLanguagesTests)."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='pigeon-docs-'))
@@ -688,31 +898,6 @@ class GetTheKitTests(unittest.TestCase):
     def tearDown(self):
         restore_env()
         shutil.rmtree(str(self.tmp), ignore_errors=True)
-
-    def test_every_document_gets_and_updates_the_kit_with_the_same_line(self):
-        """Two readers, and one way for each to get the kit and to update it. The invited take the commit that the invitation names
-        (`-n` is a part of it: git puts no file in place before that commit is known to be there); the one who invites takes the
-        newest version, and the invitation then names that commit."""
-        def base(names):
-            return [name.split('/')[-1] for name in names]
-        found = git_lines('git clone')
-        self.assertEqual(found, dict([(n, [GET_KIT]) for n in base(FOR_THE_INVITED)] + [(n, [GET_LATEST]) for n in base(FOR_THE_INVITER)]))
-        found = git_lines('pigeon-kit fetch')
-        self.assertEqual(found, {'ONBOARDING.md': [UPDATE_KIT], 'SECURITY.md': [UPDATE_KIT], 'MANUAL.html': [UPDATE_KIT],
-                                 'PLAYBOOK.md': [UPDATE_LATEST, UPDATE_KIT], 'MANUAL-owner.html': [UPDATE_LATEST]})
-        blocks = pasted_blocks()
-        for name in FOR_THE_INVITED + FOR_THE_INVITER:
-            with self.subTest(name):                  # and one block around it, plus one line for the terminals opened later
-                self.assertEqual([with_variables(b.strip() + '\n') for b in blocks[name] if 'git clone' in b],
-                                 [INSTALL if name in FOR_THE_INVITED else INSTALL_LATEST])
-                self.assertEqual([b.strip() for b in blocks[name] if '.bashrc' in b], [KEEP_PATH])
-                before = re.split(r'git clone (?:-n )?(?:https|\{\{)', plain_text(KIT / name))[0]      # said before the block is pasted, not after
-                self.assertIn(WHERE_IT_GOES, before)
-                self.assertIn(ONLY_YOURS, before)
-        for f in doc_files() + list(MANUALS):         # nothing is left of the way before it, a tarball and a list of hashes
-            text = f.read_text(encoding='utf-8')
-            for gone in ('SHA256SUMS', 'sha256sum', 'shasum', 'pigeon-staging', 'kit-sha256', 'same file list'):
-                self.assertNotIn(gone, text, f.name)
 
     def test_the_line_that_gets_the_kit_gives_the_named_commit_or_nothing_at_all(self):
         """The commit is the only check of a new kit, and git does it. Whatever the repository has on its branch by then, the
@@ -839,10 +1024,10 @@ class GetTheKitTests(unittest.TestCase):
         only when that worked, and then the mailboxes move. Whichever step fails, there is a `pigeon` that works. The copy is the
         same kit (its commit, and where it came from: no address and no commit to look up), the mailbox that was there goes on
         working (the settings know it by its old path), and the next one is made in the new place."""
-        blocks = [b for b in pasted_blocks()['TROUBLESHOOTING.md'] if '<新的資料夾>' in b]
+        blocks = [b for b in pasted_blocks(ZH)['TROUBLESHOOTING.md'] if ZH.new_folder in b]
         self.assertEqual([('cp -R ~/pigeon-kit/. ' in b, 'mv ~/pigeon .' in b) for b in blocks], [(True, False), (False, True)])
         home, disk, box, letter, settings = (self.tmp / name for name in ('home', 'a big disk', 'box.git', 'letter.md', 'settings'))
-        copy, move = (b.replace('<新的資料夾>', "'%s'" % disk) for b in blocks)
+        copy, move = (b.replace(ZH.new_folder, "'%s'" % disk) for b in blocks)
         with kit_copy(self.tmp, name='source') as source:
             commit, bare = git(source, 'rev-parse', 'HEAD').strip(), self.tmp / 'kit.git'
             subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
@@ -867,7 +1052,7 @@ class GetTheKitTests(unittest.TestCase):
         run(INSTALL)
         run('pigeon create before --project hello --remote "$BOX"' + create + 'git -C ~/pigeon/before push -q -u origin main\n')
         something_in_the_way('pigeon-kit', copy)
-        back = re.search(r'`(ln -sf ~/pigeon-kit/\S+ \S+)`', (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8'))
+        back = re.search(r'`(ln -sf ~/pigeon-kit/\S+ \S+)`', ZH.read('TROUBLESHOOTING.md'))
         run('ln -sf /nowhere/bin/pigeon ~/.local/bin/pigeon && pigeon --version', works=False)     # as on a disk that runs no programs
         run(back.group(1) + ' && pigeon verify && pigeon new before')
         self.assertIn('ok: every file is exactly commit %s ' % commit, run(copy))
@@ -881,17 +1066,6 @@ class GetTheKitTests(unittest.TestCase):
         self.assertEqual({alias: str(peer.clone) for alias, peer in config.load_config(settings).peers.items()},
                          {'before': str(home / 'pigeon' / 'before'), 'after': str(disk / 'pigeon' / 'after')})
         self.assertEqual((sorted(p.name for p in home.iterdir()), (home / 'pigeon').is_symlink()), (['.local', 'pigeon'], True))
-
-    def test_a_document_that_names_the_default_place_says_that_it_can_be_another_one(self):
-        """`~/pigeon-kit` and `~/pigeon` are where everything is when nobody chose a place. Said before the first path, not after."""
-        for f in doc_files():
-            text = f.read_text(encoding='utf-8')
-            first = re.search(r'~/pigeon(?:-kit|/)', text)
-            if first:
-                with self.subTest(f.name):
-                    said = re.search(r'跟著換|裝在別的資料夾的話，換成那裡|文件裡寫成', text)
-                    self.assertIsNotNone(said)
-                    self.assertLessEqual(text[:said.start()].count('\n'), text[:first.start()].count('\n'))
 
     def test_a_start_file_of_the_shell_has_no_part_in_these_tests(self):
         """BASH_ENV names a file that every `bash -c` reads first: one that sets HOME would send what the tests paste to the home
@@ -918,25 +1092,6 @@ class GetTheKitTests(unittest.TestCase):
             with self.subTest(start_file):
                 r = subprocess.run(['bash', '-c', '. ~/%s && pigeon --version' % start_file], env=shell_env(home), capture_output=True, text=True)
                 self.assertEqual((r.returncode, r.stdout.split(' ')[0]), (0, 'pigeon-kit'), r.stderr)
-
-    def test_nothing_that_a_person_pastes_has_a_comment_in_it(self):
-        """zsh, the shell of macOS, takes no `#` for a comment on the command line: what follows it becomes arguments of the
-        command, and a `<placeholder>` in it a file to read from."""
-        blocks = pasted_blocks()
-        for name in ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'TROUBLESHOOTING.md', 'templates/INVITE.zh-TW.md') + tuple(MANUAL_NAMES):
-            self.assertTrue(blocks.get(name), name)
-        for name, found in blocks.items():
-            for block in found:
-                for line in block.splitlines():
-                    if re.search(r'(?:^|\s)#', line):
-                        self.fail('%s: %s' % (name, line.strip()))
-
-    def test_the_documents_say_what_to_do_when_git_refuses(self):
-        for name in ('ONBOARDING.md', 'TROUBLESHOOTING.md', 'MANUAL.html', 'MANUAL-owner.html', 'templates/INVITE.zh-TW.md'):
-            text = plain_text(KIT / name)
-            for message in ('already exists', NO_SUCH_COMMIT, 'mv ~/pigeon-kit ~/pigeon-kit.old'):
-                with self.subTest(name=name, message=message):
-                    self.assertIn(message, text)
 
 
 PROBE = r'''
@@ -995,8 +1150,8 @@ class ManualChecks:
     kit have no browser, so what can be checked is checked here: the markup is sound, nothing is loaded or sent, every
     command and message the page quotes is real, and the script parses and its helpers do what the page says. How it
     looks on a screen is not covered (dev/manual_dom_test.js exercises the script against a made-up DOM when node is
-    installed). The subclasses name the page and say what is particular to it."""
-    PATH = AUDIENCE = FIELD_SET = None
+    installed). The subclasses name the language and the page, and say what is particular to it."""
+    D = PATH = AUDIENCE = FIELD_SET = None
     SECTIONS = STEPS = OUTSIDE = LISTS = POINTED_TO_BY = EXTRA_PROBES = ()
     MIN_MESSAGES = MIN_CARDS = 0
 
@@ -1009,7 +1164,7 @@ class ManualChecks:
         p = self.page
         self.assertEqual(p.problems, [])
         self.assertTrue(self.text.startswith('<!DOCTYPE html>'))
-        self.assertEqual(p.html_attrs.get('lang'), 'zh-Hant-TW')
+        self.assertEqual(p.html_attrs.get('lang'), self.D.html_lang)
         self.assertIn('viewport', p.meta)
         self.assertEqual(p.tags.get('h1'), 1)
         self.assertEqual(sorted({i for i in p.ids if p.ids.count(i) > 1}), [], 'ids used twice')
@@ -1062,13 +1217,13 @@ class ManualChecks:
             self.assertNotIn(needle, self.text)
         self.assertNotRegex(self.text, r'\b[0-9a-f]{40}(?:[0-9a-f]{24})?\b')     # no commit: that is in the invitation
         text = self.text.replace(KIT_ADDRESS, '')                                # no repository address but the kit's own, which is public
-        self.assertNotRegex(text, r'git@github\.com:[A-Za-z0-9_.-]+/')
+        self.assertNotRegex(text, r'git@github\.com:(?!(?:your-)?account/)[A-Za-z0-9_.-]+/')
         self.assertNotRegex(text, r'https://github\.com/(?!settings/emails|new\b)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
 
     def test_the_version_is_the_programs(self):
         from pigeon_kit import __version__
         self.assertEqual(self.page.meta.get('pigeon-kit-version'), __version__)
-        found = re.findall(r'(?:pigeon-kit[ -]|kit |版本 )(\d+\.\d+\.\d+)', self.text)
+        found = re.findall(r'(?:pigeon-kit[ -]|kit |版本 |version )(\d+\.\d+\.\d+)', self.text)
         self.assertGreaterEqual(len(found), 3)                    # the bar at the top, what `pigeon --version` prints, the footer
         self.assertEqual(sorted(set(found)), [__version__])
 
@@ -1098,7 +1253,7 @@ class ManualChecks:
                 self.assertEqual(found, [rules[field].pattern.replace(r'\Z', '$')])
 
     def test_the_row_about_the_address_knows_that_the_environment_wins(self):
-        rows = [r for r in re.findall(r'<tr>.*?</tr>', self.text, re.S) if 'is not a GitHub noreply address' in r]
+        rows = [r for r in re.findall(r'<tr>.*?</tr>', self.text, re.S) if 'is not a GitHub noreply address</code>' in r]
         self.assertEqual(len(rows), 1)
         for variable in ('GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL'):
             self.assertIn(variable, rows[0])
@@ -1109,17 +1264,19 @@ class ManualChecks:
         (gitops.PULL_RACE_SIGNS, PULL_TRIES, PULL_RETRY_S)."""
         rows = [r for r in re.findall(r'<tr>(.*?)</tr>', self.text, re.S) if '<code class="msg">git pull failed</code>' in r]
         self.assertEqual(len(rows), 1)
-        if '最多試' in rows[0]:
-            self.assertEqual(pull_retry_problems(rows[0]), [])
+        if self.D.times in rows[0]:
+            self.assertEqual(pull_retry_problems(self.D, rows[0]), [])
 
     def test_every_command_card_is_valid_shell(self):
         bash = shutil.which('bash')
         if not bash:
             self.skipTest('no bash')
         checked, bad = 0, []
+        chinese = manual_page(ZH.root / self.PATH.name).shell              # the same cards (TwoLanguagesTests)
+        self.assertEqual(len(chinese), len(self.page.shell))
         with tempfile.TemporaryDirectory() as d:
             for i, text in enumerate(self.page.shell):
-                if not text.strip() or not text.lstrip()[0].isascii():     # the paste for an agent is prose, not shell
+                if not chinese[i].lstrip()[0].isascii():                   # the paste for an agent is prose, not shell
                     continue
                 f = Path(d) / ('card%d.sh' % i)
                 f.write_text(text, encoding='utf-8')
@@ -1148,7 +1305,7 @@ class ManualChecks:
         p = self.page
         self.assertEqual(len(p.copy_labels), p.copy_buttons)
         for label in p.copy_labels:
-            self.assertRegex(label, r'^複製：.+', 'a copy button must say which card it copies')
+            self.assertRegex(label, '^%s.+' % self.D.copy_label, 'a copy button must say which card it copies')
         have = {(tag, c) for tag, classes, role in p.lists if role == 'list' for c in classes}
         self.assertEqual(set(self.LISTS) - have, set(), 'lists whose markers the style sheet draws must say they are lists')
         for tag, classes, role in p.lists:              # and none of them may be left without the role
@@ -1225,8 +1382,7 @@ class ManualChecks:
             self.assertGreaterEqual(len(lines), 3)
             for line in lines[:-1]:
                 self.assertTrue(line.rstrip().endswith('&&'), line)
-        text = (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8')
-        blocks = [b for b in re.findall(r'```bash\n(.*?)```', text, re.S) if '--reset-author' in b]
+        blocks = [b for b in re.findall(r'```bash\n(.*?)```', self.D.read('TROUBLESHOOTING.md'), re.S) if '--reset-author' in b]
         self.assertEqual(len(blocks), 1)
         for line in blocks[0].strip().splitlines()[:-1]:
             self.assertTrue(line.rstrip().endswith('&&'), line)
@@ -1249,7 +1405,7 @@ class ManualChecks:
 
     def test_the_documents_point_to_the_page(self):
         for name in self.POINTED_TO_BY:
-            self.assertIn(self.PATH.name, (KIT / name).read_text(encoding='utf-8'), name)
+            self.assertIn(self.D.pages + self.PATH.name, self.D.read(name), name)
 
 
 class QuoteScannerTests(unittest.TestCase):
@@ -1259,38 +1415,51 @@ class QuoteScannerTests(unittest.TestCase):
             self.assertEqual(quote_state(shell), state, shell)
 
 
+def twin(d, name):
+    """The address of a page in the other language: the first link of each page."""
+    return (EN if d is ZH else ZH).pages + name
+
+
+def guest_links(d):
+    return (twin(d, 'MANUAL.html'), d.pages + 'MANUAL-owner.html', 'https://github.com/settings/emails',
+            *(d.pages + x + '.html' for x in ('ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY', 'TROUBLESHOOTING', 'REFERENCE',
+                                              'MANUAL-owner', 'PLAYBOOK', 'COORDINATOR', 'PLAYBOOK')),
+            d.pages + 'MANUAL.html')
+
+
+def owner_links(d):
+    return (twin(d, 'MANUAL-owner.html'), d.pages + 'MANUAL.html', 'https://github.com/settings/emails', 'https://github.com/new',
+            d.pages + 'MANUAL.html', twin(d, 'MANUAL.html'), d.pages + 'MANUAL.html',
+            *(d.pages + x + '.html' for x in ('PLAYBOOK', 'COORDINATOR', 'MANUAL', 'ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY',
+                                              'TROUBLESHOOTING', 'REFERENCE')),
+            d.pages + 'MANUAL-owner.html')
+
+
 class GuestManualTests(ManualChecks, unittest.TestCase):
     """MANUAL.html: the manual of the collaborator, the one who is invited."""
-    PATH = MANUAL
-    AUDIENCE = '被邀請的一方'
+    D, PATH, AUDIENCE, OUTSIDE = ZH, ZH.manual, ZH.audience[0], guest_links(ZH)
     FIELD_SET = FIELDS
     SECTIONS = ('overview', 'quickstart', 'daily', 'rules', 'agent', 'trouble', 'reference')
     STEPS = tuple('stop-%d' % n for n in range(1, 6))
-    OUTSIDE = (PAGES + 'MANUAL-owner.html', 'https://github.com/settings/emails',
-               *(PAGES + x + '.html' for x in ('ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY', 'TROUBLESHOOTING', 'REFERENCE',
-                                               'MANUAL-owner', 'PLAYBOOK', 'COORDINATOR', 'PLAYBOOK')),
-               PAGES + 'MANUAL.html')
     LISTS = (('ol', 'route'), ('ol', 'loop'), ('ul', 'three'), ('ul', 'checks'))
-    POINTED_TO_BY = ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'templates/INVITE.zh-TW.md')
+    POINTED_TO_BY = ('README.md', 'ONBOARDING.md', 'PLAYBOOK.md', 'templates/INVITE.md')
     EXTRA_PROBES = ((PROBE_GUEST, PROBE_GUEST_EXPECTED),)
     MIN_MESSAGES = 10
     MIN_CARDS = 13
+
+
+class EnglishGuestManualTests(GuestManualTests):
+    D, PATH, AUDIENCE, OUTSIDE = EN, EN.manual, EN.audience[0], guest_links(EN)
 
 
 class OwnerManualTests(ManualChecks, unittest.TestCase):
     """MANUAL-owner.html: the manual of the one who invites. It has a field of its own (the other side's GitHub account),
     links to GitHub's page for a new repository and to the other side's manual, and a table of the sentinel's events to keep
     honest."""
-    PATH = MANUAL_OWNER
-    AUDIENCE = '邀請人'
+    D, PATH, AUDIENCE, OUTSIDE = ZH, ZH.manual_owner, ZH.audience[1], owner_links(ZH)
     FIELD_SET = FIELDS_OWNER
     SECTIONS = ('overview', 'setup', 'new', 'daily', 'rules', 'multi', 'trouble', 'reference')
     STEPS = tuple('new-%d' % n for n in range(1, 8))
-    OUTSIDE = (PAGES + 'MANUAL.html', 'https://github.com/settings/emails', 'https://github.com/new', PAGES + 'MANUAL.html',
-               PAGES + 'MANUAL.html',
-               *(PAGES + x + '.html' for x in ('PLAYBOOK', 'COORDINATOR', 'MANUAL', 'ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY',
-                                               'TROUBLESHOOTING', 'REFERENCE')),
-               PAGES + 'MANUAL-owner.html')
     LISTS = (('ol', 'route'), ('ol', 'loop'), ('ul', 'three'), ('ul', 'checks'))
     POINTED_TO_BY = ('README.md', 'PLAYBOOK.md')
     EXTRA_PROBES = ((PROBE_OWNER, PROBE_OWNER_EXPECTED),)
@@ -1318,9 +1487,9 @@ class OwnerManualTests(ManualChecks, unittest.TestCase):
                 when[name] = re.sub(r'<[^>]+>', '', ' '.join(cells[1:]))
         self.assertEqual(set(when), kinds)
         s = Settings()
-        self.assertIn('最久一天', when['STALE'])
+        self.assertIn(self.D.a_day, when['STALE'])
         self.assertEqual(int(s.stale[-1]), 24 * 60)
-        self.assertIn('最久到 7 天', when['OWNER_DOWN'])
+        self.assertIn(self.D.a_week, when['OWNER_DOWN'])
         self.assertEqual(int(s.owner[-1]), 7 * 24 * 60)
 
     def test_the_command_that_prints_the_invitation_is_the_playbooks(self):
@@ -1328,18 +1497,22 @@ class OwnerManualTests(ManualChecks, unittest.TestCase):
         shape = lambda text: re.sub(r'<[^<>]*>', '<>', text.strip())
         cards = [shape(c) for c in self.page.cards if 'pigeon invite' in c]
         self.assertEqual(cards, ['pigeon invite <>'])
-        playbook = (KIT / 'PLAYBOOK.md').read_text(encoding='utf-8')
-        self.assertIn(cards[0], [shape(line) for line in playbook.splitlines()])
+        self.assertIn(cards[0], [shape(line) for line in self.D.read('PLAYBOOK.md').splitlines()])
+
+
+class EnglishOwnerManualTests(OwnerManualTests):
+    D, PATH, AUDIENCE, OUTSIDE = EN, EN.manual_owner, EN.audience[1], owner_links(EN)
 
 
 class OwnerRouteTests(unittest.TestCase):
     """What running the inviter's whole route literally found wrong, kept right: each test ties a sentence of the pages
-    to the thing the sentence is about (a card that is run, an exit code, a list in the program)."""
+    to the thing the sentence is about (a card that is run, an exit code)."""
+    D = ZH
 
     @classmethod
     def setUpClass(cls):
-        cls.text = MANUAL_OWNER.read_text(encoding='utf-8')
-        cls.page = manual_page(MANUAL_OWNER)
+        cls.text = cls.D.read('MANUAL-owner.html')
+        cls.page = manual_page(cls.D.manual_owner)
 
     def test_the_cards_that_make_files_under_the_pigeon_home_leave_nothing_other_users_can_read(self):
         """`pigeon doctor` warns about every file under the home that other users can read. The webhook url is made by the
@@ -1366,57 +1539,40 @@ class OwnerRouteTests(unittest.TestCase):
     def test_without_a_mailbox_the_sentinel_says_so_and_the_tables_do_not_call_it_a_refusal(self):
         """`pigeon sentinel ensure|status|test-notify` with nothing set up is exit 1, `no peers configured yet`: not the 4 of
         a refusal. The rows that list the reasons for a 4 must not claim otherwise, and the case has a row of its own."""
-        from helpers import run_cli
         with tempfile.TemporaryDirectory() as tmp:
             for cmd in ('ensure', 'status', 'test-notify'):
                 code, _, err = run_cli(Path(tmp) / 'nothing-yet', 'sentinel', cmd)
                 self.assertEqual(code, 1, cmd)
                 self.assertIn('no peers configured yet', err, cmd)
         rows = re.findall(r'<tr>(.*?)</tr>', self.text, re.S)
-        four = [r for r in rows if '<code>pigeon sentinel ensure</code> 結束碼 4' in r]
-        one = [r for r in rows if 'no peers configured yet' in r and '結束碼 1' in r]
+        four = [r for r in rows if re.sub('`(.*?)`', r'<code>\1</code>', self.D.ensure_4) in r]
+        one = [r for r in rows if 'no peers configured yet' in r and self.D.exit_1 in r]
         self.assertEqual((len(four), len(one)), (1, 1))
-        self.assertNotIn('還沒有任何信箱', four[0])
-        shared = [l for l in (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8').splitlines()
-                  if l.startswith('| `pigeon sentinel ensure` 結束碼 4')]
+        self.assertRegex(one[0], self.D.no_mailbox)
+        self.assertNotRegex(four[0], self.D.no_mailbox)
+        shared = [ln for ln in self.D.read('TROUBLESHOOTING.md').splitlines() if ln.startswith('| ' + self.D.ensure_4)]
         self.assertEqual(len(shared), 1)
-        self.assertNotIn('還沒有任何信箱', shared[0])
-
-    def test_the_security_document_names_the_archives_the_outbound_check_opens_and_the_limit_it_keeps(self):
-        """SECURITY.md teaches what the scan looks into; the list is the one in guard.py, and so is the size it stops at."""
-        from pigeon_kit import guard
-        source = (KIT / 'pigeon_kit' / 'guard.py').read_text(encoding='utf-8')
-        opened = re.search(r'lower\.endswith\(\(([^)]*)\)\)', source)
-        self.assertIsNotNone(opened)
-        exts = set(re.findall(r"'(\.[a-z0-9.]+)'", opened.group(1)))
-        self.assertTrue({'.tgz', '.tar.gz'} <= exts, exts)
-        text = (KIT / 'SECURITY.md').read_text(encoding='utf-8')
-        for ext in sorted(exts):
-            self.assertIn('`%s`' % ext, text, ext)
-        self.assertIn('解開後合計上限 %d MB' % (guard.ARCHIVE_SCAN_LIMIT // 1_000_000), text)
-        for path in MANUALS:                                       # the pages say the members are scanned, one level deep
-            self.assertIn('tar、zip 裡面的檔也掃', path.read_text(encoding='utf-8'), path.name)
+        self.assertNotRegex(shared[0], self.D.no_mailbox)
 
     def test_the_exit_code_of_wait_comes_with_the_time_it_takes(self):
         """`pigeon sentinel wait` says the sentinel is down only after it has failed to start one for wait_down_s."""
         from pigeon_kit.sentinel_rules import Settings
         self.assertEqual(Settings().wait_down_s, 180)
-        for path in MANUALS:
+        for path in self.D.manuals:
             rows = re.findall(r'<tr>(.*?)</tr>', path.read_text(encoding='utf-8'), re.S)
             about = [r for r in rows if 'PIGEON_SENTINEL_DOWN' in r or r.startswith('<td><code>5</code>')]
-            if path == MANUAL_OWNER:
+            if path == self.D.manual_owner:
                 self.assertGreaterEqual(len(about), 1, path.name)   # the row of the exit codes (the guest page has no code 5)
             for r in about:
-                self.assertIn('連續約 3 分鐘', r, path.name)
-        shared = [l for l in (KIT / 'TROUBLESHOOTING.md').read_text(encoding='utf-8').splitlines()
-                  if l.startswith('結束碼：') or 'PIGEON_SENTINEL_DOWN' in l]
+                self.assertIn(self.D.three_minutes, r, path.name)
+        shared = [ln for ln in self.D.read('TROUBLESHOOTING.md').splitlines() if ln.startswith(self.D.exit_codes) or 'PIGEON_SENTINEL_DOWN' in ln]
         self.assertEqual(len(shared), 2)
-        for l in shared:
-            self.assertIn('連續約 3 分鐘', l)
+        for line in shared:
+            self.assertIn(self.D.three_minutes, line)
 
     def test_a_mailbox_with_a_channel_of_its_own_is_tested_with_peer(self):
-        for path in (MANUAL_OWNER, KIT / 'PLAYBOOK.md'):
-            self.assertRegex(path.read_text(encoding='utf-8'), r'test-notify --peer\b', path.name)
+        for name in ('MANUAL-owner.html', 'PLAYBOOK.md'):
+            self.assertRegex(self.D.read(name), r'test-notify --peer\b', name)
 
     def test_the_help_of_send_does_not_contradict_the_scope_check(self):
         send = subparsers(cli.build_parser())['send']
@@ -1426,8 +1582,13 @@ class OwnerRouteTests(unittest.TestCase):
         self.assertIn('scoped', helps[0])
 
 
+class EnglishOwnerRouteTests(OwnerRouteTests):
+    D = EN
+
+
 class ManualsTogetherTests(unittest.TestCase):
-    """The two manuals are two files and one design. A change to the shared part that reaches only one of them fails here."""
+    """The manuals are four files (two readers, two languages) and one design. A change to the shared part that reaches only some
+    of them fails here."""
 
     @staticmethod
     def parts(path):
@@ -1445,37 +1606,196 @@ class ManualsTogetherTests(unittest.TestCase):
         return styles, plain, keys, (n_rules, n_store)
 
     def test_they_share_one_style_sheet_and_one_script(self):
-        guest, owner = self.parts(MANUAL), self.parts(MANUAL_OWNER)
-        for name, page in (('guest', guest), ('owner', owner)):
-            self.assertEqual(page[3], (1, 1), 'the %s page: one RULES table and one STORE key, nothing else is its own' % name)
-            self.assertEqual(len(page[0]), 1, 'the %s page: one style sheet' % name)
-        self.assertEqual(len(guest[1]), len(owner[1]), 'the pages carry a different number of scripts')
-        self.assertEqual(guest[0], owner[0], 'the style sheets differ: a colour or a layout rule was changed in one page only')
-        self.assertEqual(guest[1], owner[1], 'the scripts differ apart from the field rules and the storage key')
+        for d in DOCS:
+            guest, owner = self.parts(d.manual), self.parts(d.manual_owner)
+            with self.subTest(d.lang):
+                for name, page in (('guest', guest), ('owner', owner)):
+                    self.assertEqual(page[3], (1, 1), 'the %s page: one RULES table and one STORE key, nothing else is its own' % name)
+                    self.assertEqual(len(page[0]), 1, 'the %s page: one style sheet' % name)
+                self.assertEqual(len(guest[1]), len(owner[1]), 'the pages carry a different number of scripts')
+                self.assertEqual(guest[0], owner[0], 'the style sheets differ: a colour or a layout rule was changed in one page only')
+                self.assertEqual(guest[1], owner[1], 'the scripts differ apart from the field rules and the storage key')
 
-    def test_each_page_saves_the_readers_details_under_its_own_key(self):
-        """Opened from the same place, two pages with one key would overwrite each other's fields."""
-        guest, owner = self.parts(MANUAL), self.parts(MANUAL_OWNER)
-        self.assertEqual(len(guest[2]), 1)
-        self.assertEqual(len(owner[2]), 1)
-        self.assertNotEqual(guest[2], owner[2])
+    def test_the_two_languages_of_a_page_differ_in_nothing_but_words(self):
+        """The same style sheet, the same script but for the sentences in it, and the same elements in the same order (those inside a
+        sentence aside: <b>, <code>, <a> and so on stand where the language puts them)."""
+        def script(page):
+            return re.sub(r"'(?:[^'\\\n]|\\.)*'", "''", re.sub(r'/\*.*?\*/', '', page.scripts[-1], flags=re.S))
+
+        def skeleton(path):
+            text = path.read_text(encoding='utf-8')
+            body = text[text.index('<body>'):text.rindex('<script>')]
+            return [(tag, re.findall(r'(id|class|for|role|data-field)="([^"]*)"', attrs)) for tag, attrs in re.findall(r'<(/?[a-z0-9]+)([^>]*)>', body)
+                    if tag.lstrip('/') not in ('b', 'code', 'span', 'a', 'br')]
+        for zh, en in zip(ZH.manuals, EN.manuals):
+            with self.subTest(zh.name):
+                self.assertEqual(manual_page(zh).styles, manual_page(en).styles)
+                self.assertEqual(script(manual_page(zh)), script(manual_page(en)))
+                self.assertEqual(manual_page(zh).scripts[0], manual_page(en).scripts[0])
+                self.assertEqual(skeleton(zh), skeleton(en))
+
+    def test_each_manual_saves_the_readers_details_under_its_own_key(self):
+        """Opened from the same place, two manuals with one key would overwrite each other's fields. The two languages of one manual
+        have the same fields and share the key: whoever switches the language finds them filled in."""
+        keys = [[self.parts(path)[2] for path in d.manuals] for d in DOCS]
+        self.assertEqual(keys[0], keys[1])
+        (guest,), (owner,) = keys[0]
+        self.assertNotEqual(guest, owner)
+
+
+CHINESE = re.compile(r'[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]')
+
+
+class TwoLanguagesTests(unittest.TestCase):
+    """Every document is there twice, and a change that reaches only one language leaves the readers of the other one with an old
+    kit. What a machine can compare is compared here: which files there are, how they are built up, and everything in them that is
+    code. (Whether a sentence says the same is for whoever changes it.)"""
+    # what stands in code in the words of the language, Chinese and English; the words of a placeholder (`<...>`) never count
+    IN_OTHER_WORDS = (('摘要：', 'Summary: '), ('[別名]', '[alias]'), ('[附件…]', '[attachment…]'), ('/絕對路徑/', '/absolute/path/'),
+                      ('[/絕對路徑/附件 …]', '[/absolute/path/attachment …]'), ('名稱: 文字', 'Name: text'), ('使用者:密碼@主機', 'user:password@host'),
+                      ('建議做法', 'what to do'), ('[附件的絕對路徑…]', '[absolute paths of attachments…]'), ('專案/', 'project/'))
+    # what one of the two has in code and the other says without any
+    ONLY_HERE = {'README.md': {'--lang'},                       # the English command has it in it, the Chinese text says when to add it
+                 'PLAYBOOK.md': {'Summary: 第 N 輪開始／執行中／完成／失敗', 'Summary: round N started', '… is running', '… is done', '… failed'},
+                 'TROUBLESHOOTING.md': set(EN.events)}         # (the Chinese one quotes the Chinese notification, which is no code)
+
+    @classmethod
+    def same(cls, code):
+        """A piece of code without what belongs to the language: words, the folder of the English documents, the name of the language."""
+        code = re.sub(r'<[^<>\n]*>', '<>', code)
+        for zh, en in cls.IN_OTHER_WORDS[::-1]:
+            code = code.replace(zh, en)
+        code = re.sub(r'(?<![\w-])en/(?=[A-Z]|templates/|$)', '', code)
+        code = re.sub(r'\blang (?:en|zh-TW)\b|^(?:en|zh-TW)$', 'lang', code)
+        code = re.sub(r'"[^"$]*(?:[^\x00-\x7f]| )[^"$]*"', '""', code)                          # words in quotes: a note, a duty
+        return re.sub(r'^(pigeon create <>) --lang\b', r'\1', code.strip())
+
+    @classmethod
+    def lines(cls, block):
+        """The lines of a block of code without comments (`# ...`) and without the second column of a plain table."""
+        return [re.sub(r'\s+(?:#|←)\s.*$|(?<=\S)\s{2,}.*$', '', cls.same(line)) for line in block.strip('\n').splitlines()]
+
+    def compare_blocks(self, zh, en):
+        self.assertEqual(len(zh), len(en), 'blocks of code')
+        for a, b in zip(zh, en):
+            a, b = self.lines(a), self.lines(b)
+            self.assertEqual(len(a), len(b), (a, b))
+            for x, y in zip(a, b):
+                if CHINESE.search(x):                              # prose (a letter, or what is pasted for an agent): the commands in it
+                    self.assertTrue(y, x)
+                    x, y = (sorted(re.findall(r'\bpigeon [a-z][a-z-]+|--[a-z][a-z-]+|~/[\w/-]+', line)) for line in (x, y))
+                self.assertEqual(x, y)
+
+    def test_the_languages_of_the_documents_are_those_of_the_program(self):
+        self.assertEqual(config.LANGS, tuple(d.lang for d in DOCS))
+
+    def test_every_text_of_the_kit_is_there_in_both_languages(self):
+        def texts(d):
+            return {d.name(f) for f in list(d.root.glob('*.md')) + list(d.root.glob('*.html')) + list((d.root / 'templates').rglob('*'))
+                    if f.is_file()}
+        self.assertEqual(texts(ZH) - texts(EN), {'templates/mailbox-repo/gitignore'})            # (no words in it)
+        self.assertEqual(texts(EN) - texts(ZH), set())
+        self.assertEqual({EN.name(f) for f in EN.root.rglob('*') if f.is_file()}, texts(EN))     # and nothing else is in the folder
+
+    def test_the_papers_of_a_mailbox_are_still_those_that_older_kits_wrote(self):
+        """`join` compares the papers in a mailbox with what this kit's `create` writes, and stops when they differ. So a change here
+        makes everybody who is invited to a mailbox of an older kit read these files first: when that is meant, change the hash too."""
+        for name, digest in (('PROTOCOL.md', '67ba5261965723a7327150edde77859615738e9d71da966a998e2b9771aba5ac'),
+                             ('templates/mailbox-repo/README.md', '1f9b3e42d9d00526b4f792a41580ae52ecf3220c659735ffc1f11fdf81d42716'),
+                             ('en/PROTOCOL.md', '42be83bd0828fe065d24a06a4b2c011f1fc6565a12874e530ab7ae086df33a23'),
+                             ('en/templates/mailbox-repo/README.md', '6655875373a39fd05cc0c5473e5df656c48a761065c8799835dc64845c29dee0')):
+            with self.subTest(name):
+                self.assertEqual(hashlib.sha256((KIT / name).read_bytes()).hexdigest(), digest)
+
+    def test_a_document_is_built_up_the_same_in_both(self):
+        """Headings, rows, points and blocks of code, in this order: what was added to one is missing in the other."""
+        def shape(text):
+            text = re.sub(r'```.*?```', '```', text, flags=re.S)
+            return re.findall(r'^( *(?:#+|\||-|\d+\.|```))(?=[ \n]|$)', text, flags=re.M)
+        for f in EN.markdown():
+            name = EN.name(f)
+            with self.subTest(name):
+                self.assertEqual(shape(ZH.read(name)), shape(EN.read(name)))
+
+    def test_the_code_in_a_document_is_the_same_in_both(self):
+        for f in EN.markdown():
+            name = EN.name(f)
+            zh, en = ZH.read(name), EN.read(name)
+            with self.subTest(name):
+                self.compare_blocks(*(re.findall(r'```[^\n]*\n(.*?)```', t, re.S) for t in (zh, en)))
+                zh, en = ({self.same(c) for c in re.findall(r'`([^`\n]+)`', re.sub(r'```.*?```', '', t, flags=re.S))} for t in (zh, en))
+                self.assertEqual((zh ^ en) - self.ONLY_HERE.get(name, set()), set())
+
+    def test_the_code_in_a_page_is_the_same_in_both(self):
+        for name in sorted(MANUAL_NAMES):
+            zh, en = manual_page(ZH.root / name), manual_page(EN.root / name)
+            with self.subTest(name):
+                self.compare_blocks(zh.cards + zh.samples, en.cards + en.samples)
+                zh, en = ({self.same(text) for _, text in page.inline} for page in (zh, en))
+                self.assertEqual((zh ^ en) - self.ONLY_HERE.get(name, set()), set())
+
+    def test_the_notifications_say_the_same_in_both(self):
+        """The one thing the program says in the reader's language (sentinel_rules.TEXT): the same events with the same facts in
+        them. And where the documents quote one, it is what the program says."""
+        from pigeon_kit.sentinel_rules import TEXT
+        self.assertEqual(set(TEXT), set(config.LANGS))
+        facts = [{key: sorted(re.findall(r'\{(\w+)\}', text)) for key, text in TEXT[d.lang].items()} for d in DOCS]
+        self.assertEqual(facts[0], facts[1])
+        for d in DOCS:
+            for quoted in d.events:
+                self.assertIn(quoted, ' '.join(TEXT[d.lang].values()))
+                self.assertIn(quoted, d.read('TROUBLESHOOTING.md'))
+
+    def test_the_english_documents_are_in_english(self):
+        for f in EN.root.rglob('*'):
+            if f.is_file():
+                text = f.read_text(encoding='utf-8').replace('繁體中文', '').replace('摘要：', '')         # the link to the other language; the other word for Summary:
+                with self.subTest(EN.name(f)):
+                    self.assertEqual([ln for ln in text.splitlines() if CHINESE.search(ln)], [])
+
+    def test_a_document_leads_to_the_same_one_in_the_other_language_and_otherwise_stays_in_its_own(self):
+        """The way over is right under the heading. PROTOCOL.md has none: a copy of it goes into every mailbox, where there is only one.
+        All other links, and the paths that an agent is told to read, stay in the language of the reader. (The pages: OUTSIDE.)"""
+        for f in EN.root.glob('*.md'):
+            name, zh, en = f.name, ZH.read(f.name), EN.read(f.name)
+            with self.subTest(name):
+                if name == 'PROTOCOL.md':
+                    self.assertNotRegex(zh + en, r'\]\((?:\.\.|en)/')
+                    continue
+                switch = '[繁體中文](../%s) | **English**' % name
+                self.assertEqual(en.splitlines()[2], switch)
+                self.assertNotIn('](../', en.replace(switch, ''))
+                switch = '**[Documentation in English](en/README.md)**' if name == 'README.md' else '**繁體中文** | [English](en/%s)' % name
+                self.assertIn(switch, zh if name == 'README.md' else zh.splitlines()[2])
+                self.assertNotIn('](en/', zh.replace(switch, ''))
+        for d in DOCS:
+            paths = {(d.name(f), p) for f in d.all() for p in re.findall(r'~/pigeon-kit/((?:[\w-]+/)*[\w.-]+\.(?:md|html|json|txt))', plain_text(f))}
+            self.assertGreater(len(paths), 5)
+            for name, path in sorted(paths):
+                with self.subTest(name=name, path=path):
+                    self.assertTrue((KIT / path).is_file())
+                    self.assertEqual(path.startswith('en/'), d is EN)
 
 
 class TemplateTests(MailboxCase):
+    D = ZH
+
     def setUp(self):
         super().setUp()
-        self.make_mailbox()
+        self.make_mailbox(lang=self.D.lang)
 
-    def test_example_policy_allows_exactly_a_fixed_format_status_letter(self):
-        policy = json.loads((KIT / 'templates' / 'policy.example.json').read_text(encoding='utf-8'))
-        self.assertTrue(policy['auto']['allow'])
+    def use_the_example_policy(self):
         state = self.alice.home / 'state' / 'demo'
         state.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(str(KIT / 'templates' / 'policy.example.json'), str(state / 'policy.json'))
-        good = self.alice.write('good.md', '摘要：第 3 輪完成\n進度：3 / 10（30%）\n開始：2026-12-01 09:00\n'
-                                           '預估結束：2026-12-03 18:30\n')
+        shutil.copyfile(str(self.D.root / 'templates' / 'policy.example.json'), str(state / 'policy.json'))
+
+    def test_example_policy_allows_exactly_a_fixed_format_status_letter(self):
+        self.assertTrue(json.loads(self.D.read('templates/policy.example.json'))['auto']['allow'])
+        self.use_the_example_policy()
+        summary, rest, done, _ = self.D.status
+        good = self.alice.write('good.md', summary % (3, done) + rest % (3, 30))
         self.assertIn('sent ', self.alice.ok('send', 'demo/hello', 'status-auto-r3', '-', good, '--auto'))
-        free = self.alice.write('free.md', '摘要：第 4 輪完成\n順便說一下，結果出來了，你看看。\n')
+        free = self.alice.write('free.md', self.D.free_text)
         code, o, e = self.alice.run('send', 'demo/hello', 'status-auto-r4', '-', free, '--auto')
         self.assertEqual(code, 1)
         self.assertIn('does not match', e)
@@ -1483,15 +1803,13 @@ class TemplateTests(MailboxCase):
     def test_example_policy_does_not_let_a_free_text_summary_through(self):
         """The summary line is a line of the letter like the others, and the only place of an A-level letter where words
         of the writer's own could stand: the example accepts a few fixed sentences there, not any sentence."""
-        state = self.alice.home / 'state' / 'demo'
-        state.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(str(KIT / 'templates' / 'policy.example.json'), str(state / 'policy.json'))
-        rest = '進度：5 / 10（50%）\n開始：2026-12-01 09:00\n預估結束：2026-12-03 18:30\n'
-        free = self.alice.write('free-summary.md', '摘要：這次實驗的分數是 82，內部主機 gpu-7 上跑的。\n' + rest)
+        self.use_the_example_policy()
+        summary, rest, _, running = self.D.status
+        free = self.alice.write('free-summary.md', self.D.free_summary + rest % (5, 50))
         code, o, e = self.alice.run('send', 'demo/hello', 'status-auto-r5', '-', free, '--auto')
         self.assertEqual(code, 1)
         self.assertIn('does not match', e)
-        fixed = self.alice.write('fixed-summary.md', '摘要：第 5 輪執行中\n' + rest)
+        fixed = self.alice.write('fixed-summary.md', summary % (5, running) + rest % (5, 50))
         self.assertIn('sent ', self.alice.ok('send', 'demo/hello', 'status-auto-r5', '-', fixed, '--auto'))
 
     def invitation(self, url, commit):
@@ -1500,7 +1818,7 @@ class TemplateTests(MailboxCase):
     def test_invitation_renders_completely(self):
         text = self.invitation('https://example.invalid/pigeon-kit.git', 'ab' * 20)
         self.assertNotIn('{{', text)
-        for needle in (str(self.bare), '--alias demo', '--me bob', 'demo/hello', 'MANUAL.html'):
+        for needle in (str(self.bare), '--alias demo', '--me bob', 'demo/hello', self.D.pages + 'MANUAL.html'):
             self.assertIn(needle, text)
         lines = [ln.strip() for ln in text.splitlines()]
         want = INSTALL.splitlines()[1].replace('"$KIT_URL"', 'https://example.invalid/pigeon-kit.git').replace('$KIT_COMMIT', 'ab' * 20)
@@ -1550,9 +1868,16 @@ class TemplateTests(MailboxCase):
 
     def test_the_mailbox_repository_template_names_both_sides(self):
         readme = (self.alice.box / 'README.md').read_text(encoding='utf-8')
+        want = self.D.read('templates/mailbox-repo/README.md').splitlines()
+        self.assertEqual(readme.splitlines()[0], want[0].replace('{{alias}}', 'demo').replace('{{owner}}', 'alice').replace('{{guest}}', 'bob'))
         self.assertIn('alice', readme)
         self.assertIn('bob', readme)
         self.assertNotIn('{{', readme)
+
+
+class EnglishTemplateTests(TemplateTests):
+    """The same, with a mailbox that was made with `--lang en`."""
+    D = EN
 
 
 if __name__ == '__main__':

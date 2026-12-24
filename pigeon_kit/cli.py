@@ -31,6 +31,7 @@ from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, all_clone
                      pigeon_home, project_name_problem)
 from .config import state_path_problem as clones_state_problem
 from .gitops import Repo, by_its_server, parse_host, rewritten
+from .guard import pdf_readers
 from .letters import odd_letter_files, parse_tree, steering_files, unusable_folders
 from .mail import (accept_baseline, fetch_problem_note, github_account, identity_problem, is_seen, letter_file, mark_seen,
                    noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter,
@@ -71,6 +72,20 @@ def need_unscoped(cfg: Config, what: str = 'changes the configuration') -> None:
 
 def kit_file(*parts: str) -> Path:
     return KIT_DIR.joinpath(*parts)
+
+
+def paper(lang: str, *parts: str) -> Path:
+    """A text of the kit in one of LANGS. The Chinese ones are at the top of the kit, and the English version of each is at
+    the same place under `en/`."""
+    return kit_file(*parts) if lang == LANGS[0] else kit_file(lang, *parts)
+
+
+def mailbox_lang(manifest: Dict[str, Any]) -> Optional[str]:
+    """The language that a mailbox was made in, from its mailbox.json: its README, its PROTOCOL and its invitation. No entry
+    is Chinese, as in every mailbox that is older than the English version. None: one that this kit does not have, or no
+    mailbox.json to go by."""
+    lang = manifest.get('lang', LANGS[0]) if manifest else None
+    return lang if lang in LANGS else None
 
 
 def default_clone(alias: str) -> Path:
@@ -138,7 +153,7 @@ def ensure_deny(cfg: Config) -> Path:
     p = cfg.deny_path()
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        src = kit_file('templates', 'deny.example.txt')
+        src = paper(cfg.language, 'templates', 'deny.example.txt')
         shutil.copyfile(str(src), str(p))
         out('created %s from the example: add the strings that must never leave your side' % p)
     return p
@@ -162,18 +177,22 @@ def read_manifest(repo: Repo, ref: Optional[str] = None) -> Dict[str, Any]:
         return {}
     try:
         m = json.loads(repo.show('mailbox.json', ref).decode('utf-8-sig'))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):                    # (not JSON; or JSON in JSON in JSON ..., more than Python can read)
         return {}
     return m if isinstance(m, dict) else {}
 
 
+def manifest_of(clone: Path) -> Dict[str, Any]:
+    """The mailbox.json that belongs to the commit this clone is at ({}: not there / not readable)."""
+    try:
+        return read_manifest(Repo(clone), 'HEAD')
+    except PigeonError:
+        return {}
+
+
 def manifest_offset(clone: Path) -> Optional[str]:
     """The id_offset the mailbox itself declares in its mailbox.json (None: not there / not readable)."""
-    try:
-        m = read_manifest(Repo(clone), 'HEAD')
-    except PigeonError:
-        return None
-    off = m.get('id_offset')
+    off = manifest_of(clone).get('id_offset')
     return off if isinstance(off, str) and off else None
 
 
@@ -264,6 +283,7 @@ def cmd_peers(a: argparse.Namespace) -> int:
                 raise PigeonError('%s: %s' % (label, why))
         peer = peer_from_args(cfg, a, clone, previous=previous)
         cfg.add_peer(peer, replace=a.force)
+        cfg.lang = cfg.lang or mailbox_lang(manifest_of(clone))          # nothing chosen yet: that of the first mailbox
         cfg.save()
         out('%s peer %s (clone %s, id offset %s)' % ('updated' if previous is not None else 'added', peer.alias, clone,
                                                     peer.id_offset))
@@ -386,7 +406,7 @@ def signature(me: Optional[str], git_email: Optional[str], command: str) -> str:
     never made into a name: it would be in every letter, for good."""
     if me is not None:
         if not ID_RE.match(me):
-            raise PigeonError('bad --me %r (letters, digits, _ and -; at most 39 characters)' % me)
+            raise PigeonError('bad --me %r (English letters, digits, _ and -; at most 39 characters)' % me)
         return me
     name = github_account(git_email)
     if name is None:
@@ -422,7 +442,7 @@ def cmd_join(a: argparse.Namespace) -> int:
         raise PigeonError(problem)
     alias = a.alias or derive_alias(a.repo)
     if not ALIAS_RE.match(alias):            # before it becomes part of a path: `--alias ../x` must stay in its folder
-        raise PigeonError('bad alias %r (letters, digits, _ and -; at most 31 characters)' % alias)
+        raise PigeonError('bad alias %r (English letters, digits, _ and -; at most 31 characters)' % alias)
     if a.branch:
         check_branch(a.branch)
     if alias in cfg.peers and not a.force:
@@ -529,8 +549,7 @@ def cmd_join(a: argparse.Namespace) -> int:
             write_text_atomic(review_file, json.dumps({'commit': head, 'digest': digest}) + '\n')
             return 4
     cfg.add_peer(peer, replace=a.force)
-    if a.lang:
-        cfg.lang = a.lang
+    cfg.lang = a.lang or cfg.lang or mailbox_lang(manifest)          # nothing chosen yet: that of the first mailbox
     ensure_deny(cfg)
     peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     append_text_nofollow(peer.seen_path, '')
@@ -570,7 +589,7 @@ def render_template(text: str, **kv: str) -> str:
     return TEMPLATE_FIELD_RE.sub(lambda m: kv[m.group(1)] if m.group(1) in kv else m.group(0), text)
 
 
-MANIFEST_KEYS = ('protocol', 'name', 'owner', 'guest', 'id_offset', 'branch', 'created')   # what `create` writes
+MANIFEST_KEYS = ('protocol', 'name', 'owner', 'guest', 'id_offset', 'branch', 'created', 'lang')   # what `create` writes
 
 
 def join_review_path(repo: Repo) -> Path:
@@ -602,6 +621,7 @@ def nonstandard_boot_files(repo: Repo, paths: List[str], manifest: Any, ref: Opt
     made by another version of the kit, or edited by somebody, shows up here and is read by a person first."""
     odd = []
     manifest = manifest if isinstance(manifest, dict) else {}
+    lang = mailbox_lang(manifest)
     for name in ('README.md', 'PROTOCOL.md'):
         if name not in paths:
             continue
@@ -610,18 +630,20 @@ def nonstandard_boot_files(repo: Repo, paths: List[str], manifest: Any, ref: Opt
         except PigeonError:                                 # unreadable, or far larger than any such file: look at it
             odd.append(name)
             continue
-        if name == 'PROTOCOL.md':
-            src = kit_file('PROTOCOL.md')
+        if lang is None:
+            want = None
+        elif name == 'PROTOCOL.md':
+            src = paper(lang, 'PROTOCOL.md')
             want = src.read_bytes() if src.is_file() else None
         else:
-            tpl = kit_file('templates', 'mailbox-repo', 'README.md')
+            tpl = paper(lang, 'templates', 'mailbox-repo', 'README.md')
             kv = {'owner': manifest.get('owner'), 'guest': manifest.get('guest'), 'name': manifest.get('name'),
                   'offset': manifest.get('id_offset')}
             ok = tpl.is_file() and all(isinstance(v, str) for v in kv.values())
             want = render_template(tpl.read_text(encoding='utf-8'), **kv).encode('utf-8') if ok else None
         if want is None or have != want:
             odd.append(name)
-    if 'mailbox.json' in paths and (set(manifest) - set(MANIFEST_KEYS)
+    if 'mailbox.json' in paths and (set(manifest) - set(MANIFEST_KEYS) or lang is None
                                     or not all(isinstance(v, (str, int)) for v in manifest.values())):
         odd.append('mailbox.json')
     return odd
@@ -633,15 +655,17 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
     r = subprocess.run(['git', '-C', str(clone), 'init', '-q', '-b', a.branch or 'main'], capture_output=True, text=True)
     if r.returncode != 0:
         raise PigeonError('git init failed: %s' % r.stderr.strip()[:200])
+    lang = a.lang or cfg.language
     manifest = {'protocol': 1, 'name': a.alias, 'owner': a.me, 'guest': a.other, 'id_offset': offset,
                 'branch': a.branch or 'main', 'created': time.strftime('%Y-%m-%d')}
+    if lang != LANGS[0]:
+        manifest['lang'] = lang                             # see mailbox_lang
     (clone / 'mailbox.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-    tdir = kit_file('templates', 'mailbox-repo')
+    readme = paper(lang, 'templates', 'mailbox-repo', 'README.md').read_text(encoding='utf-8')
     kv = dict(owner=a.me, guest=a.other, name=a.alias, offset=offset)
-    (clone / 'README.md').write_text(render_template((tdir / 'README.md').read_text(encoding='utf-8'), **kv),
-                                     encoding='utf-8')
-    shutil.copyfile(str(kit_file('PROTOCOL.md')), str(clone / 'PROTOCOL.md'))
-    shutil.copyfile(str(tdir / 'gitignore'), str(clone / '.gitignore'))
+    (clone / 'README.md').write_text(render_template(readme, **kv), encoding='utf-8')
+    shutil.copyfile(str(paper(lang, 'PROTOCOL.md')), str(clone / 'PROTOCOL.md'))
+    shutil.copyfile(str(kit_file('templates', 'mailbox-repo', 'gitignore')), str(clone / '.gitignore'))
     for p in projects:
         for sub in ('outbox', 'inbox', 'files'):
             (clone / p / sub).mkdir(parents=True, exist_ok=True)
@@ -657,8 +681,7 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
     repo.run('add', '-A')
     repo.run('commit', '-q', '-m', 'create mailbox %s' % a.alias)
     cfg.add_peer(peer, replace=a.force)
-    if a.lang:
-        cfg.lang = a.lang
+    cfg.lang = cfg.lang or lang                             # nothing chosen yet: that of the first mailbox
     ensure_deny(cfg)
     peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     append_text_nofollow(peer.seen_path, '')
@@ -681,7 +704,7 @@ def cmd_create(a: argparse.Namespace) -> int:
         raise PigeonError('peer %r already exists' % a.alias)
     if not ID_RE.match(a.other):
         raise PigeonError('bad --other %r: the GitHub account name of the person you invite, or another short name for them '
-                          '(letters, digits, _ and -; at most 39 characters). It is in every letter, for good: not an '
+                          '(English letters, digits, _ and -; at most 39 characters). It is in every letter, for good: not an '
                           'e-mail address.' % a.other)
     a.me = signature(a.me, a.git_email, 'pigeon create')
     if a.me.lower() == a.other.lower():
@@ -829,13 +852,15 @@ def cmd_invite(a: argparse.Namespace) -> int:
     if problem:
         raise PigeonError('the address of this mailbox\'s remote cannot go into an invitation: %s' % problem)
     if a.project and not PROJECT_RE.match(a.project):
-        raise PigeonError('bad --project %r (letters, digits, . _ - only)' % a.project, code=2)
+        raise PigeonError('bad --project %r (English letters, digits, . _ - only)' % a.project, code=2)
     problem = kit_url_problem(a.kit_url) if a.kit_url else None
     if problem:
         raise PigeonError('bad --kit-url: ' + problem, code=2)
     if a.kit_commit and not re.match(r'^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})\Z', a.kit_commit):
         raise PigeonError('--kit-commit must be the full hash of a commit (40 hexadecimal digits: `git -C <the kit> '
                           'rev-parse HEAD`); a shortened hash is not accepted', code=2)
+    made_in = mailbox_lang(manifest_of(peer.clone))
+    lang = a.lang or made_in or cfg.language
     left: List[str] = []                                  # what the text still asks the sender to fill in
     notes = address_notes('the address of the mailbox', given, used, remote)        # what is worth a second look first
     kit_url, kit_commit = a.kit_url, (a.kit_commit.lower() if a.kit_commit else None)
@@ -872,9 +897,11 @@ def cmd_invite(a: argparse.Namespace) -> int:
         left.append(what)
         return placeholder
 
-    tmpl = kit_file('templates', 'INVITE.zh-TW.md')
+    tmpl = paper(lang, 'templates', 'INVITE.md')
     text = render_template(
         tmpl.read_text(encoding='utf-8'), alias=peer.alias, me=peer.me, other=peer.other,
+        # what only the other side reads is in the language of the mailbox when nothing else is said
+        lang='' if lang == (made_in or LANGS[0]) else ' --lang ' + lang,
         # the address stands in commands the other side pastes into a shell: quoted where it has to be (an ordinary
         # address needs no quotes and gets none)
         repo_url=filled(shlex.quote(remote) if remote else None, '<the repository URL: add the remote and push first>',
@@ -903,7 +930,7 @@ def note_unusable_folders(peer: Peer, repo: Repo, paths: List[str]) -> None:
     """Folders whose names pigeon cannot use are not skipped silently: whoever reads the output is told."""
     odd = unusable_folders(paths)
     if odd:
-        warn('note: [%s] %d folder(s) have names pigeon cannot use (project names: letters, digits, . _ - only), so the '
+        warn('note: [%s] %d folder(s) have names pigeon cannot use (project names: English letters, digits, . _ - only), so the '
              'letters in them are not listed: %s. Ask the other side to rename them; to look at them yourself: '
              'git -C %s ls-tree -r --name-only %s'
              % (peer.alias, len(odd), ', '.join(shown(x, 40) for x in odd[:3]) + (', ...' if len(odd) > 3 else ''),
@@ -1402,6 +1429,10 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     # with a mailbox configured the missing list is a problem (`pigeon send` refuses), before that it is only a heads-up
     line('ok' if deny.exists() else ('FAIL' if cfg.peers else 'warn'),
          'deny list: %s%s' % (deny, '' if deny.exists() else ' (missing: `pigeon send` refuses until it exists)'))
+    readers = pdf_readers()
+    line('ok' if readers else 'info', 'text in PDF attachments: %s' % (
+        'read with %s' % readers[0][0] if readers else 'not checked before it is sent (optional: install `pdftotext`, a part '
+                                                      'of poppler, or `gs`, Ghostscript)'))
     for alias, peer in sorted(cfg.peers.items()):
         if a.alias and a.alias != alias:
             continue
@@ -1544,7 +1575,7 @@ def cmd_demo(a: argparse.Namespace) -> int:
         subprocess.run(['git', '-C', str(root / 'alice' / 'box'), 'push', '-q', '-u', 'origin', 'main'], check=True)
         run('bob', 'join', str(bare), '--alias', 'demo', '--me', 'bob', '--dir', str(root / 'bob' / 'box'),
             '--git-email', 'bob@example.invalid')
-        (root / 'alice' / 'letter.md').write_text('摘要：你好 bob，這是第一封信\n\n歡迎加入。\n', encoding='utf-8')
+        (root / 'alice' / 'letter.md').write_text('Summary: hello bob, this is the first letter\n\nWelcome.\n', encoding='utf-8')
         run('alice', 'send', 'demo/hello', 'welcome', '-', str(root / 'alice' / 'letter.md'))
         new = run('bob', 'new')
         m = re.search(r'NEW demo/hello (\S+)', new)
@@ -1587,7 +1618,8 @@ def build_parser() -> argparse.ArgumentParser:
     j.add_argument('--require-noreply', choices=('auto', 'yes', 'no'),
                    help='check for a GitHub noreply commit email (auto: only when the remote is github.com)')
     j.add_argument('--trailer', help='git trailer line added to commits made by pigeon')
-    j.add_argument('--lang', choices=LANGS, help='language of the files pigeon writes (default: zh-TW)')
+    j.add_argument('--lang', choices=LANGS, help='your own language, the one of your notifications (default: the one you have '
+                                                 'chosen before, else the language of this mailbox)')
     j.add_argument('--accept-steering', action='store_true',
                    help='accept files that can steer an agent session, after a person has read them (see the output)')
     j.add_argument('--force', action='store_true', help='replace an existing mailbox of the same alias')
@@ -1609,7 +1641,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--require-noreply', choices=('auto', 'yes', 'no'),
                    help='check for a GitHub noreply commit email (auto: only when the remote is github.com)')
     c.add_argument('--trailer', help='git trailer line added to commits made by pigeon')
-    c.add_argument('--lang', choices=LANGS, help='language of the files pigeon writes (default: zh-TW)')
+    c.add_argument('--lang', choices=LANGS, help='the language of this mailbox: its README, its PROTOCOL and the invitation '
+                                                 '(default: your own, see `pigeon config set lang`, else %s)' % LANGS[0])
     c.add_argument('--force', action='store_true', help='replace an existing mailbox of the same alias')
     c.set_defaults(fn=cmd_create)
 
@@ -1620,6 +1653,7 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument('--kit-commit', help='the full hash of the kit commit the collaborator checks out (default: the '
                                         'commit this copy of the kit is at)')
     i.add_argument('--project', help='the first project folder (default: the project of the mailbox, when there is only one)')
+    i.add_argument('--lang', choices=LANGS, help='the language of the invitation (default: the language of the mailbox)')
     i.set_defaults(fn=cmd_invite)
 
     pe = sp.add_parser('peers', help='list / add / set / remove mailboxes')

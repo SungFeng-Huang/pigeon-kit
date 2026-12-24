@@ -1,5 +1,7 @@
 # 統籌者：同時管多個信箱的總機（可選）
 
+**繁體中文** | [English](en/COORDINATOR.md)
+
 **什麼時候需要**：你同時和兩個以上的對象往來，每個對象有自己的 handler session，而你想在**一處**知道「哪個信箱有信沒人管」。
 只有一個信箱時不需要：handler session 自己掛 `pigeon wait <別名>` 就夠，哨兵會在沒人處理時直接通知你。
 沒有 AI agent 也行：你自己就是統籌者，每天看一次 `pigeon sentinel status`，其餘靠通知。
@@ -116,7 +118,7 @@ pigeon sentinel registry set <別名>/<專案> --status archived             # �
 - 一個 home 一個哨兵。同一個家目錄被多台機器共用（例如叢集的登入節點）時，單例鎖加心跳保證同一時間只有一個評估者；其他機器上的等待器靠登記檔的時間戳判斷是否還活著；`PIGEON_HOST` 可指定這台機器的名字（預設主機名）。
 - Slurm job 裡 `ensure` 會拒絕啟動（哨兵會隨 job 結束而消失）：從登入節點起。
 - 暫時不要自動啟動：`touch <home>/sentinel/disabled`（刪掉就恢復）；沒有信箱時 `ensure` 也不會啟動。
-- 設定（`pigeon config set …`、`pigeon peers add／set …`）每輪重新讀取，不必重啟哨兵。
+- 設定（`pigeon config set …`、`pigeon peers add`、`pigeon peers set …`）每輪重新讀取，不必重啟哨兵。
 - 哨兵掛了不會自己復活：在你的登入腳本或 agent 的開工步驟裡放一行 `pigeon sentinel ensure --quiet`。
 
 ## 九、不做的事

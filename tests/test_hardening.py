@@ -1445,7 +1445,7 @@ class KitIntegrityTests(unittest.TestCase):
             for eol in ('true', 'input'):
                 there = self.tmp / ('clone-' + eol)
                 git(self.tmp, '-c', 'core.autocrlf=' + eol, '-c', 'core.eol=crlf', 'clone', '-q', str(kit), str(there))
-                for f in ('bin/pigeon', 'README.md', 'templates/INVITE.zh-TW.md'):
+                for f in ('bin/pigeon', 'README.md', 'templates/INVITE.md'):
                     self.assertEqual((there / f).read_bytes(), (kit / f).read_bytes(), (eol, f))
                 self.assertNotIn(b'\r', (there / 'bin' / 'pigeon').read_bytes())
 

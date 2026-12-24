@@ -37,8 +37,8 @@ from .util import (PigeonError, SHORT_NAME_RE, SSH_SCHEMES, for_shell, on_github
                    take_apart)
 
 # A lock older than this, with nothing touched under it since, was left by a process that died. Every git command under
-# the lock renews it, and the longest single command (a pull or a push) is stopped after 300 s, so a live lock never
-# gets near this age.
+# the lock renews it, and whatever comes between two of them is stopped long before this age: a pull or a push after 300 s,
+# the two programs that read a PDF (guard.PDF_READERS) after 360 s together. So a live lock never gets near it.
 LOCK_STALE_S = 900
 LOCK_WAIT_S = 600                # how long a command waits for the lock before it gives up (less than LOCK_STALE_S: a
                                 # lock is cleared by the next command that finds it stale, not by one that already gave up)

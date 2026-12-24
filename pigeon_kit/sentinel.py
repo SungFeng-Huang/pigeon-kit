@@ -361,7 +361,7 @@ def notifier_step(cfg: Config, S: Settings, peer: Peer, table: Dict[int, proc.Pr
             told = listed(due)
             reminder = any((ds['notified'].get(str(e['seq'])) or {}).get('n', 0) >= 1 for e in told)
             tenure_check()                          # a sentinel that has been replaced tells nobody: the new one will
-            ok, why = notifymod.send(spec, compose_message(peer.alias, due, cfg.lang, reminder))
+            ok, why = notifymod.send(spec, compose_message(peer.alias, due, cfg.language, reminder))
             for e in told:
                 n = ds['notified'].setdefault(str(e['seq']), {'n': 0, 'fails': 0, 'ts': 0})
                 if ok:
@@ -486,7 +486,7 @@ def _ensure_locked(cfg: Config, S: Settings, quiet: bool, announce: bool, poll: 
             int(S.ensure_wait_s), hd / 'daemon.log', hd / 'daemon.out')
     dlog(cfg.home, 'ensure: started the sentinel (pid %s)' % es['pid'])
     if announce and notifymod.configured(cfg.notify):
-        notifymod.send(cfg.notify, text(cfg.lang, 'started'))
+        notifymod.send(cfg.notify, text(cfg.language, 'started'))
     return 0, '' if quiet else 'the sentinel was started (pid %s)' % es['pid']
 
 
@@ -990,7 +990,7 @@ def cmd_test_notify(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
             'or a webhook:\n'
             '  pigeon config set notify \'{"webhook": {"kind": "slack", "url_file": "~/.config/pigeon/webhook.url"}}\'')
         return 1
-    ok, why = notifymod.send(spec, text(cfg.lang, 'test'))
+    ok, why = notifymod.send(spec, text(cfg.language, 'test'))
     out('%s (%s): %s' % ('sent' if ok else 'FAILED', notifymod.describe(spec), why))
     return 0 if ok else 1
 

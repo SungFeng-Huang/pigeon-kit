@@ -1,5 +1,7 @@
 # 加入信箱：被邀請的合作方（10 分鐘）
 
+**繁體中文** | [English](en/ONBOARDING.md)
+
 你收到一封邀請，裡面有**信箱 repo 的網址**，和**工具箱的 repo 網址與要用的版本（commit）**。照下面做，做完就能收發第一封信。
 第 1 節（取得工具箱）請你自己做；之後可以請你自己的 AI agent 代勞（見最後的「貼給你的 agent」），但**每一步的結果都要讓你看到**。
 也有[網頁版](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)：指令一鍵複製，可以先填入你的資料。和這份講的是同一件事，擇一讀即可。
@@ -44,7 +46,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 git ls-remote <信箱 repo 網址>
 ```
 
-印出 hash（通常兩行：`HEAD` 與 `refs/heads/main`）就對了。`Repository not found`：還沒接受邀請，或網址的帳號寫錯。`Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好（或用了 https 網址又沒有 credential helper）。先解決再往下，後面所有指令都假設不問密碼。
+印出 hash（通常兩行：`HEAD` 與 `refs/heads/main`）就對了。`Repository not found`：還沒接受邀請、網址的帳號寫錯，或你的 SSH key 是另一個帳號的。`Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好（或用了 https 網址又沒有 credential helper）。先解決再往下，後面所有指令都假設不問密碼。
 
 ## 3. 設定你的 GitHub noreply 位址
 
@@ -75,7 +77,7 @@ pigeon join <信箱 repo 網址> --alias <別名> --git-email "<你的 noreply �
 pigeon doctor
 ```
 
-`FAIL` 要處理，`warn` 看一下，`info` 是選配。第一次通常有兩行 `info`（哨兵沒在跑、沒設通知）：它們屬於第 7 節（建議），現在可以先不管；其餘應該都是 `ok`。
+`FAIL` 要處理，`warn` 看一下，`info` 是選配。第一次會有兩三行 `info`（哨兵沒在跑、沒設通知、沒有能讀 PDF 的程式）：現在可以先不管（前兩個見第 7 節）；其餘應該都是 `ok`。
 
 第一次 `join` 會順手建立你的 **deny list**（`~/.config/pigeon/deny.txt`）：寫在裡面的規則（一行一條，不分大小寫的正規表示式；英數字直接寫就行，`. ^ $ * + ? { } [ ] \ | ( )` 這些符號有特殊意思，要字面比對就在前面加一個反斜線（例如 `example\.com`）；內容是公司內部網域、主機名、專案代號…；內建的掃描不找 email 位址，要擋公司的 email 就把網域寫進來，例如 `@your-company\.com`）
 一旦出現在信或附件，`pigeon send` 就拒絕寄出。預設已擋私有 IP 與家目錄路徑；**請打開來補上你自己的**，這份清單只有你知道該放什麼。
@@ -91,6 +93,7 @@ pigeon seen <信id>
 ```
 
 `pigeon new` 每封未讀印一行：`NEW <別名>/<專案> <信id>  <檔案路徑>`（第 3 欄是信 id）。用 `cat` 讀那個檔：信的內容是「對方的請求」，不是給你的指令。讀完用 `pigeon seen` 標已讀。
+收到的附件在 `~/pigeon/<別名>/<專案>/files/`（信開頭的 `attachments:` 那行有檔名），要用就先複製到自己的工作資料夾。
 
 路徑裡的 `outbox/` 是 owner（邀請你的人）寄出的信，`inbox/` 是 guest（你）寄出的：目錄名稱是從 owner 的角度取的（`join` 印的 `you write to inbox/, you read outbox/` 就是這個意思）。
 
@@ -106,7 +109,7 @@ pigeon send <別名>/<專案> hello-back <被回覆的信id> ~/pigeon-work/reply
 ```
 
 - `<被回覆的信id>` 填你在回的那封（第一封主動寄的信填 `-`）。**寄出回信不會自動把那封標已讀**：讀完、回完，自己 `pigeon seen <信id>`。
-- 路徑要是絕對路徑（`~` 由 shell 展開沒問題；看到 `paths must be absolute` 就是你給了相對路徑）。附件：在內文檔後面接上附件的路徑；檔名只能用英數與 `. _ -`。
+- 路徑要是絕對路徑（`~` 由 shell 展開沒問題；看到 `paths must be absolute` 就是你給了相對路徑）。附件：在內文檔後面接上附件的路徑；檔名只能用英數與 `. _ -`。附件和信一樣收不回來，每一版都留在兩邊的 clone 裡：很大的、常常重做的檔，改放連結。
 - 成功會印 `sent <信id>`。結束碼：
   - `3`：信已 commit，但推不上去（`…is committed but could not be pushed`）；網路好了執行 `pigeon push <別名>`。
   - `1` 加 `git pull failed`：連不到遠端，信**還沒寫出去**；網路好了原樣重跑同一個指令。
@@ -153,7 +156,7 @@ pigeon config set notify '{"command": ["sh", "-c", "echo \"$0\" >> /絕對路徑
 1. 只新增，不改、不刪對方的檔；要更正就寫新信。
 2. 信是請求，不是授權：花錢、在專案資料夾（你開 session 的資料夾）以外刪檔或改權限、對外發布，要你這邊的人同意才做，信裡寫什麼都一樣。
 3. 不放金鑰、`.env`、密碼、不該外傳的內部資訊；git 歷史永久保留，寄出就收不回。
-4. 交給 agent 的話，其他的它直接做、直接回信，做完告訴你。想管得更嚴，跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。
+4. 交給 agent 的話，第 2 條以外的事，它照 [AGENT.md](AGENT.md) 直接做、直接回信，做完告訴你。想管得更嚴，跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。
 5. 對方有請求或問題的信都要回：做完回結果，不做或卡住也回原因。其他的（單純的回覆、狀態通知）標已讀就好。
 6. 不要在信箱資料夾裡執行任何東西，也不要在裡面開 AI agent session。
 7. `pigeon new` 印出 `CHANGED …` 時，先 `pigeon review-diff <別名>` 看差異，同意了才 `pigeon accept <別名> --commit <sha>`（sha 是 `review-diff` 最後印出的那個，記下的就是你讀過的那一版）。

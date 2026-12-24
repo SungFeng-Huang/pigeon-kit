@@ -1,6 +1,6 @@
 # pigeon-kit：用 private git repo 跟別人通信
 
-> Exchange letters and files with one collaborator, or between your AI agents, through a private GitHub repository used as a mailbox. Python standard library and git only. The documentation is in Traditional Chinese (繁體中文).
+> Exchange letters and files with one collaborator, or between your AI agents, through a private GitHub repository used as a mailbox. Python standard library and git only. **[Documentation in English](en/README.md)**
 
 兩個人（或雙方的 AI agent）用一個 **private GitHub repo 當信箱**：信是檔案，寄信是 commit 加 push，收信是 pull。
 等信的是一支小程式，不是模型，等多久都不花 usage。有 Python 和 git 就能跑，不用裝任何套件。
@@ -44,6 +44,8 @@
 3. **在 GitHub 開那個 repo**（private、空的），照上一步印出的 `git … push` 把信箱推上去，再把對方加成協作者。
 4. **寄第一封 hello**：`pigeon send <別名>/<專案> hello - </絕對路徑/hello.md>`，內文第一行寫 `摘要：…`。
 5. **發邀請**：`pigeon invite <別名>` 印出一封寫好的邀請信（工具箱的網址與 commit 已經填好），整段傳給對方。
+
+對方讀英文的話，第 2 步加上 `--lang en`：信箱的說明檔和邀請信就是英文版。
 
 工具箱只有這一個 repo，全部合作共用；信箱是另外的 private repo，一個合作一個。
 
