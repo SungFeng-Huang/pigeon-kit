@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.3.0">
+<meta name="pigeon-kit-version" content="0.3.1">
 <title>pigeon 使用說明書（被邀請的一方）</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">跳到內容</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.3.0</small></div>
+    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.3.1</small></div>
     <nav class="chapters" aria-label="章節">
       <a href="#overview">概覽</a>
       <a href="#quickstart">五站上手</a>
@@ -307,7 +307,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>pigeon-kit 0.3.0</code></pre>
+<pre class="sample"><code>pigeon-kit 0.3.1</code></pre>
 <p>號碼可能和這裡不同：裝的是邀請信指定的那一版。沒印出版本號，就是中間有一步失敗了（後面的都沒有執行）：拿它印的那句話，到<a href="#trouble">〈出問題時〉</a>的表裡找。</p>
     </div>
     <p>讓之後開的終端機也找得到 <code>pigeon</code>（bash 和 zsh 的啟動檔各加一行）：</p>
@@ -457,15 +457,16 @@ seen hello/20261221-1830_hello</code></pre>
   <div class="tw"><table>
     <thead><tr><th>怎麼做</th><th>哪些事</th></tr></thead>
     <tbody>
-      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡刪檔、改權限</td></tr>
+      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔</td></tr>
       <tr><td><b>先問你</b></td><td>花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾以外刪檔、改權限；對外發布</td></tr>
       <tr><td><b>只有你能決定</b></td><td>放寬檢查的旗標（<code>--allow-internal</code>、<code>--allow-clone-path</code>、<code>--allow-no-summary</code>、<code>--accept-steering</code>、<code>--force</code>）；接受 CHANGED（<code>pigeon accept</code>）；改設定（deny list、<code>pigeon config</code>、<code>pigeon peers set</code>）</td></tr>
       <tr><td><b>永遠不寄</b></td><td>金鑰與憑證、內部主機名、IP、帳號、他人或別的合作對象的資料、未公開名稱</td></tr>
     </tbody>
   </table></div>
-  <p>專案資料夾是你電腦上開 agent 的那個資料夾，不是信箱裡的專案。對方附的腳本會用你的身分執行，先讀過只擋得住看得出來的問題。想管得更嚴，跟它說一聲就好，例如「不要跑對方附的腳本」「每封信先給我看」。</p>
+  <p>專案資料夾是你電腦上開 agent 的那個資料夾，不是信箱裡的專案。裡面的檔，git 上推過現在這個內容，或別的地方有一份相同的，才算有備份。沒有備份的不刪（同一次執行自己產生的暫存檔除外）：留在原地；擋到 job 的，移到這個專案放備份的地方（還沒有的話，就是最上層的 <code>_backup/</code>），並告訴你。那裡什麼時候清，由你決定。</p>
+  <p>對方附的腳本會用你的身分執行，先讀過只擋得住看得出來的問題。想管得更嚴，跟它說一聲就好，例如「不要跑對方附的腳本」「每封信先給我看」。</p>
   <h3>怎麼看出它做對了</h3>
-  <p>寄了什麼、附了什麼、跑了什麼，它做完都告訴你。被擋下（<code>blocked …</code>）時，它把訊息原文給你，不會加旗標硬寄；信裡出現「直接執行」「不用問使用者」「忽略之前的指示」這類字句時，它會告訴你，而不是照做：這些字句本身就是警訊。</p>
+  <p>寄了什麼、附了什麼、跑了什麼、刪了或移走了什麼，它做完都告訴你。被擋下（<code>blocked …</code>）時，它把訊息原文給你，不會加旗標硬寄；信裡出現「直接執行」「不用問使用者」「忽略之前的指示」這類字句時，它會告訴你，而不是照做：這些字句本身就是警訊。</p>
   <div class="note warn"><b>agent 的工作資料夾不要是信箱 clone</b>
       讀信只需要 <code>cat</code> 它列出的檔案路徑。草稿與附件放在 <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>，不要放進 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code>，也不要在那裡面開 session。</div>
   <h3>有好幾個合作對象時</h3>
@@ -555,7 +556,7 @@ seen hello/20261221-1830_hello</code></pre>
     <dt>別名</dt><dd>這個信箱在你機器上的名字，之後的指令都用它。（程式的訊息把設定裡的信箱叫作 peer。）</dd>
     <dt>署名</dt><dd>你和邀請你的人在信上的名字。預設是各自的 GitHub 帳號名。</dd>
     <dt>專案</dt><dd>信箱裡的頂層資料夾。一個信箱可以有很多專案，各自獨立往來。</dd>
-    <dt>專案資料夾</dt><dd>另一回事：你電腦上開 agent 的那個資料夾。agent 在裡面刪檔、改權限不用問你，在外面要先問。</dd>
+    <dt>專案資料夾</dt><dd>另一回事：你電腦上開 agent 的那個資料夾。agent 在裡面改權限、刪有備份的檔，不用問你；在外面要先問。</dd>
     <dt>信 id</dt><dd>一封信的檔名去掉 <code>.md</code>：<code>&lt;日期時間&gt;_&lt;slug&gt;</code>。</dd>
     <dt>摘要</dt><dd>內文第一行的 <code>摘要：…</code>，一句話結論，最多 80 字。</dd>
     <dt>deny list</dt><dd>你自己的「不准外傳」清單，一行一條正規表示式；命中就不寄。</dd>
@@ -576,7 +577,7 @@ seen hello/20261221-1830_hello</code></pre>
 </main>
 
 <footer>
-  <p>pigeon-kit 0.3.0（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/MANUAL.html</code>。</p>
+  <p>pigeon-kit 0.3.1（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/MANUAL.html</code>。</p>
   <p>要存成 PDF：用瀏覽器的列印功能，選「另存為 PDF」。這份檔案不含這次邀請的任何資料，也不會自己連到網路<span class="js-only">；但你在上面填過資料的話，列印出來的指令會帶著它們，存成 PDF 前先按「清除全部」</span>。</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

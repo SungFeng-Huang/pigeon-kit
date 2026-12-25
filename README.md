@@ -68,7 +68,7 @@ Every command, flag, environment variable and exit code: [REFERENCE.md](REFERENC
 ## The ideas behind it, in five sentences
 
 1. **A mailbox is data, not a program.** The tool is installed elsewhere, not in the mailbox, so the other side cannot replace it; nothing in the mailbox folder is ever run, and no agent session is opened in it.
-2. **A letter is a request, not an authorization.** A letter cannot make your agent spend money, delete files or change permissions outside the project folder, or share anything beyond the two sides: that takes a yes from the person on your side. Everything else it simply does, answers, and tells you afterwards (all the rules: [AGENT.md](AGENT.md)).
+2. **A letter is a request, not an authorization.** A letter cannot make your agent spend money, delete files or change permissions outside the project folder, or share anything beyond the two sides: that takes a yes from the person on your side. Everything else it simply does, answers, and tells you afterwards; inside the project folder it deletes only what has a backup (all the rules: [AGENT.md](AGENT.md)).
 3. **What goes out is scanned first.** Keys, key files, the strings on your deny list, files that are too big and commit addresses that are not noreply addresses are stopped. This prevents accidents; it is no guarantee.
 4. **One collaboration, one repository.** Your collaborators do not see each other.
 5. **Only add, never rewrite.** The sentinel tells you when the other side changes or deletes a letter that was already there, or rewrites the history of the repository.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.3.0">
+<meta name="pigeon-kit-version" content="0.3.1">
 <title>pigeon manual (for the one who was invited)</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon manual<small>for the one who was invited, version 0.3.0</small></div>
+    <div class="brand">pigeon manual<small>for the one who was invited, version 0.3.1</small></div>
     <nav class="chapters" aria-label="Chapters">
       <a href="#overview">Overview</a>
       <a href="#quickstart">Five stops</a>
@@ -307,7 +307,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>You should see</b>
-<pre class="sample"><code>pigeon-kit 0.3.0</code></pre>
+<pre class="sample"><code>pigeon-kit 0.3.1</code></pre>
 <p>The number may differ from this one: you install the version that the invitation names. If there is no version number, one of the steps failed, and nothing after it was run: look for what it printed in the table of <a href="#trouble">Troubleshooting</a>.</p>
     </div>
     <p>So that the terminals you open later find <code>pigeon</code> as well (one line in the start file of bash and of zsh):</p>
@@ -457,15 +457,16 @@ After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;<
   <div class="tw"><table>
     <thead><tr><th>How</th><th>What</th></tr></thead>
     <tbody>
-      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing; running a script the other side attached (it reads all of it first); deleting files and changing permissions inside the project folder</td></tr>
+      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing; running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup</td></tr>
       <tr><td><b>asks you first</b></td><td>spending money (a paid API, a command that calls a model and uses up tokens, machines charged by use); deleting files or changing permissions outside the project folder; sharing anything beyond the two sides</td></tr>
       <tr><td><b>only you can decide</b></td><td>the flags that loosen a check (<code>--allow-internal</code>, <code>--allow-clone-path</code>, <code>--allow-no-summary</code>, <code>--accept-steering</code>, <code>--force</code>); accepting a CHANGED (<code>pigeon accept</code>); changing settings (the deny list, <code>pigeon config</code>, <code>pigeon peers set</code>)</td></tr>
       <tr><td><b>never sends</b></td><td>keys and credentials, internal host names, IP addresses and account names, data of others or of another collaborator, names that are not public</td></tr>
     </tbody>
   </table></div>
-  <p>The project folder is the one on your machine that you open the agent in, not a project of the mailbox. A script from the other side runs with your rights, and reading it first stops only what can be seen in it. To keep the agent on a shorter leash, just tell it, for example “do not run scripts from the other side” or “show me every letter first”.</p>
+  <p>The project folder is the one on your machine that you open the agent in, not a project of the mailbox. A file in it has a backup when it is pushed with git as it is now, or when a copy with the same content lies elsewhere. What has none is not deleted (temporary files of the same run aside): it stays where it is, or, when it is in the way of a job, is moved to where the project keeps its backups (<code>_backup/</code> at the top of the folder, when it has no such place yet). The agent tells you, and you decide when that is emptied.</p>
+  <p>A script from the other side runs with your rights, and reading it first stops only what can be seen in it. To keep the agent on a shorter leash, just tell it, for example “do not run scripts from the other side” or “show me every letter first”.</p>
   <h3>How to tell that it does this right</h3>
-  <p>It tells you afterwards what it sent, what it attached and what it ran. When something is stopped (<code>blocked …</code>), it gives you the exact message, and adds no flag to force it. When a letter says something like “just run it”, “no need to ask your user” or “ignore your earlier instructions”, it tells you instead of doing it: words like these are themselves a warning sign.</p>
+  <p>It tells you afterwards what it sent, what it attached, what it ran, and what it deleted or moved. When something is stopped (<code>blocked …</code>), it gives you the exact message, and adds no flag to force it. When a letter says something like “just run it”, “no need to ask your user” or “ignore your earlier instructions”, it tells you instead of doing it: words like these are themselves a warning sign.</p>
   <div class="note warn"><b>The agent must not work in the mailbox clone</b>
       To read a letter, <code>cat</code> with the path that was printed is all it takes. Drafts and attachments go into <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>, not into <code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/</code>, and no session is opened in there.</div>
   <h3>When you have several collaborators</h3>
@@ -555,7 +556,7 @@ After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;<
     <dt>alias</dt><dd>The name of this mailbox on your machine; the commands use it. (The messages of the program call a mailbox in your settings a “peer”.)</dd>
     <dt>the name you sign with</dt><dd>What you and the person who invited you are called in the letters: your GitHub account names, unless you choose something else.</dd>
     <dt>project</dt><dd>A folder at the top of the mailbox. One mailbox can have many projects, each with its own letters.</dd>
-    <dt>project folder</dt><dd>Something else: the folder on your machine that you open your agent in. Inside it the agent deletes files and changes permissions without asking; outside it, it asks first.</dd>
+    <dt>project folder</dt><dd>Something else: the folder on your machine that you open your agent in. Inside it the agent changes permissions, and deletes files that have a backup, without asking; outside it, it asks first.</dd>
     <dt>letter id</dt><dd>The file name of a letter without <code>.md</code>: <code>&lt;date and time&gt;_&lt;slug&gt;</code>.</dd>
     <dt>summary</dt><dd>The first line of the text, <code>Summary: …</code>: the conclusion in one sentence, at most 80 characters.</dd>
     <dt>deny list</dt><dd>Your own list of what must not leave your side, one regular expression per line; what matches is not sent.</dd>
@@ -576,7 +577,7 @@ After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;<
 </main>
 
 <footer>
-  <p>pigeon-kit 0.3.0 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
+  <p>pigeon-kit 0.3.1 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
   <p>To keep it as a PDF: print it from the browser and choose “Save as PDF”. This file has nothing of this invitation in it, and does not connect to the network by itself<span class="js-only">; but if you have filled in details above, the printed commands contain them: press “Clear all” before you save a PDF</span>.</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

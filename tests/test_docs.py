@@ -84,12 +84,25 @@ ZH = Docs(
     asked_first=(r'(?s)(?<!不)花錢(?!：).{0,100}', r'(?s)^花錢.{0,40}(?:專案資料夾.{0,20}|你做事的資料夾)以外刪檔.{1,3}改權限.{0,20}對外發布'),
     asked_first_list=r'(?s)這三種事先問你的人.*\n   - 花錢：.*\n   - 在專案資料夾以外刪檔、改權限。.*\n   - 對外發布：',
     project_folder=r'專案資料夾.{1,8}開(?:這個)? (?:session|agent) 的(?:那個)?資料夾',
+    deletes_inside=(r'(?=.*(?:專案資料夾裡|在裡面))(?=.*刪)', {
+        'AGENT.md': ['在專案資料夾裡改權限、刪有備份的檔（第 4 條）', '在專案資料夾裡，只刪有備份的東西'],
+        'README.md': ['在專案資料夾裡，它只刪有備份的檔（完整的規矩：[AGENT.md](AGENT.md)）'],
+        'SECURITY.md': ['在專案資料夾裡只刪有備份的檔'],
+        'COORDINATOR.md': ['其他的直接做、直接回信，但在專案資料夾裡只刪有備份的檔'],
+        'PLAYBOOK.md': ['在專案資料夾裡改權限、刪有備份的檔'],
+        'MANUAL.html': ['在專案資料夾裡改權限、刪有備份的檔', 'agent 在裡面改權限、刪有備份的檔，不用問你'],
+        'MANUAL-owner.html': ['在專案資料夾裡改權限、刪有備份的檔', 'agent 在裡面改權限、刪有備份的檔，不用問你']}),
+    without_a_backup=('沒有備份的，留在原地。 它礙到事時（例如 job 會讀到它、或會把它蓋掉），用移的，不要刪：',
+                      '沒有備份的不刪（同一次執行自己產生的暫存檔除外）：留在原地；擋到 job 的，移到這個專案放備份的地方'),
+    out_of_reach='沒有備份的，先移到它碰不到的地方，再跑',
+    temporary='唯一的例外是你或腳本這一次執行中自己產生的暫存檔。checkpoint 只有在存它的那次訓練自己清掉時才算；結果和 log 不算。',
+    outside_by_link='裡面的連結通到別處的，算外面', goes_ahead='就直接[做跑]', rule_on_deleting='第一節第 4 條',
     sentence_end=r'[。\n|]',
     script=(r'附的腳本.*複製', {
         'AGENT.md': '- 要你跑附的腳本 → 先把它（連同它會用到的附件）複製到專案資料夾，整份讀過那一份，也只跑那一份：信箱裡的檔，'
                     '對方隨時能換掉',
         'SECURITY.md': '規則：信是請求，不是授權；[AGENT.md](AGENT.md) 規定花錢、在專案資料夾以外刪檔或改權限、對外發布一律先問人；'
-                       '對方附的腳本要先複製出來、整份讀過、只跑讀過的那一份，讀不懂就問人；pigeon 本身不執行信的任何內容',
+                       '在專案資料夾裡只刪有備份的檔；對方附的腳本要先複製出來、整份讀過、只跑讀過的那一份，讀不懂就問人；pigeon 本身不執行信的任何內容',
         'MANUAL.html': '對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份',
         'MANUAL-owner.html': '對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份'}),
     # what the program does
@@ -143,13 +156,32 @@ EN = Docs(
     asked_first_list=r'(?s)Ask your user before any of these three.*\n   - Spending money: .*\n'
                      r'   - Deleting files or changing permissions outside the project folder\. .*\n   - Sharing anything beyond the two sides: ',
     project_folder=r'project folder (?:is |\()the (?:one|folder) .{0,40}\bopen(?:ed)? .{0,15}\bin\b',
+    deletes_inside=(r'(?i)(?=.*\b(?:in|inside) (?:the|your) project folder|.*\binside it\b)(?=.*\bdelet)', {
+        'AGENT.md': ['changing permissions inside the project folder, and deleting files there that have a backup (rule 4)',
+                     'Inside the project folder, delete only what has a backup'],
+        'README.md': ['inside the project folder it deletes only what has a backup (all the rules: [AGENT.md](AGENT.md))'],
+        'SECURITY.md': ['inside the project folder it deletes only what has a backup'],
+        'COORDINATOR.md': ['do the rest and answer directly, but inside the project folder delete only what has a backup'],
+        'PLAYBOOK.md': ['changing permissions inside the project folder, and deleting files there that have a backup'],
+        'MANUAL.html': ['changing permissions inside the project folder, and deleting files there that have a backup',
+                        'Inside it the agent changes permissions, and deletes files that have a backup, without asking'],
+        'MANUAL-owner.html': ['changing permissions inside the project folder, and deleting files there that have a backup',
+                              'Inside it the agent changes permissions, and deletes files that have a backup, without asking']}),
+    without_a_backup=('What has none stays where it is. When it is in the way (a job would read it, for example, or write over it), move it, do not delete it:',
+                      'What has none is not deleted (temporary files of the same run aside): it stays where it is, or, when it is in the way of a job, is '
+                      'moved to where the project keeps its backups'),
+    out_of_reach='first move what has no backup out of its reach, then run it',
+    temporary='The one exception is a temporary file that you or the script made during this very run. A checkpoint counts as one only when '
+              'the training run that saved it clears it away itself; a result or a log never does.',
+    outside_by_link='What a link in it leads to elsewhere is outside', goes_ahead='When none is, do it|nothing looks wrong, run it',
+    rule_on_deleting='section 1, rule 4',
     sentence_end=r'(?<=[a-z)])\.(?=\s|$)|[\n|]',
     script=(r'(?i)\bscript\b.*\bcop(?:y|ied)\b', {
         'AGENT.md': '- It asks you to run an attached script → first copy it (with the attachments it uses) into the project folder, read that '
                     'copy from beginning to end, and run only that copy: the other side can replace a file in the mailbox at any moment',
         'SECURITY.md': '[AGENT.md](AGENT.md) makes the agent ask a person before it spends money, deletes files or changes permissions outside the '
-                       'project folder, or shares anything beyond the two sides; a script from the other side is copied out first, read from beginning to end, and '
-                       'only the copy that was read is run; what the agent does not understand, it asks about; pigeon itself never runs anything '
+                       'project folder, or shares anything beyond the two sides; inside the project folder it deletes only what has a backup; a script from the '
+                       'other side is copied out first, read from beginning to end, and only the copy that was read is run; what the agent does not understand, it asks about; pigeon itself never runs anything '
                        'from a letter',
         'MANUAL.html': 'Copy a script from the other side into your project folder first; read that copy, and run that copy',
         'MANUAL-owner.html': 'Copy a script from the other side into your project folder first; read that copy, and run that copy'}),
@@ -738,6 +770,27 @@ class DocLint:
         for name in by_link:
             self.assertIn('AGENT.md', self.D.read(name))
 
+    def test_what_has_no_backup_is_not_deleted(self):
+        """Rule 4 of AGENT.md, section 1. Where a document says in a few words what an agent deletes inside the project folder, the
+        backup belongs to these words: without it they are another rule, and whoever stops reading there has the wrong one. (Word
+        for word: a pattern would also take a sentence that says the opposite. Whoever changes one of them reads it again.)"""
+        find, want = self.D.deletes_inside
+        said, texts_ = {}, {self.D.name(f): plain_text(f).replace('*', '') for f in self.D.all()}
+        for name, text in texts_.items():
+            for words in re.split(r'[;；。|\n]|\.(?=\s|$)', text):
+                if re.search(find, words):
+                    said.setdefault(name, []).append(words.strip())
+        self.assertEqual(said, want)
+        in_full, in_short = self.D.without_a_backup                                 # and what has none: it is not lost, this is where it is
+        for name, words in [('AGENT.md', in_full)] + [(name, in_short) for name in ['PLAYBOOK.md'] + sorted(MANUAL_NAMES)]:
+            with self.subTest(name):
+                self.assertIn(words, texts_[name])
+                self.assertIn('_backup/', texts_[name].split(words)[1][:200])
+        for words in (self.D.outside_by_link, self.D.out_of_reach, self.D.temporary):      # outside, the other rule holds: ask first
+            self.assertIn(words, texts_['AGENT.md'])
+        go = [ln for ln in texts_['AGENT.md'].split('\n') if '→' in ln and re.search(self.D.goes_ahead, ln)]      # what a letter asks for, and a script
+        self.assertEqual([self.D.rule_on_deleting in ln for ln in go], [True, True])
+
     def test_an_attached_script_is_copied_before_it_is_read(self):
         """The other side can change a file of the mailbox at any time: what is run must be the very copy that was read. (The
         whole sentence, word for word: whoever changes one of them reads it again.)"""
@@ -895,6 +948,99 @@ class DocLintTests(DocLint, unittest.TestCase):
 
 class ChineseDocLintTests(DocLint, unittest.TestCase):
     D = ZH
+
+
+class BackupInGitTests(unittest.TestCase):
+    """The commands that tell an agent whether git has a file as it is now (AGENT.md, section 1, rule 4). When the last two print the
+    same id, the file is deleted: they must not do that for a file that nobody could get back from the remote."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='pigeon-docs-'))
+        isolate_git_env(self.tmp)
+
+    def tearDown(self):
+        restore_env()
+        shutil.rmtree(str(self.tmp), ignore_errors=True)
+
+    def commands(self, d):
+        """[`git fetch ...`, `git rev-parse ...`, `git hash-object ...`] out of the rule, with BRANCH and FILE in the gaps."""
+        rule, = [ln for ln in d.read('AGENT.md').split('\n') if 'git hash-object' in ln]
+        return re.findall(r'`(git [^`]*)`', re.sub('<(?:branch|分支)>', 'BRANCH', re.sub('<(?:file|檔)>', 'FILE', rule)))
+
+    def has_backup(self, name, folder, branch='main'):
+        """What the three commands say. A fetch that fails says no; and the other two must not say yes after it, for an agent that does not look."""
+        fetch, on_the_remote, here = [subprocess.run(['bash', '-c', c.replace('BRANCH', branch).replace('FILE', name)], capture_output=True, text=True,
+                                                     cwd=str(folder)) for c in self.commands(EN)]
+        same = (on_the_remote.returncode, here.returncode) == (0, 0) and on_the_remote.stdout == here.stdout != ''
+        self.assertFalse(same and fetch.returncode, name)
+        return same
+
+    def commit(self, repo, *names):
+        git(repo, 'add', '--', *names)
+        git(repo, '-c', 'user.name=me', '-c', 'user.email=me@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x', '--', *names)
+
+    def pushed_project(self, *names):
+        """A project folder with these files, all of them on the remote as they are."""
+        remote, project = self.tmp / 'remote.git', self.tmp / 'project'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(remote)], check=True)
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(project)], check=True)
+        git(project, 'remote', 'add', 'origin', str(remote))
+        (project / 'runs').mkdir()
+        (project / '.gitignore').write_text('*.log\n', encoding='utf-8')
+        (project / '.gitattributes').write_text('id.txt ident\n', encoding='utf-8')       # git stores the line `$Id: ...$` without what is in it
+        for name in names:
+            (project / name).write_text('$Id$ %s, as it was pushed\n' % name, encoding='utf-8')
+        self.commit(project, '.')
+        git(project, 'push', '-q', '-u', 'origin', 'main')
+        return remote, project
+
+    def test_the_commands_are_the_same_in_both_languages(self):
+        self.assertEqual(self.commands(EN), self.commands(ZH))
+        self.assertEqual([c.split()[1] for c in self.commands(EN)], ['fetch', 'rev-parse', 'hash-object'])
+        for d, words in ((EN, 'after a successful `git fetch origin <branch>`, `git rev-parse '), (ZH, '`git fetch origin <分支>` 成功之後，`git rev-parse ')):
+            self.assertIn(words, d.read('AGENT.md'))        # one that fails can leave FETCH_HEAD as it was (when it may not write it)
+
+    def test_only_a_file_that_is_on_the_remote_as_it_is_now_has_a_backup(self):
+        backed_up = {'kept.txt', 'runs/kept.txt', 'with a space.txt'}
+        remote, project = self.pushed_project('changed.txt', 'staged.txt', 'id.txt', *backed_up)
+        for name in ('changed.txt', 'staged.txt', 'new.txt', 'runs/new.txt', 'run.log', 'not-pushed.txt'):
+            (project / name).write_text('not on the remote\n', encoding='utf-8')
+        (project / 'id.txt').write_text('$Id: a note of mine $ id.txt, as it was pushed\n', encoding='utf-8')
+        (project / 'marker').touch()                                                # new, and empty: what counts is that it is there
+        git(project, 'add', 'staged.txt')
+        self.commit(project, 'not-pushed.txt')
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(project / 'other')], check=True)       # a repository inside the project
+        (project / 'other' / 'only-there.txt').write_text('x\n', encoding='utf-8')
+        self.commit(project / 'other', 'only-there.txt')
+        (project / 'link').symlink_to('runs')                                       # git does not look behind a link, and says nothing
+        git(project, 'checkout', '-q', '-b', 'work', '--track', 'main')              # it follows a branch that is only here
+        for name in sorted(backed_up | {'changed.txt', 'staged.txt', 'id.txt', 'new.txt', 'runs/new.txt', 'run.log', 'not-pushed.txt', 'marker',
+                                        'other/only-there.txt', 'link/new.txt', 'not-there.txt'}):
+            with self.subTest(name):
+                self.assertEqual(self.has_backup(name, project), name in backed_up)
+        self.assertTrue(self.has_backup('kept.txt', project / 'runs'))              # from the folder one is in, not the one at the top
+        plain = self.tmp / 'no repository'
+        plain.mkdir()
+        shutil.copy(str(project / 'kept.txt'), str(plain))
+        self.assertFalse(self.has_backup('kept.txt', plain))
+
+    def test_what_the_remote_had_once_is_no_backup(self):
+        """The clone remembers what it saw last (`origin/main`, and what the branch follows). The remote may have less by now."""
+        remote, project = self.pushed_project('kept.txt', 'removed.txt')
+        git(project, 'push', '-q', 'origin', 'main:side')
+        git(project, 'fetch', '-q', 'origin')
+        theirs = self.tmp / 'theirs'
+        subprocess.run(['git', 'clone', '-q', str(remote), str(theirs)], check=True)
+        (theirs / 'removed.txt').unlink()
+        self.commit(theirs, 'removed.txt')
+        git(theirs, 'push', '-q', 'origin', 'main')
+        git(remote, 'branch', '-q', '-D', 'side')
+        self.assertFalse(self.has_backup('removed.txt', project))
+        self.assertTrue(self.has_backup('kept.txt', project))
+        self.assertFalse(self.has_backup('kept.txt', project, branch='side'))       # the branch is gone
+        self.assertTrue(self.has_backup('kept.txt', project))
+        remote.rename(self.tmp / 'moved.git')                                       # the remote does not answer: nobody knows what it has
+        self.assertFalse(self.has_backup('kept.txt', project))
 
 
 class GetTheKitTests(unittest.TestCase):
