@@ -34,16 +34,17 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from . import __version__, notify as notifymod, proc
-from .config import Config, Peer, effective_scope, load_config, pigeon_home
+from .config import Config, Peer, effective_scope, load_config, pigeon_home, usual_home
 from .letters import parse_tree
 from .mail import is_seen, repo_of, steering_changes
-from .sentinel_rules import HUMAN_ACTIONS, POLL_MAX_S, Settings, compose_message, evaluate, listed, moot, text
+from .sentinel_rules import HUMAN_ACTIONS, POLL_MAX_S, Settings, compose_message, evaluate, listed, moot
 from .sentinel_store import (EventLog, LostLock, acquire_daemon_lock, beat_daemon, dlog, drop_tenure, dstate_load,
                              dstate_save, edit_registry, evaluator_state, gstate_load, gstate_save, hold_tenure,
                              home_dir, listener_view, load_registry, load_state, load_waiters, owner_state, peer_dir,
                              register, release_daemon_lock, save_registry, save_state, stamp_age, tenure_check,
                              this_host, waiters_of)
-from .util import (FileLock, PigeonError, clean_text, fmt_local, parse_offset, read_id_set, read_json, safe, shown,
+from .texts import text
+from .util import (FileLock, PigeonError, clean_text, fmt_local, for_shell, parse_offset, read_id_set, read_json, safe, shown,
                    write_json)
 
 DAEMON_ENV_KEEP = ('HOME', 'PATH', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'SSH_AUTH_SOCK',
@@ -804,7 +805,18 @@ def claim_undelivered(S: Settings, peer: Peer, now: float) -> List[Dict[str, Any
         return evs
 
 
-def emit(peers_events: List[Tuple[Peer, List[Dict[str, Any]]]], relaunch: str = 'wait') -> int:
+def called(cfg: Config) -> str:
+    """`pigeon` with what this command was told by its options or its environment: one that is printed to be pasted is about the
+    same settings and the same mailboxes, in another folder and in a shell without these variables too."""
+    home = cfg.home.absolute()             # (as it was given: what `..` after a link means is not for the text to decide)
+    found = home == usual_home().absolute() and not os.environ.get('PIGEON_HOME')         # without being told
+    return ' '.join(['pigeon'] + ([] if found else ['--home', for_shell(home)])
+                    + (['--scope', ','.join(cfg.scope)] if cfg.scope else []))
+
+
+def emit(cfg: Config, asked: Optional[str], peers_events: List[Tuple[Peer, List[Dict[str, Any]]]]) -> int:
+    """Print the events and what to do after them. `asked`: the --peer this command was called with. To listen again is
+    to listen to the same mailboxes again: neither only to the one that had something this time, nor to more."""
     total = sum(len(evs) for _, evs in peers_events)
     out('PIGEON_SENTINEL_EVENTS %d' % total)
     for peer, evs in peers_events:
@@ -817,9 +829,9 @@ def emit(peers_events: List[Tuple[Peer, List[Dict[str, Any]]]], relaunch: str = 
             out(json.dumps(e2, ensure_ascii=False, sort_keys=True))
             out('  -> %s' % e.get('hint', ''))
     names = sorted({p.alias for p, evs in peers_events if evs})
-    opt = (' --peer %s' % names[0]) if len(names) == 1 else ''
-    out('After handling: pigeon sentinel ack%s <seq>... (or --all). Then re-arm: pigeon sentinel %s%s' % (
-        opt, relaunch, opt))
+    out('After handling: %s sentinel ack %s... (or --all). Then re-arm: %s sentinel wait%s' % (
+        called(cfg), '--peer %s <seq>' % names[0] if len(names) == 1 else '<mailbox>#<seq>',
+        called(cfg), ' --peer %s' % asked if asked else ''))
     return total
 
 
@@ -828,8 +840,8 @@ def cmd_wait(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
     something to handle. It does not evaluate anything itself. Its registration tells the sentinel that a session is
     attending, so the human is not told about what the session is about to handle."""
     peers = pick_peers(cfg, args.peer)
-    aliases = [p.alias for p in peers] if (cfg.scope or args.peer) else None
-    reg = register(cfg.home, 'listeners', S.sessions_dir, peers=aliases)
+    every = not (cfg.scope or args.peer)
+    reg = register(cfg.home, 'listeners', S.sessions_dir, peers=None if every else [p.alias for p in peers])
     stop = StopFlag()
     olds = {s: signal.signal(s, lambda *_: stop.set()) for s in (signal.SIGTERM, signal.SIGINT)}
     t0 = time.time()
@@ -838,12 +850,21 @@ def cmd_wait(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
     try:
         while not stop.is_set():
             now = time.time()
-            batch = []
-            for p in peers:
-                if not undelivered(S, p, now):        # a look that takes no lock: most rounds have nothing for anybody
-                    continue
+            if every:                                 # also the ones registered since: that is what its registration says
                 try:
+                    peers = pick_peers(load_config(cfg.home, scope=''), None)
+                except PigeonError:
+                    pass                              # not readable just now: go on with the ones it knows
+            batch = []
+            broken: Optional[PigeonError] = None
+            for p in peers:
+                try:
+                    if not undelivered(S, p, now):    # a look that takes no lock: most rounds have nothing for anybody
+                        continue
                     evs = claim_undelivered(S, p, now)   # chosen again under the lock: another listener may have them
+                except PigeonError as ex:             # its events cannot be read: said below, after those of the others
+                    broken = broken or ex
+                    continue
                 except (TimeoutError, OSError) as ex:
                     dlog(cfg.home, 'wait: events of [%s] not claimed: %s' % (p.alias, type(ex).__name__))
                     continue
@@ -852,8 +873,10 @@ def cmd_wait(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
             if batch:
                 if reg:
                     reg.touch(woken_at=now, done=True)
-                emit(batch, 'wait')
+                emit(cfg, args.peer, batch)
                 return 0
+            if broken:
+                raise broken
             if reg:
                 reg.touch()
             es = evaluator_state(cfg.home, S, proc.snapshot(), now)
@@ -890,31 +913,42 @@ def cmd_wait(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
             signal.signal(s, h)
 
 
-def cmd_events(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
-    rows: List[Tuple[Peer, List[Dict[str, Any]]]] = []
-    for p in pick_peers(cfg, args.peer):
-        log = EventLog(peer_dir(p))
-        evs = log.read()[-50:] if args.all else log.unacked()
+def of_each(peers: List[Peer], body: Callable[[EventLog], List[Dict[str, Any]]]
+            ) -> Tuple[List[Tuple[Peer, List[Dict[str, Any]]]], Optional[PigeonError]]:
+    """The events that `body` finds in the log of each mailbox, and the first trouble with a log that cannot be read: it does not
+    keep the others from what was asked for, and is raised when that is done."""
+    rows, broken = [], None
+    for p in peers:
+        try:
+            evs = body(EventLog(peer_dir(p)))
+        except PigeonError as ex:
+            broken = broken or ex
+            continue
         if evs:
             rows.append((p, evs))
+    return rows, broken
+
+
+def cmd_events(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
+    rows, broken = of_each(pick_peers(cfg, args.peer), lambda log: log.read()[-50:] if args.all else log.unacked())
     if args.json:
         out(json.dumps([e for _, evs in rows for e in evs], ensure_ascii=False, indent=2, sort_keys=True))
-        return 0
-    if not rows:
+    elif rows:
+        emit(cfg, args.peer, rows)
+    elif not broken:
         out('no events' if args.all else 'no unacknowledged events')
-        return 0
-    emit(rows, 'wait')
+    if broken:
+        raise broken
     return 0
 
 
 def cmd_ack(cfg: Config, S: Settings, args: argparse.Namespace) -> int:
     n = 0
     if args.all:
-        for p in pick_peers(cfg, args.peer):
-            log = EventLog(peer_dir(p))
-            n += len(log.unacked())
-            log.ack_all()
-        out('acknowledged %d event(s)' % n)
+        rows, broken = of_each(pick_peers(cfg, args.peer), EventLog.ack_all)
+        out('acknowledged %d event(s)' % sum(len(evs) for _, evs in rows))
+        if broken:
+            raise broken
         return 0
     if not args.seqs:
         raise PigeonError('give event numbers (e.g. `ack 12 13`, or `ack <peer>#12`), or use --all', code=2)

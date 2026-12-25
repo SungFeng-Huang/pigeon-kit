@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 from . import __version__, proc
-from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, all_clone_paths, check_branch, load_config,
+from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, UNNAMED_LANG, all_clone_paths, check_branch, load_config,
                      pigeon_home, project_name_problem)
 from .config import state_path_problem as clones_state_problem
 from .gitops import Repo, by_its_server, parse_host, rewritten
@@ -36,6 +36,7 @@ from .letters import odd_letter_files, parse_tree, steering_files, unusable_fold
 from .mail import (accept_baseline, fetch_problem_note, github_account, identity_problem, is_seen, letter_file, mark_seen,
                    noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter,
                    split_id, steering_changes, unpushed_problem, unread_letters)
+from .texts import text
 from .util import (PigeonError, SHORT_NAME_RE, SSH_SCHEMES, address_key, append_text_nofollow, check_plain_path, expand,
                    for_shell, is_ssh_address, odd_character, on_github, parse_offset, read_id_set, read_json, redact_text,
                    redact_url, repo_url_problem, shown, take_apart, url_may_hold_secret, visible,
@@ -75,16 +76,16 @@ def kit_file(*parts: str) -> Path:
 
 
 def paper(lang: str, *parts: str) -> Path:
-    """A text of the kit in one of LANGS. The Chinese ones are at the top of the kit, and the English version of each is at
-    the same place under `en/`."""
+    """A text of the kit in one of LANGS. The English ones are at the top of the kit, and the version of each in another
+    language is at the same place under a folder of that name (`zh-TW/`)."""
     return kit_file(*parts) if lang == LANGS[0] else kit_file(lang, *parts)
 
 
 def mailbox_lang(manifest: Dict[str, Any]) -> Optional[str]:
-    """The language that a mailbox was made in, from its mailbox.json: its README, its PROTOCOL and its invitation. No entry
-    is Chinese, as in every mailbox that is older than the English version. None: one that this kit does not have, or no
-    mailbox.json to go by."""
-    lang = manifest.get('lang', LANGS[0]) if manifest else None
+    """The language that a mailbox was made in, from its mailbox.json: its README, its PROTOCOL and its invitation. `create`
+    writes it there; a mailbox without the entry is from before that, and Chinese. None: one that this kit does not have,
+    or no mailbox.json to go by."""
+    lang = manifest.get('lang', UNNAMED_LANG) if manifest else None
     return lang if lang in LANGS else None
 
 
@@ -155,7 +156,7 @@ def ensure_deny(cfg: Config) -> Path:
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         src = paper(cfg.language, 'templates', 'deny.example.txt')
         shutil.copyfile(str(src), str(p))
-        out('created %s from the example: add the strings that must never leave your side' % p)
+        out(text(cfg.language, 'deny_made', path=p))
     return p
 
 
@@ -267,7 +268,7 @@ def cmd_peers(a: argparse.Namespace) -> int:
         need_unscoped(cfg)
     if sub == 'list':
         if not cfg.peers:
-            out('no peers yet. Start with `pigeon join <repo-url>` (you were invited) or `pigeon create` (you invite).')
+            out(text(cfg.language, 'no_peers'))
             return 0
         for alias, p in sorted(cfg.peers.items()):
             out('%-14s me=%s other=%s role=%s branch=%s clone=%s' % (alias, p.me, p.other, p.role, p.branch, p.clone))
@@ -283,7 +284,7 @@ def cmd_peers(a: argparse.Namespace) -> int:
                 raise PigeonError('%s: %s' % (label, why))
         peer = peer_from_args(cfg, a, clone, previous=previous)
         cfg.add_peer(peer, replace=a.force)
-        cfg.lang = cfg.lang or mailbox_lang(manifest_of(clone))          # nothing chosen yet: that of the first mailbox
+        cfg.lang = cfg.lang or mailbox_lang(manifest_of(clone)) or LANGS[0]     # none set yet: that of the first mailbox
         cfg.save()
         out('%s peer %s (clone %s, id offset %s)' % ('updated' if previous is not None else 'added', peer.alias, clone,
                                                     peer.id_offset))
@@ -478,6 +479,7 @@ def cmd_join(a: argparse.Namespace) -> int:
         raise PigeonError('blocked: ' + problem, code=4)
     if not repo.fetch():
         raise PigeonError('git fetch failed in %s%s' % (clone, fetch_problem_note(repo)))
+    cfg = cfg_of(a)                     # the network can have taken minutes: what another shell has set meanwhile stays
     head = repo.rev(repo.ref)           # everything below is read from this one commit: what is shown is what is recorded
     if not head:
         raise PigeonError('there is no %s in %s: is --branch right, and does the repository have a first commit?'
@@ -519,6 +521,8 @@ def cmd_join(a: argparse.Namespace) -> int:
     if why:
         raise PigeonError("refusing to keep pigeon's own state there: " + why)
     paths = repo.ls_tree(head)
+    # What is set stays: an invitation can name a language (--lang), and it is not the other side that decides what I read.
+    lang = cfg.lang or a.lang or mailbox_lang(manifest) or LANGS[0]
     extra = [p for p in steering_files(paths) if p not in BOOT_STEERING]
     odd = nonstandard_boot_files(repo, paths, manifest, head)
     review_file = join_review_path(repo)
@@ -531,25 +535,19 @@ def cmd_join(a: argparse.Namespace) -> int:
         never_shown = a.accept_steering and shown_before is None
         if not a.accept_steering or changed_since or never_shown:
             if changed_since:
-                out('These are not the files that this command showed you last time: the other side changed something '
-                    'since. Nothing was accepted. Read them again.')
+                out(text(lang, 'steer_changed'))
             elif never_shown:
-                out('--accept-steering counts only for files that this command has shown you first, and it has not shown '
-                    'you these yet. Nothing was accepted.')
-            out('This repository contains files that can steer an agent session or run code if somebody opens or runs '
-                'things inside the clone:')
+                out(text(lang, 'steer_unseen'))
+            out(text(lang, 'steer_head'))
             for p in extra:
                 out('  ' + shown(p, 200))
             for p in odd:
-                out('  %s   (not what this version of the kit writes: another kit version, or somebody edited it)'
-                    % shown(p, 200))
-            out('Read them first (`git -C %s show %s:<path>`: that commit is what was fetched just now). Nothing in the '
-                'mailbox is ever run by pigeon. If you are fine with them, run the same command again with '
-                '--accept-steering: it records them only if they are still exactly these.' % (for_shell(clone), head))
+                out('  %s   %s' % (shown(p, 200), text(lang, 'steer_odd')))
+            out(text(lang, 'steer_foot', clone=for_shell(clone), commit=head))
             write_text_atomic(review_file, json.dumps({'commit': head, 'digest': digest}) + '\n')
             return 4
     cfg.add_peer(peer, replace=a.force)
-    cfg.lang = a.lang or cfg.lang or mailbox_lang(manifest)          # nothing chosen yet: that of the first mailbox
+    cfg.lang = lang
     ensure_deny(cfg)
     peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     append_text_nofollow(peer.seen_path, '')
@@ -572,9 +570,10 @@ def cmd_join(a: argparse.Namespace) -> int:
         os.unlink(str(review_file))
     except OSError:
         pass
-    out('joined %s as %s (you write to %s/, you read %s/). Baseline: %d steering file(s) at %s.'
-        % (alias, peer.me, peer.outgoing, peer.incoming, n, short))
-    out('next: `pigeon doctor`, then `pigeon new` and send a first letter (see ONBOARDING.md, step 5)')
+    out(text(lang, 'joined', alias=alias, me=peer.me, outgoing=peer.outgoing, incoming=peer.incoming, n=n, commit=short))
+    if a.lang and a.lang != lang:
+        out(text(lang, 'lang_stays', own=text(lang, 'name_' + lang), other=text(lang, 'name_' + a.lang), code=a.lang))
+    out(text(lang, 'join_next', doc=paper(lang, 'ONBOARDING.md')))
     return 0
 
 
@@ -657,9 +656,7 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
         raise PigeonError('git init failed: %s' % r.stderr.strip()[:200])
     lang = a.lang or cfg.language
     manifest = {'protocol': 1, 'name': a.alias, 'owner': a.me, 'guest': a.other, 'id_offset': offset,
-                'branch': a.branch or 'main', 'created': time.strftime('%Y-%m-%d')}
-    if lang != LANGS[0]:
-        manifest['lang'] = lang                             # see mailbox_lang
+                'branch': a.branch or 'main', 'created': time.strftime('%Y-%m-%d'), 'lang': lang}
     (clone / 'mailbox.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     readme = paper(lang, 'templates', 'mailbox-repo', 'README.md').read_text(encoding='utf-8')
     kv = dict(owner=a.me, guest=a.other, name=a.alias, offset=offset)
@@ -681,7 +678,7 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
     repo.run('add', '-A')
     repo.run('commit', '-q', '-m', 'create mailbox %s' % a.alias)
     cfg.add_peer(peer, replace=a.force)
-    cfg.lang = cfg.lang or lang                             # nothing chosen yet: that of the first mailbox
+    cfg.lang = cfg.language                                 # (`--lang` is for this mailbox: it does not choose what I read)
     ensure_deny(cfg)
     peer.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     append_text_nofollow(peer.seen_path, '')
@@ -743,17 +740,11 @@ def cmd_create(a: argparse.Namespace) -> int:
         raise PigeonError("refusing to keep pigeon's own state there: " + why)
     with filling(clone):
         make_mailbox(cfg, a, peer, projects, offset)
-    out('created the mailbox %s in %s (you are %s, the guest will be %s; projects: %s)'
-        % (a.alias, clone, a.me, a.other, ', '.join(projects)))
-    suggested = ('%s-%s' % (a.me, a.other)).lower()      # named after the two sides, owner first
-    if a.remote:
-        out('next: create the EMPTY private repository on GitHub (suggested name: %s), then push once:\n'
-            '  git -C %s push -u origin %s' % (suggested, for_shell(clone), peer.branch))
-    else:
-        out('next: create an empty PRIVATE repository on GitHub (suggested name: %s), then:\n'
-            '  git -C %s remote add origin <ssh url>\n  git -C %s push -u origin %s'
-            % (suggested, for_shell(clone), for_shell(clone), peer.branch))
-    out('then invite the other party with write access and send them the text from `pigeon invite %s`' % a.alias)
+    lang = cfg.language
+    out(text(lang, 'created', alias=a.alias, clone=clone, me=a.me, other=a.other, projects=', '.join(projects)))
+    out(text(lang, 'create_next' if a.remote else 'create_next_no_remote', clone=for_shell(clone), branch=peer.branch,
+             suggested=('%s-%s' % (a.me, a.other)).lower()))      # named after the two sides, owner first
+    out(text(lang, 'create_then', alias=a.alias))
     return 0
 
 
@@ -898,9 +889,9 @@ def cmd_invite(a: argparse.Namespace) -> int:
         return placeholder
 
     tmpl = paper(lang, 'templates', 'INVITE.md')
-    text = render_template(
+    letter = render_template(
         tmpl.read_text(encoding='utf-8'), alias=peer.alias, me=peer.me, other=peer.other,
-        # what only the other side reads is in the language of the mailbox when nothing else is said
+        # what the other side gets to read is in the language of the mailbox when `join` is not told another one
         lang='' if lang == (made_in or LANGS[0]) else ' --lang ' + lang,
         # the address stands in commands the other side pastes into a shell: quoted where it has to be (an ordinary
         # address needs no quotes and gets none)
@@ -912,13 +903,17 @@ def cmd_invite(a: argparse.Namespace) -> int:
         kit_commit=filled(kit_commit, '<the kit commit: pass --kit-commit, or run pigeon from a clone of the kit>',
                           'the kit commit (--kit-commit)'),
         project=filled(project, '<the first project: pass --project>', 'the first project (--project)'))
-    out(text)
+    out(letter)
     if left:
         warn('warning: this invitation still has <placeholders> for: %s. Fill them in (or run the command again with the '
              'options) before it is sent.%s' % ('; '.join(left), ' Without the kit commit the other side cannot check '
                                                                'what they were given.' if any('commit' in x for x in left) else ''))
     for note in notes:
         warn('warning: ' + note)
+    mine = cfg.language
+    if not a.lang and lang != mine:
+        warn(text(mine, 'invite_lang', its=text(mine, 'name_' + lang), own=text(mine, 'name_' + mine), alias=peer.alias,
+                  code=mine))
     if not repo.remote_url():
         warn('(the repository has no remote yet)')
     return 0
@@ -1270,7 +1265,7 @@ def cmd_config(a: argparse.Namespace) -> int:
             raise PigeonError('settable keys: lang, default_peer, notify[.x], sentinel[.x]; a mailbox is changed with '
                              '`pigeon peers set` (deny list, notification channel, trailer) or `pigeon peers add --force`')
         cfg.save()
-        out('ok')
+        out(text(cfg.language, 'lang_set', docs=paper(cfg.language, 'README.md')) if key == 'lang' else 'ok')
         return 0
     raise PigeonError('unknown config command')
 
@@ -1417,6 +1412,8 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     else:
         line('ok', 'kit integrity: the files are commit %s (kit %s)' % (ck.commit[:12], __version__))
     line('ok' if cfg.path.exists() else 'warn', 'config: %s' % cfg.path)
+    line('ok', 'language: %s%s (your notifications, what to do next, the mailboxes you create; `pigeon config set lang %s` changes '
+               'it)' % (cfg.language, '' if cfg.lang else ', the default', '|'.join(x for x in LANGS if x != cfg.language)))
     if not cfg.peers:
         line('warn', 'no mailbox yet: run `pigeon join <repo-url> --git-email <noreply address>` (you were invited) or '
                      '`pigeon create <alias> --other <GitHub account> --git-email <noreply address>` (you invite someone)')
@@ -1547,7 +1544,12 @@ def cmd_doctor(a: argparse.Namespace) -> int:
 # ------------------------------------------------------------------------------------------------------ demo
 
 def cmd_demo(a: argparse.Namespace) -> int:
-    """A local playground with a bare repository standing in for GitHub and two people, in a temporary directory."""
+    """A local playground with a bare repository standing in for GitHub and two people, in a temporary directory. They speak the
+    language of whoever runs it."""
+    try:
+        lang = cfg_of(a).language
+    except PigeonError:                      # settings that cannot be read: this shows how it works all the same
+        lang = LANGS[0]
     root = Path(tempfile.mkdtemp(prefix='pigeon-demo-'))
     try:
         bare = root / 'remote.git'
@@ -1570,21 +1572,23 @@ def cmd_demo(a: argparse.Namespace) -> int:
 
         (root / 'alice').mkdir()
         (root / 'bob').mkdir()
+        if lang != LANGS[0]:
+            run('alice', 'config', 'set', 'lang', lang)                  # (bob's is that of his first mailbox)
         run('alice', 'create', 'demo', '--me', 'alice', '--other', 'bob', '--dir', str(root / 'alice' / 'box'),
             '--project', 'hello', '--remote', str(bare), '--git-email', 'alice@example.invalid', '--id-offset', '+00:00')
         subprocess.run(['git', '-C', str(root / 'alice' / 'box'), 'push', '-q', '-u', 'origin', 'main'], check=True)
         run('bob', 'join', str(bare), '--alias', 'demo', '--me', 'bob', '--dir', str(root / 'bob' / 'box'),
             '--git-email', 'bob@example.invalid')
-        (root / 'alice' / 'letter.md').write_text('Summary: hello bob, this is the first letter\n\nWelcome.\n', encoding='utf-8')
+        (root / 'alice' / 'letter.md').write_text(text(lang, 'demo_letter'), encoding='utf-8')
         run('alice', 'send', 'demo/hello', 'welcome', '-', str(root / 'alice' / 'letter.md'))
         new = run('bob', 'new')
         m = re.search(r'NEW demo/hello (\S+)', new)
         if m:
             run('bob', 'seen', m.group(1))
-            (root / 'bob' / 'reply.md').write_text('Summary: got it, thank you\n\nSee you soon.\n', encoding='utf-8')
+            (root / 'bob' / 'reply.md').write_text(text(lang, 'demo_answer'), encoding='utf-8')
             run('bob', 'send', 'demo/hello', 're-welcome', m.group(1), str(root / 'bob' / 'reply.md'))
         run('alice', 'new')
-        out('demo finished: two parties exchanged letters through %s' % bare)
+        out(text(lang, 'demo_end', repo=bare))
         return 0
     finally:
         if a.keep:
@@ -1618,8 +1622,8 @@ def build_parser() -> argparse.ArgumentParser:
     j.add_argument('--require-noreply', choices=('auto', 'yes', 'no'),
                    help='check for a GitHub noreply commit email (auto: only when the remote is github.com)')
     j.add_argument('--trailer', help='git trailer line added to commits made by pigeon')
-    j.add_argument('--lang', choices=LANGS, help='your own language, the one of your notifications (default: the one you have '
-                                                 'chosen before, else the language of this mailbox)')
+    j.add_argument('--lang', choices=LANGS, help='the language pigeon speaks with you, when you have not set one yet (default: that '
+                                                 'of this mailbox); `pigeon config set lang` changes it at any time')
     j.add_argument('--accept-steering', action='store_true',
                    help='accept files that can steer an agent session, after a person has read them (see the output)')
     j.add_argument('--force', action='store_true', help='replace an existing mailbox of the same alias')
@@ -1641,8 +1645,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--require-noreply', choices=('auto', 'yes', 'no'),
                    help='check for a GitHub noreply commit email (auto: only when the remote is github.com)')
     c.add_argument('--trailer', help='git trailer line added to commits made by pigeon')
-    c.add_argument('--lang', choices=LANGS, help='the language of this mailbox: its README, its PROTOCOL and the invitation '
-                                                 '(default: your own, see `pigeon config set lang`, else %s)' % LANGS[0])
+    c.add_argument('--lang', choices=LANGS, help='the language of this mailbox: its README, its PROTOCOL and the invitation, for '
+                                                 'somebody who reads another one than you (default: your own, see '
+                                                 '`pigeon config set lang`)')
     c.add_argument('--force', action='store_true', help='replace an existing mailbox of the same alias')
     c.set_defaults(fn=cmd_create)
 
@@ -1700,7 +1705,7 @@ def build_parser() -> argparse.ArgumentParser:
     cfs.add_parser('path', help='print where the config file is')
     cs = cfs.add_parser('set', help='change one setting: lang, default_peer, notify[.x], sentinel[.x]')
     cs.add_argument('key', help='lang, default_peer, notify[.x] or sentinel[.x] (x = a field name)')
-    cs.add_argument('value', help='JSON (or a plain string)')
+    cs.add_argument('value', help='JSON (or a plain string); for lang: %s' % ' or '.join(LANGS))
     cf.set_defaults(fn=cmd_config)
 
     d = sp.add_parser('doctor', help='check that everything needed is in place')
@@ -1790,6 +1795,9 @@ def split_sentinel(argv: List[str]) -> Optional[tuple]:
 def main(argv: Optional[List[str]] = None) -> int:
     """Everything pigeon creates (settings, state, logs, the clones it makes) is private to its user: files 0600,
     folders 0700. The umask is set for this run only and handed to what it starts (git, the sentinel)."""
+    for stream in (sys.stdout, sys.stderr):              # a terminal without the characters of a language stops no command
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.reconfigure(errors='backslashreplace')
     previous = os.umask(0o077)
     try:
         return _main(argv)

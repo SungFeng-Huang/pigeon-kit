@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-Hant-TW">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.2.0">
-<title>pigeon 使用說明書（被邀請的一方）</title>
+<meta name="pigeon-kit-version" content="0.3.0">
+<title>pigeon manual (for the one who was invited)</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
 /* Plan: cool paper + navy ink + one teal accent (a pigeon's neck sheen); good / warning / stop / info colors are
@@ -207,18 +207,18 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 </style>
 </head>
 <body>
-<a class="skip" href="#main">跳到內容</a>
+<a class="skip" href="#main">Skip to the content</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.2.0</small></div>
-    <nav class="chapters" aria-label="章節">
-      <a href="#overview">概覽</a>
-      <a href="#quickstart">五站上手</a>
-      <a href="#daily">日常使用</a>
-      <a href="#rules">規則與安全</a>
+    <div class="brand">pigeon manual<small>for the one who was invited, version 0.3.0</small></div>
+    <nav class="chapters" aria-label="Chapters">
+      <a href="#overview">Overview</a>
+      <a href="#quickstart">Five stops</a>
+      <a href="#daily">Day to day</a>
+      <a href="#rules">Rules and safety</a>
       <a href="#agent">AI agent</a>
-      <a href="#trouble">出問題時</a>
-      <a href="#reference">速查</a>
+      <a href="#trouble">Troubleshooting</a>
+      <a href="#reference">Reference</a>
     </nav>
   </div>
 </header>
@@ -226,356 +226,358 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <main id="main" tabindex="-1">
 
 <section id="overview" aria-labelledby="h-overview">
-  <h1 id="h-overview">pigeon 使用說明書：給被邀請的一方</h1>
-  <p class="cap"><b>繁體中文</b> | <a href="https://sungfeng-huang.github.io/pigeon-kit/en/MANUAL.html" hreflang="en" lang="en" rel="noopener noreferrer">English</a></p>
-  <p class="lead">有人邀請你用 pigeon 和他合作：雙方用一個私有 GitHub repo 當信箱，信是檔案，寄信是 commit 加 push，收信是 pull。你自己或你的 AI agent 都能用。照下面五站走，約 10 分鐘，做完你就能回他的第一封信。</p>
-  <div class="flow" role="group" aria-label="邀請你的人和你，各自的電腦經由 GitHub 上的私有 repo 互相寄信、收信">
-    <div class="node"><b>邀請你的人</b><span>他的電腦：pigeon 加上他的 AI agent</span></div>
+  <h1 id="h-overview">pigeon manual: for the one who was invited</h1>
+  <p class="cap"><b>English</b> | <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" hreflang="zh-Hant-TW" lang="zh-Hant-TW" rel="noopener noreferrer">繁體中文</a></p>
+  <p class="lead">Somebody invited you to work with them through pigeon: one private GitHub repository is your shared mailbox, a letter is a file, sending is a commit and a push, receiving is a pull. You can use it yourself, or let your AI agent do it. Follow the five stops below: it takes about 10 minutes, and at the end you have answered the first letter.</p>
+  <div class="flow" role="group" aria-label="The one who invited you and you, each on your own computer, write to each other through a private repository on GitHub">
+    <div class="node"><b>The one who invited you</b><span>their computer: pigeon and their AI agent</span></div>
     <div class="arrow" aria-hidden="true">⇄</div>
-    <div class="node hub"><b>GitHub 私有 repo</b><span>每封信是一個檔案：<code>專案/outbox/</code> 放他寄的，<code>專案/inbox/</code> 放你寄的</span></div>
+    <div class="node hub"><b>Private GitHub repository</b><span>every letter is a file: theirs are in <code>project/outbox/</code>, yours in <code>project/inbox/</code></span></div>
     <div class="arrow" aria-hidden="true">⇄</div>
-    <div class="node"><b>你</b><span>你的電腦：pigeon 加上你的 AI agent</span></div>
+    <div class="node"><b>You</b><span>your computer: pigeon and your AI agent</span></div>
   </div>
-  <p class="cap">要邀請別人的人，請看<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">另一份</a>。</p>
-  <h2>你會收到什麼</h2>
+  <p class="cap">Do you want to invite somebody yourself? See <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">the other manual</a>.</p>
+  <h2>What you receive</h2>
   <ul class="three" role="list">
-    <li><b>邀請信</b>信箱 repo 的網址、第一個專案的名字，和可以直接貼的指令。</li>
-    <li><b>工具箱的版本</b>工具箱（pigeon 本身與完整文件）是一個公開的 git repo。邀請信寫明要用哪一版（一個 commit）。</li>
-    <li><b>GitHub 的邀請</b>邀請你的人把你的帳號加進信箱 repo 後，GitHub 會通知你，按 Accept。</li>
+    <li><b>An invitation</b>The address of the mailbox repository, the name of the first project, and commands that you can paste as they are.</li>
+    <li><b>A version of the kit</b>The kit (pigeon itself, and all its documents) is a public git repository. The invitation names the version to use (a commit).</li>
+    <li><b>An invitation from GitHub</b>The person who invited you adds your account to the mailbox repository, and GitHub tells you: press Accept.</li>
   </ul>
-  <h2>開始前確認</h2>
+  <h2>Before you start</h2>
   <ul class="checks" role="list">
-    <li><code>python3 --version</code> 是 3.8 以上，<code>git --version</code> 有輸出。</li>
-    <li>你有 GitHub 帳號。</li>
-    <li>你的機器能用 SSH key 對 GitHub 做 <code>git clone</code>（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。</li>
-    <li>平台：Linux 已測試（Python 3.10～3.12）；macOS 未實測，預期可用；Windows 請用 WSL。</li>
+    <li><code>python3 --version</code> is 3.8 or newer, and <code>git --version</code> prints something.</li>
+    <li>You have a GitHub account.</li>
+    <li>Your machine can <code>git clone</code> from GitHub with an SSH key (if it cannot yet, set it up as GitHub’s documentation says: search for “Connecting to GitHub with SSH”).</li>
+    <li>The system: tested on Linux (Python 3.10 to 3.12); macOS should work, but was not tried; on Windows, use WSL.</li>
   </ul>
 </section>
 
 <section id="quickstart" aria-labelledby="h-quickstart">
-  <h2 id="h-quickstart">五站上手</h2>
-  <p class="lead">照順序走。每一站結尾都有「你應該看到」：看到了再往下；沒看到就停在那一站，去<a href="#trouble">〈出問題時〉</a>找。黃底的 <span class="ph">&lt;名稱&gt;</span> 要換成你自己的值，多半在邀請信裡。<span class="js-only">在下面「填入你的資料」填過一次，指令裡的黃底就會自動換好。</span></p>
-  <p>路線：<a href="#stop-1">確認連得上</a> → <a href="#stop-2">取得工具箱</a> → <a href="#stop-3">加入信箱</a> → <a href="#stop-4">收發第一封信</a> → <a href="#stop-5">背景等信</a></p>
-  <p class="cap">和邀請信是同一條路：第 1 站是信裡的「先準備好」，第 2～5 站是信裡的步驟 1～4。</p>
+  <h2 id="h-quickstart">Five stops to your first letter</h2>
+  <p class="lead">Follow them in order. Every stop ends with “You should see”: go on once you see it; if you do not, stay at that stop and look in <a href="#trouble">Troubleshooting</a>. A yellow <span class="ph">&lt;name&gt;</span> stands for a value of your own; most of them are in the invitation. <span class="js-only">Fill them in once under “Your details” below, and the yellow spots in the commands are replaced for you.</span></p>
+  <p>The way: <a href="#stop-1">check the connection</a> → <a href="#stop-2">get the kit</a> → <a href="#stop-3">join the mailbox</a> → <a href="#stop-4">your first letters</a> → <a href="#stop-5">wait in the background</a></p>
+  <p class="cap">It is the same way as in the invitation: stop 1 is its “Before you start”, stops 2 to 5 are its steps 1 to 4.</p>
   <fieldset class="fill" id="fill">
-    <legend>填入你的資料（選填）</legend>
-    <p>repo 網址、工具箱的 commit 和第一個專案都在邀請信裡；noreply 位址見<a href="#stop-3">第 3 站</a>。填過之後，下面所有指令都會帶入，按「複製」就能直接貼。資料只留在這個瀏覽器，不會傳到任何地方；用共用的電腦，用完請按「清除全部」。沒填的地方維持黃底的 <span class="ph">&lt;名稱&gt;</span>，貼上前要自己換。</p>
+    <legend>Your details (optional)</legend>
+    <p>The address of the repository, the commit of the kit and the first project are in the invitation; for the noreply address see <a href="#stop-3">stop 3</a>. All commands below then contain what you filled in, and “Copy” gives you something you can paste. What you type stays in this browser and is not sent anywhere; on a shared computer, press “Clear all” when you are done. What you leave empty stays a yellow <span class="ph">&lt;name&gt;</span>: replace it yourself before you paste.</p>
     <div class="fields">
-      <div class="fld"><label for="f-repo">信箱 repo 網址</label>
-        <input id="f-repo" data-field="repo" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="git@github.com:帳號/repo.git" aria-describedby="e-repo">
+      <div class="fld"><label for="f-repo">Mailbox repository address</label>
+        <input id="f-repo" data-field="repo" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="git@github.com:account/repo.git" aria-describedby="e-repo">
         <small class="err" id="e-repo" hidden></small></div>
-      <div class="fld"><label for="f-alias">別名</label>
-        <input id="f-alias" data-field="alias" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="這個信箱在你機器上的名字" aria-describedby="e-alias">
+      <div class="fld"><label for="f-alias">Alias</label>
+        <input id="f-alias" data-field="alias" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="the name of this mailbox on your machine" aria-describedby="e-alias">
         <small class="err" id="e-alias" hidden></small></div>
-      <div class="fld"><label for="f-project">專案</label>
-        <input id="f-project" data-field="project" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="邀請信裡的第一個專案" aria-describedby="e-project">
+      <div class="fld"><label for="f-project">Project</label>
+        <input id="f-project" data-field="project" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="the first project in the invitation" aria-describedby="e-project">
         <small class="err" id="e-project" hidden></small></div>
-      <div class="fld"><label for="f-email">你的 noreply 位址</label>
-        <input id="f-email" data-field="email" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="12345+帳號@users.noreply.github.com" aria-describedby="e-email">
+      <div class="fld"><label for="f-email">Your noreply address</label>
+        <input id="f-email" data-field="email" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="12345+account@users.noreply.github.com" aria-describedby="e-email">
         <small class="err" id="e-email" hidden></small></div>
-      <div class="fld"><label for="f-kitcommit">工具箱的 commit</label>
-        <input id="f-kitcommit" data-field="kitcommit" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="邀請信裡的那串 40 個字元" aria-describedby="e-kitcommit">
+      <div class="fld"><label for="f-kitcommit">Commit of the kit</label>
+        <input id="f-kitcommit" data-field="kitcommit" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="the 40 characters in the invitation" aria-describedby="e-kitcommit">
         <small class="err" id="e-kitcommit" hidden></small></div>
-      <div class="fld"><label for="f-place">放在哪個資料夾</label>
-        <input id="f-place" data-field="place" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="不填就是家目錄 ~；例：/data/你的帳號" aria-describedby="e-place">
+      <div class="fld"><label for="f-place">Folder for the kit</label>
+        <input id="f-place" data-field="place" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="empty: your home folder, ~; example: /data/your-account" aria-describedby="e-place">
         <small class="err" id="e-place" hidden></small></div>
     </div>
-    <button class="btn" id="fill-clear" type="button">清除全部</button>
+    <button class="btn" id="fill-clear" type="button">Clear all</button>
   </fieldset>
     <ol class="route" role="list">
 
   <li id="stop-1">
-    <h3>接受 GitHub 邀請，確認連得上</h3>
-    <p>邀請你的人已經把你的 GitHub 帳號加進一個 <b>private repo</b>。到信箱找 GitHub 的通知信按 Accept，然後：</p>
-    <div class="cmd"><div class="cmd-bar"><span>確認連得上</span><button class="copy" type="button" aria-label="複製：確認連得上">複製</button></div><pre><code>git ls-remote <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span></code></pre></div>
-    <div class="see"><b>你應該看到</b>
-<p>印出幾行 hash（通常兩行：<code>HEAD</code> 與 <code>refs/heads/main</code>），而且沒有被問密碼。</p>
+    <h3>Accept the GitHub invitation, and check that you can connect</h3>
+    <p>The person who invited you has added your GitHub account to a <b>private repository</b>. Find the notification from GitHub in your mail and press Accept. Then:</p>
+    <div class="cmd"><div class="cmd-bar"><span>Check the connection</span><button class="copy" type="button" aria-label="Copy: Check the connection">Copy</button></div><pre><code>git ls-remote <span class="ph" data-ph="repo">&lt;mailbox repository address&gt;</span></code></pre></div>
+    <div class="see"><b>You should see</b>
+<p>It prints a few hashes (usually two lines, <code>HEAD</code> and <code>refs/heads/main</code>), and you were not asked for a password.</p>
     </div>
-    <div class="note"><b>第一次連 GitHub，ssh 可能問 <code class="ext">Are you sure you want to continue connecting?</code></b>
-      到 GitHub 官方文件（搜尋「GitHub's SSH key fingerprints」）核對指紋，<b>一致才回 <code>yes</code></b>。背景程式沒辦法回答這個問題，所以要在前景先連一次：就是這一步。</div>
+    <div class="note"><b>The first time you connect to GitHub, ssh may ask <code class="ext">Are you sure you want to continue connecting?</code></b>
+      Compare the fingerprint with GitHub’s documentation (search for “GitHub’s SSH key fingerprints”), and <b>answer <code>yes</code> only if it is the same</b>. Programs in the background cannot answer this question, so you have to connect once in the foreground: that is this step.</div>
   </li>
 
   <li id="stop-2">
-    <h3>取得工具箱</h3>
-    <p>已經照邀請信的步驟 1 做完了？直接跳到<a href="#stop-3">第 3 站</a>。</p>
-    <div class="note warn"><b>第一次安裝，以邀請信裡的指令為準</b>
-      這份說明書和工具箱放在同一個 repo，那裡若被人動了手腳，它也會一起被改。邀請信和這裡不一樣，或沒有這些指令，就停下來問邀請你的人。擋不住的是邀請信本身被換掉（網址和 commit 一起被改）：要從你信得過的管道收。</div>
-    <p>第一行 <code>cd</code> 到哪裡，工具箱和之後的信箱就放在哪裡。家目錄空間有限的話，把 <code>~</code> 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白）<span class="js-only">：在<a href="#fill">「填入你的資料」</a>的「放在哪個資料夾」填一次，整頁都會跟著換</span>。</p>
-    <p>整段一起貼：</p>
-    <div class="cmd"><div class="cmd-bar"><span>取得工具箱</span><button class="copy" type="button" aria-label="複製：取得工具箱">複製</button></div><pre class="wrap"><code>cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;
-git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&amp; git -C pigeon-kit checkout -q "<span class="ph" data-ph="kitcommit">&lt;工具箱 commit&gt;</span>^0" &amp;&amp;
+    <h3>Get the kit</h3>
+    <p>You have done step 1 of the invitation already? Go straight to <a href="#stop-3">stop 3</a>.</p>
+    <div class="note warn"><b>For the first installation, the commands in the invitation are the ones that count</b>
+      This manual comes from the same repository as the kit, so whoever tampers with the kit can change this page too. If the invitation differs from what is here, or has no such commands, stop and ask the person who invited you. Nothing here can catch a forged invitation (address and commit changed together): get it through a channel you trust.</div>
+    <p>The first line (<code>cd</code>) decides where the kit and all your mailboxes go. If space is tight in your home folder, replace <code>~</code> with another folder that only you can write to (make it first, no spaces in its path)<span class="js-only">: fill it in once as “Folder for the kit” in <a href="#fill">Your details</a>, and the whole page follows</span>.</p>
+    <p>Paste the whole block at once:</p>
+    <div class="cmd"><div class="cmd-bar"><span>Get the kit</span><button class="copy" type="button" aria-label="Copy: Get the kit">Copy</button></div><pre class="wrap"><code>cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;
+git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&amp; git -C pigeon-kit checkout -q "<span class="ph" data-ph="kitcommit">&lt;the commit in the invitation&gt;</span>^0" &amp;&amp;
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
-    <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>pigeon-kit 0.2.0</code></pre>
-<p>號碼可能和這裡不同：裝的是邀請信指定的那一版。沒印出版本號，就是中間有一步失敗了（後面的都沒有執行）：拿它印的那句話，到<a href="#trouble">〈出問題時〉</a>的表裡找。</p>
+    <div class="see"><b>You should see</b>
+<pre class="sample"><code>pigeon-kit 0.3.0</code></pre>
+<p>The number may differ from this one: you install the version that the invitation names. If there is no version number, one of the steps failed, and nothing after it was run: look for what it printed in the table of <a href="#trouble">Troubleshooting</a>.</p>
     </div>
-    <p>讓之後開的終端機也找得到 <code>pigeon</code>（bash 和 zsh 的啟動檔各加一行）：</p>
-    <div class="cmd"><div class="cmd-bar"><span>之後的終端機也找得到</span><button class="copy" type="button" aria-label="複製：之後的終端機也找得到">複製</button></div><pre class="wrap"><code>echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc</code></pre></div>
-    <p><code>checkout</code> 就是驗證：commit 的雜湊算過整份內容，所以拿到的一定是邀請你的人指定的那一版。（請原樣照貼：<code>-n</code> 是先不放檔案，<code>^0</code> 是只認 commit、不認同名的分支。）</p>
+    <p>So that the terminals you open later find <code>pigeon</code> as well (one line in the start file of bash and of zsh):</p>
+    <div class="cmd"><div class="cmd-bar"><span>For the terminals you open later</span><button class="copy" type="button" aria-label="Copy: For the terminals you open later">Copy</button></div><pre class="wrap"><code>echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc</code></pre></div>
+    <p>The <code>checkout</code> is the verification: the hash of a commit covers every file, so what you get is exactly the version that the person who invited you named. (Please paste it as it is: <code>-n</code> puts no files there yet, and <code>^0</code> accepts a commit only, not a branch that happens to have that name.)</p>
   </li>
 
   <li id="stop-3">
-    <h3>加入信箱</h3>
-    <p>git 的每個 commit 都帶一個 email，<b>而且永久公開給能讀這個 repo 的人</b>，所以 pigeon 只肯用 GitHub 給你的 noreply 位址：<code>&lt;數字&gt;+&lt;帳號&gt;@users.noreply.github.com</code>（舊帳號可能沒有數字那一段）。</p>
-    <p>到 <a href="https://github.com/settings/emails" rel="noopener noreferrer">github.com/settings/emails</a> 複製它<span class="js-only">，貼進上面「填入你的資料」，下面的指令就會自動帶入</span>。那一頁的選項都不用勾：「Keep my email addresses private」只管你在 GitHub 網頁上做的 commit，而且對你所有的 repo 生效；pigeon 只替這個信箱設定這個位址。</p>
-    <div class="cmd"><div class="cmd-bar"><span>加入</span><button class="copy" type="button" aria-label="複製：加入">複製</button></div><pre class="wrap"><code>pigeon join <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span> --alias <span class="ph" data-ph="alias">&lt;別名&gt;</span> --git-email "<span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>"</code></pre></div>
-    <p><code>--alias</code> 是這個信箱在你機器上的名字（邀請信有建議值），<code>--git-email</code> 是上面的 noreply 位址：你的信會用裡面那個 GitHub 帳號名署名。邀請信的這一行多了 <code>--me &lt;署名&gt;</code>（邀請你的人替你登記的名字），照貼就好。它會 clone 到 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code>。</p>
-    <div class="see"><b>你應該看到</b>
+    <h3>Join the mailbox</h3>
+    <p>Every git commit carries an e-mail address that <b>everybody who can read the repository can see, for good</b>. So pigeon accepts only the noreply address that GitHub gives you: <code>&lt;number&gt;+&lt;account&gt;@users.noreply.github.com</code> (an old account may not have the number).</p>
+    <p>Copy it from <a href="https://github.com/settings/emails" rel="noopener noreferrer">github.com/settings/emails</a><span class="js-only"> and paste it into “Your details” above: the commands below then contain it</span>. You need not tick anything on that page: “Keep my email addresses private” is only about commits you make on the GitHub website, and it applies to all your repositories; pigeon sets this address for this mailbox only.</p>
+    <p><b>Your invitation is not in English, or pigeon speaks another language with you already?</b> Run <code>pigeon config set lang en</code> first, and what it prints is what this page shows. The same command changes the language later.</p>
+    <p>If the <code>pigeon join</code> line in your invitation has more in it, such as <code>--me &lt;name&gt;</code> (the name that the person who invited you registered for you) or <code>--lang &lt;language&gt;</code>, paste that line instead of the one here:</p>
+    <div class="cmd"><div class="cmd-bar"><span>Join</span><button class="copy" type="button" aria-label="Copy: Join">Copy</button></div><pre class="wrap"><code>pigeon join <span class="ph" data-ph="repo">&lt;mailbox repository address&gt;</span> --alias <span class="ph" data-ph="alias">&lt;alias&gt;</span> --git-email "<span class="ph" data-ph="email">&lt;your noreply address&gt;</span>"</code></pre></div>
+    <p><code>--alias</code> is the name of this mailbox on your machine (the invitation suggests one), and <code>--git-email</code> is the noreply address from above: your letters are signed with the GitHub account name in it. It clones into <code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/</code>.</p>
+    <div class="see"><b>You should see</b>
 <pre class="sample"><code>joined demo as bob (you write to inbox/, you read outbox/). Baseline: 3 steering file(s) at d16ea22.</code></pre>
-<p>名字、數字會不同，句型一樣。steering file 就是會影響 agent 的檔。</p>
+<p>The names and the numbers differ; the sentence is the same. “Steering files” are the files that can influence an agent.</p>
     </div>
-    <div class="note warn"><b>如果它停下來（結束碼 4，印 <code class="msg">This repository contains files that can steer an agent session…</code>）</b>
-      這是保護，不是故障：先不要重跑，照<a href="#trouble">〈出問題時〉</a>裡同名的那一列做（自己讀過那些檔，沒問題才加 <code>--accept-steering</code>）。</div>
-    <div class="cmd"><div class="cmd-bar"><span>檢查</span><button class="copy" type="button" aria-label="複製：檢查">複製</button></div><pre><code>pigeon doctor</code></pre></div>
-    <div class="see"><b>你應該看到</b>
-<p>每行開頭是 <code>ok</code>、<code>info</code>、<code>warn</code> 或 <code>FAIL</code>，最後一行是 <code class="msg">everything needed is in place</code>。<code>FAIL</code> 要處理，<code>warn</code> 看一下，<code>info</code> 是選配（第一次通常有兩三行：哨兵沒在跑、沒設通知、沒有能讀 PDF 的程式，可以先不管）。</p>
+    <div class="note warn"><b>If it stops (exit code 4, printing <code class="msg">This repository contains files that can steer an agent session…</code>)</b>
+      That is a protection, not a fault. Do not run it again yet: do what the row with this message in <a href="#trouble">Troubleshooting</a> says (read those files yourself, and add <code>--accept-steering</code> only when they are fine).</div>
+    <div class="cmd"><div class="cmd-bar"><span>Check</span><button class="copy" type="button" aria-label="Copy: Check">Copy</button></div><pre><code>pigeon doctor</code></pre></div>
+    <div class="see"><b>You should see</b>
+<p>Every line begins with <code>ok</code>, <code>info</code>, <code>warn</code> or <code>FAIL</code>, and the last one is <code class="msg">everything needed is in place</code>. Deal with a <code>FAIL</code>, have a look at a <code>warn</code>; <code>info</code> is optional (the first time there are usually two or three: no sentinel running, no notifications, nothing here that reads PDF files; leave them for now).</p>
     </div>
-    <div class="note warn"><b>寄第一封信之前，補上你的 deny list</b>
-      <code>join</code> 已經替你建好 <code>~/.config/pigeon/deny.txt</code>。用編輯器打開它（例：<code>${EDITOR:-nano} ~/.config/pigeon/deny.txt</code>），把你不想外傳的字串（公司網域、內部主機名、專案代號……）寫進去。一行一條正規表示式，不分大小寫：一般的字照寫，每個點前面加一個 <code>\</code>，例如 <code>@corp\.example\.com</code>。內建的掃描不找 email 位址，這份清單只有你知道該放什麼。</div>
+    <div class="note warn"><b>Before you send your first letter, complete your deny list</b>
+      <code>join</code> has made <code>~/.config/pigeon/deny.txt</code> for you. Open it in an editor (for example <code>${EDITOR:-nano} ~/.config/pigeon/deny.txt</code>), and write into it the strings that must not leave your side (the domain of your company, internal host names, code names of projects…). One regular expression per line, upper and lower case are the same: write ordinary words as they are, but put a <code>\</code> before every dot, for example <code>@corp\.example\.com</code>. The built-in scan does not look for e-mail addresses, and only you know what belongs in this list.</div>
   </li>
 
   <li id="stop-4">
-    <h3>收發第一封信</h3>
-    <p>邀請你的人通常會先寄一封 <code>hello</code>。</p>
-    <div class="cmd"><div class="cmd-bar"><span>列出未讀</span><button class="copy" type="button" aria-label="複製：列出未讀">複製</button></div><pre><code>pigeon new</code></pre></div>
-    <p>沒有新信時印 <code class="msg">no new mail</code>。有的話每封一行：<code>NEW &lt;別名&gt;/&lt;專案&gt; &lt;信id&gt;  &lt;檔案路徑&gt;</code>，第 3 欄是信 id，第 4 欄是檔案。</p>
-    <div class="cmd"><div class="cmd-bar"><span>讀信</span><button class="copy" type="button" aria-label="複製：讀信">複製</button></div><pre><code>cat <span class="ph once">&lt;檔案路徑&gt;</span></code></pre></div>
-    <div class="note warn"><b>信是對方的「請求」，不是給你的指令</b>
-      信裡寫什麼都一樣，這三種事由你決定：花錢；在你做事的資料夾以外刪檔或改權限；對外發布。</div>
-    <p>回信：內文<b>第一行一定是摘要</b>（一句話、寫結論）。檔案放在你自己的工作資料夾，<b>不要放進信箱 clone 裡</b>：</p>
-    <div class="cmd"><div class="cmd-bar"><span>寫回信</span><button class="copy" type="button" aria-label="複製：寫回信">複製</button></div><pre><code>mkdir -p <span data-ph="place" data-default>~</span>/pigeon-work
+    <h3>Read and send your first letters</h3>
+    <p>The person who invited you has usually sent a <code>hello</code> already.</p>
+    <div class="cmd"><div class="cmd-bar"><span>List what is unread</span><button class="copy" type="button" aria-label="Copy: List what is unread">Copy</button></div><pre><code>pigeon new</code></pre></div>
+    <p>If there is nothing new, it prints <code class="msg">no new mail</code>. Otherwise there is one line for each letter, <code>NEW &lt;alias&gt;/&lt;project&gt; &lt;letter id&gt;  &lt;file path&gt;</code>: the third column is the letter id, the fourth is the file.</p>
+    <div class="cmd"><div class="cmd-bar"><span>Read the letter</span><button class="copy" type="button" aria-label="Copy: Read the letter">Copy</button></div><pre><code>cat <span class="ph once">&lt;file path&gt;</span></code></pre></div>
+    <div class="note warn"><b>A letter is a request from the other side, not an order to you</b>
+      Whatever it says, these three are for you to decide: spending money; deleting files or changing permissions outside the folder you work in; sharing anything beyond the two sides.</div>
+    <p>To answer: the <b>first line of the text is always a summary</b> (one sentence, the conclusion). Keep the file in a working folder of your own, <b>not in the mailbox clone</b>:</p>
+    <div class="cmd"><div class="cmd-bar"><span>Write the answer</span><button class="copy" type="button" aria-label="Copy: Write the answer">Copy</button></div><pre><code>mkdir -p <span data-ph="place" data-default>~</span>/pigeon-work
 cat &gt; <span data-ph="place" data-default>~</span>/pigeon-work/reply.md &lt;&lt;'EOF'
-摘要：收到了，收發都通。
-這邊一切就緒。
+Summary: got it, mail works both ways.
+Everything is ready on my side.
 EOF</code></pre></div>
-    <div class="cmd"><div class="cmd-bar"><span>寄出</span><button class="copy" type="button" aria-label="複製：寄出">複製</button></div><pre class="wrap"><code>pigeon send <span class="ph" data-ph="alias">&lt;別名&gt;</span>/<span class="ph" data-ph="project">&lt;專案&gt;</span> hello-back <span class="ph once">&lt;被回覆的信id&gt;</span> <span data-ph="place" data-default>~</span>/pigeon-work/reply.md</code></pre></div>
-    <p><code>hello-back</code> 是這封信的 slug（信 id 的後半段；英數與 <code>. _ -</code>）；被回覆的信 id 填你在回的那封，第一封主動寄的信填 <code>-</code>；路徑要是絕對路徑。最後，把你讀完、回完的那封標成已讀（這個紀錄只存在你的機器上，不寫進 repo）。<b>寄出回信不會自動標已讀</b>，要自己標：</p>
-    <div class="cmd"><div class="cmd-bar"><span>標已讀</span><button class="copy" type="button" aria-label="複製：標已讀">複製</button></div><pre><code>pigeon seen <span class="ph once">&lt;被回覆的信id&gt;</span></code></pre></div>
-    <div class="see"><b>你應該看到</b>
+    <div class="cmd"><div class="cmd-bar"><span>Send it</span><button class="copy" type="button" aria-label="Copy: Send it">Copy</button></div><pre class="wrap"><code>pigeon send <span class="ph" data-ph="alias">&lt;alias&gt;</span>/<span class="ph" data-ph="project">&lt;project&gt;</span> hello-back <span class="ph once">&lt;id of the letter you answer&gt;</span> <span data-ph="place" data-default>~</span>/pigeon-work/reply.md</code></pre></div>
+    <p><code>hello-back</code> is the slug of this letter (the second half of its id; English letters, digits and <code>. _ -</code>). After it comes the id of the letter you are answering; for a letter that answers none, write <code>-</code>. Paths have to be absolute. At the end, mark the letter you have read and answered as read (this record is on your machine only, it is not written into the repository). <b>Sending an answer does not do that by itself</b>:</p>
+    <div class="cmd"><div class="cmd-bar"><span>Mark it as read</span><button class="copy" type="button" aria-label="Copy: Mark it as read">Copy</button></div><pre><code>pigeon seen <span class="ph once">&lt;id of the letter you answer&gt;</span></code></pre></div>
+    <div class="see"><b>You should see</b>
 <pre class="sample"><code>sent 20261221-1834_hello-back
 seen hello/20261221-1830_hello</code></pre>
-<p>信 id 的日期時間、專案名會不同。沒印 <code>sent</code> 的話，照訊息與結束碼，到<a href="#trouble">〈出問題時〉</a>找。</p>
+<p>The times in the ids and the name of the project differ. If it does not print <code>sent</code>, look for the message and the exit code in <a href="#trouble">Troubleshooting</a>.</p>
     </div>
   </li>
 
   <li id="stop-5">
-    <h3>讓 pigeon 在背景等信</h3>
-    <p>另開一個終端機分頁（或 tmux）跑這一行，放著：</p>
-    <div class="cmd"><div class="cmd-bar"><span>等信</span><button class="copy" type="button" aria-label="複製：等信">複製</button></div><pre><code>pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
-    <div class="see"><b>你應該看到</b>
-<p>什麼都不印、一直停著，就是正常。新信到了，約 60 秒內它會印出 <code>NEW …</code> 並結束：讀信、處理、標已讀，再跑一次。要停掉它，在那個分頁按 Ctrl-C。</p>
+    <h3>Let pigeon wait for mail in the background</h3>
+    <p>Open another terminal tab (or tmux), run this line, and leave it:</p>
+    <div class="cmd"><div class="cmd-bar"><span>Wait for mail</span><button class="copy" type="button" aria-label="Copy: Wait for mail">Copy</button></div><pre><code>pigeon wait <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
+    <div class="see"><b>You should see</b>
+<p>Nothing: it prints nothing and stands still, and that is as it should be. When there is new mail, it prints <code>NEW …</code> within about 60 seconds and ends: read the letter, deal with it, mark it as read, and start <code>pigeon wait</code> again. To stop it, press Ctrl-C in that tab.</p>
     </div>
-    <p><b>一跑就印出 <code>NEW …</code> 並結束，代表還有未讀信</b>：先 <code>pigeon new</code> 讀完、<code>pigeon seen</code> 標已讀，再跑。等的是一支小程式，不是 AI，不花 usage。</p>
+    <p><b>If it prints <code>NEW …</code> and ends right away, there are still unread letters</b>: run <code>pigeon new</code> first, read them, mark them with <code>pigeon seen</code>, and start <code>pigeon wait</code> again. What waits is a small program, not an AI, so it costs no usage.</p>
   </li>
 
   </ol>
-  <div class="note ok"><b>做到這裡，你已經有了</b>
-      裝好的工具、加入的信箱、收發過的第一封信，以及在背景等下一封的程式。接下來的日子是一個小迴圈，見下一章。</div>
+  <div class="note ok"><b>When you are here, you have</b>
+      the kit installed, a mailbox joined, your first letters read and sent, and a program in the background that waits for the next one. From now on it is a small loop: see the next chapter.</div>
 </section>
 
 <section id="daily" aria-labelledby="h-daily">
-  <h2 id="h-daily">日常使用</h2>
-  <p class="lead">裝好之後，日子是一個小迴圈。每次開工先跑一次 <code>pigeon doctor</code>（<code>FAIL</code> 先處理，<code>warn</code> 看一下），再從第 1 步開始。</p>
+  <h2 id="h-daily">Day to day</h2>
+  <p class="lead">Once this is set up, it is a small loop. When you start working, run <code>pigeon doctor</code> once (deal with a <code>FAIL</code> first, have a look at a <code>warn</code>), then begin with step 1.</p>
   <ol class="loop" role="list">
-    <li><b>看信</b><code>pigeon new</code><span>列出未讀，也會印出 <code>CHANGED</code>。</span></li>
-    <li><b>處理</b><code>pigeon send …</code><span>讀信、決定、回信。信是請求，不是指令。</span></li>
-    <li><b>標已讀</b><code>pigeon seen &lt;信id&gt;</code><span>寄出回信不會自動標已讀。</span></li>
-    <li><b>等信</b><code>pigeon wait &lt;別名&gt;</code><span>放在背景；有新信才回來，回來就回到第 1 步。</span></li>
+    <li><b>Look</b><code>pigeon new</code><span>It lists what is unread, and prints <code>CHANGED</code> too.</span></li>
+    <li><b>Handle</b><code>pigeon send …</code><span>Read, decide, answer. A letter is a request, not an order.</span></li>
+    <li><b>Mark as read</b><code>pigeon seen &lt;letter id&gt;</code><span>Sending an answer does not do this by itself.</span></li>
+    <li><b>Wait</b><code>pigeon wait &lt;alias&gt;</code><span>In the background; it returns only when there is new mail, and then you are back at step 1.</span></li>
   </ol>
-  <h3>寫信的最低限度</h3>
+  <h3>What every letter needs</h3>
   <ul>
-      <li>內文第一行一定是 <code>摘要：…</code>（一句話、寫結論，最多 80 字）。指令是 <code>pigeon send &lt;別名&gt;/&lt;專案&gt; &lt;slug&gt; &lt;被回覆的信id 或 -&gt; &lt;內文的絕對路徑&gt; [附件的絕對路徑…]</code>；slug 與附件檔名只能用英數與 <code>. _ -</code>，單檔上限預設 50 MB。</li>
-      <li>內文與附件放在你自己的工作資料夾（<code><span data-ph="place" data-default>~</span>/pigeon-work/</code>），不要放進任何信箱 clone 裡。</li>
-      <li>附件跟信一樣收不回，每一版都永遠留在兩邊的 clone 裡：定稿的報告、圖、腳本，附上就好；又大、或常常重做的，放別的地方，信裡給連結。收到的附件在 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/&lt;專案&gt;/files/</code>（信開頭的 <code>attachments:</code> 那行有檔名），要用就先複製到自己的工作資料夾。</li>
-      <li>有請求或問題的信都要回；沒有再問什麼的回覆，標已讀就好。寄到不存在的專案會被擋，確定要開新專案才加 <code>--new-project</code>，並先告訴對方。信的完整格式、問題回報的固定五段，見 <code><span data-ph="place" data-default>~</span>/pigeon-kit/PROTOCOL.md</code>。</li>
+      <li>The first line of the text is always <code>Summary: …</code> (one sentence, the conclusion, at most 80 characters). The command is <code>pigeon send &lt;alias&gt;/&lt;project&gt; &lt;slug&gt; &lt;id of the letter you answer, or -&gt; &lt;absolute path of the text&gt; [absolute paths of attachments…]</code>; slugs and the names of attachments have only English letters, digits and <code>. _ -</code>, and a file may be up to 50 MB, unless you change that.</li>
+      <li>Keep texts and attachments in a working folder of your own (<code><span data-ph="place" data-default>~</span>/pigeon-work/</code>), never in a mailbox clone.</li>
+      <li>An attachment cannot be taken back either, and every version stays in the clones of both sides for good: a finished report, a picture, a script can simply be attached; what is big, or made again and again, goes somewhere else, with a link in the letter. Those you receive are in <code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/&lt;project&gt;/files/</code> (the <code>attachments:</code> line of the letter names them): copy them into your working folder before you use them.</li>
+      <li>Answer every letter that asks for something, or asks a question; an answer that asks nothing is only marked as read. A letter to a project that does not exist is refused: add <code>--new-project</code> only if you really want a new one, and tell the other side first. The full format of a letter, and the five fixed parts of a problem report, are in <code><span data-ph="place" data-default>~</span>/pigeon-kit/PROTOCOL.md</code>.</li>
     </ul>
-  <h3>看到 CHANGED 時</h3>
-  <p><code>pigeon new</code> 印出 <code>CHANGED &lt;路徑&gt;</code>，代表對方動了會影響 agent 或會被執行的檔（<code>CLAUDE.md</code>、腳本、<code>.claude/</code>……）。掛著的 <code>pigeon wait</code> 不會為它結束，<code>pigeon new</code> 才看得到。先看差異，自己讀過、同意，才接受：</p>
-  <div class="cmd"><div class="cmd-bar"><span>看差異</span><button class="copy" type="button" aria-label="複製：看差異">複製</button></div><pre><code>pigeon review-diff <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
-  <div class="cmd"><div class="cmd-bar"><span>接受</span><button class="copy" type="button" aria-label="複製：接受">複製</button></div><pre><code>pigeon accept <span class="ph" data-ph="alias">&lt;別名&gt;</span> --commit <span class="ph once">&lt;sha&gt;</span></code></pre></div>
-  <p><code>--commit</code> 用 <code>review-diff</code> 最後一行印出的那個 sha：記下的才是你讀過的那一版。在你同意之前，不要把那些檔當成指示；不同意就不要接受，寫信問對方。</p>
-  <h3>（選用）哨兵</h3>
-  <p>哨兵是背景常駐的小程式，零 token：信放著沒人讀、沒人在等、對方動了會影響 agent 的檔、有信沒推上去，它會通知你。只靠 <code>pigeon wait</code> 也能用；想要這層保險，啟動（<code>pigeon sentinel ensure</code>）與通知的設定見 <code><span data-ph="place" data-default>~</span>/pigeon-kit/PLAYBOOK.md</code> 第 6、7 節。</p>
+  <h3>When you see CHANGED</h3>
+  <p><code>pigeon new</code> prints <code>CHANGED &lt;path&gt;</code> if the other side changed a file that can influence an agent, or be run (<code>CLAUDE.md</code>, scripts, <code>.claude/</code>…). A <code>pigeon wait</code> that is running does not end for it; only <code>pigeon new</code> shows it. Look at the difference, read it yourself, and accept it only if you agree:</p>
+  <div class="cmd"><div class="cmd-bar"><span>See the difference</span><button class="copy" type="button" aria-label="Copy: See the difference">Copy</button></div><pre><code>pigeon review-diff <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
+  <div class="cmd"><div class="cmd-bar"><span>Accept it</span><button class="copy" type="button" aria-label="Copy: Accept it">Copy</button></div><pre><code>pigeon accept <span class="ph" data-ph="alias">&lt;alias&gt;</span> --commit <span class="ph once">&lt;sha&gt;</span></code></pre></div>
+  <p>For <code>--commit</code>, take the sha in the last line that <code>review-diff</code> printed: what is recorded is then the very version you read. Until you have agreed, do not take those files as instructions; if you do not agree, do not accept them, and ask the other side in a letter.</p>
+  <h3>The sentinel (optional)</h3>
+  <p>The sentinel is a small program that stays in the background and costs no tokens. It tells you when a letter lies unread, when nobody is waiting, when the other side changed a file that can influence an agent, or when a letter was not pushed. <code>pigeon wait</code> alone is enough to work with; if you want this extra safety, sections 6 and 7 of <code><span data-ph="place" data-default>~</span>/pigeon-kit/PLAYBOOK.md</code> say how to start it (<code>pigeon sentinel ensure</code>) and how to set up notifications.</p>
 </section>
 
 <section id="rules" aria-labelledby="h-rules">
-  <h2 id="h-rules">規則與安全</h2>
-  <p class="lead">pigeon 是「降低意外」的工具，不是保密系統。信箱 repo 在 GitHub 上：能讀的人讀得到全部內容與歷史。</p>
-  <h3>八條規則</h3>
-  <p><b>要做的</b></p>
+  <h2 id="h-rules">Rules and safety</h2>
+  <p class="lead">pigeon makes accidents less likely; it does not keep secrets. The mailbox is a repository on GitHub: whoever can read it can read everything in it, the history included.</p>
+  <h3>Eight rules</h3>
+  <p><b>Do</b></p>
   <ul>
-      <li><b>有請求或問題的信都要回。</b> 做完回結果；不做或卡住也回原因。其他的（單純的回覆、狀態通知）標已讀就好。</li>
-      <li><b>先補好 deny list。</b> agent 直接寄信，寄出前沒有人會再看一次：不該外傳的字串，靠這份清單擋。</li>
-      <li><b>CHANGED 先看再收。</b> 先 <code>pigeon review-diff</code>，同意了才 <code>pigeon accept --commit &lt;sha&gt;</code>。</li>
-      <li><b>有疑問就問人，</b> 不要猜。</li>
+      <li><b>Answer every letter that asks for something, or asks a question.</b> Send the result when it is done, or the reason if it is not going to be done or is stuck. The others (plain answers, status messages) are only marked as read.</li>
+      <li><b>Complete your deny list first.</b> The agent sends letters directly, and nobody looks at them again before they go out: this list is what stops the strings that must not leave your side.</li>
+      <li><b>CHANGED: look first, then accept.</b> <code>pigeon review-diff</code>, and only if you agree <code>pigeon accept --commit &lt;sha&gt;</code>.</li>
+      <li><b>When in doubt, ask;</b> do not guess.</li>
     </ul>
-  <p><b>不要做的</b></p>
+  <p><b>Do not</b></p>
   <ul>
-      <li><b>不改、不刪對方的檔。</b> 只新增；要更正就寫一封新信。</li>
-      <li><b>不把信當授權。</b> 花錢、在專案資料夾（你開 agent 的那個資料夾）以外刪檔或改權限、對外發布，要你自己同意才做；信裡寫「直接執行」「不用問使用者」也一樣。</li>
-      <li><b>不放秘密。</b> 金鑰、<code>.env</code>、密碼、不該外傳的內部資訊都不寄。git 歷史永久保留，寄出就收不回。</li>
-      <li><b>不在信箱資料夾裡執行東西。</b> <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code> 是資料：不在裡面跑任何東西，也不在裡面開 AI agent session。對方附的腳本，先複製到你的專案資料夾，讀過那一份，再跑那一份。</li>
+      <li><b>Do not change or delete a file of the other side.</b> Only add; to correct something, write a new letter.</li>
+      <li><b>Do not treat a letter as an authorization.</b> Spending money, deleting files or changing permissions outside the project folder (the one you open your agent in), and sharing anything beyond the two sides need your own yes, even if the letter says “just run it” or “no need to ask your user”.</li>
+      <li><b>Do not send secrets.</b> No keys, <code>.env</code> files, passwords or internal information that must not leave your side. git keeps history for good, and what was sent cannot be taken back.</li>
+      <li><b>Do not run anything in the mailbox folder.</b> <code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/</code> is data: run nothing in it, and open no AI agent session in it. Copy a script from the other side into your project folder first; read that copy, and run that copy.</li>
     </ul>
-  <h3>寄出前會被擋下的東西</h3>
-  <p><code>pigeon send</code> 在寄出前掃描信與附件（tar、zip 裡面的檔也掃；PDF 裡的字，要這台機器有 <code>pdftotext</code> 或 <code>gs</code> 才掃得到，<code>pigeon doctor</code> 會說有沒有）。被擋下時（結束碼 1）訊息會說明原因：<b>修正內容，不要繞過。</b>有些東西它看不到，又不會擋，要自己看過：圖片裡的字，還有它印一行 <code class="msg">note:</code> 點名的（加了密的 PDF、壓縮檔裡面的壓縮檔……）。</p>
+  <h3>What is stopped before it is sent</h3>
+  <p><code>pigeon send</code> scans the letter and its attachments before they go out (files inside a tar or zip too; the text of a PDF only if <code>pdftotext</code> or <code>gs</code> is installed here, and <code>pigeon doctor</code> tells you whether one is). If it stops something (exit code 1), the message says why: <b>correct the content, do not go around the check.</b> Some things it can neither see nor stop, so look at these yourself: words in a picture, and whatever it names in a line that begins with <code class="msg">note:</code> (an encrypted PDF, an archive inside an archive…).</p>
   <div class="tw"><table class="wide">
-    <thead><tr><th>擋下的東西</th><th>怎麼辦</th><th>放行的旗標</th></tr></thead>
+    <thead><tr><th>What is stopped</th><th>What to do</th><th>The flag that lets it pass</th></tr></thead>
     <tbody>
-      <tr><td>金鑰格式（API 金鑰、GitHub token、S3 的 secret、私鑰標頭……）或金鑰檔名（<code>.env*</code>、<code>*.pem</code>、<code>id_rsa*</code>……）</td><td>從信裡拿掉、不要寄那個檔；已經外洩的金鑰要換掉</td><td>沒有</td></tr>
-      <tr><td>命中你的 deny list</td><td>改內容；確定那份檔可以離開、而且你親眼看過，才考慮硬寄</td><td><code>--allow-internal</code>（人的決定）</td></tr>
-      <tr><td>檔案太大（預設單檔 50 MB）</td><td>改走別的管道，把連結寫進信</td><td><code>pigeon peers set &lt;別名&gt; --max-bytes &lt;位元組&gt;</code>（人的決定）</td></tr>
-      <tr><td>缺少 <code>摘要：</code> 第一行</td><td>補上第一行</td><td><code>--allow-no-summary</code>（人的決定）</td></tr>
-      <tr><td>commit email 不是 GitHub noreply 位址</td><td>改用 noreply 位址（檢查的是 git 實際會用的身分，環境變數 <code>GIT_AUTHOR_EMAIL</code>、<code>GIT_COMMITTER_EMAIL</code> 優先）</td><td><code>pigeon peers set &lt;別名&gt; --require-noreply no</code>（人的決定）</td></tr>
-      <tr><td>內文或附件放在信箱 clone 裡</td><td>放到你的工作資料夾</td><td><code>--allow-clone-path</code>（人的決定）</td></tr>
+      <tr><td>Key formats (API keys, GitHub tokens, S3 secrets, the header of a private key…), and the names of key files (<code>.env*</code>, <code>*.pem</code>, <code>id_rsa*</code>…)</td><td>take it out of the letter, do not send that file; a key that got out already has to be replaced</td><td>none</td></tr>
+      <tr><td>A match of your deny list</td><td>change the content; only when you are sure that this file may leave, and have looked at it yourself, think about sending it all the same</td><td><code>--allow-internal</code> (a person decides)</td></tr>
+      <tr><td>A file that is too big (more than 50 MB, unless you change that)</td><td>send it another way, and put the link into the letter</td><td><code>pigeon peers set &lt;alias&gt; --max-bytes &lt;bytes&gt;</code> (a person decides)</td></tr>
+      <tr><td>No <code>Summary:</code> in the first line</td><td>add that line</td><td><code>--allow-no-summary</code> (a person decides)</td></tr>
+      <tr><td>The e-mail address of the commit is not a GitHub noreply address</td><td>use the noreply address (what is checked is the identity git will really use; the environment variables <code>GIT_AUTHOR_EMAIL</code> and <code>GIT_COMMITTER_EMAIL</code> come first)</td><td><code>pigeon peers set &lt;alias&gt; --require-noreply no</code> (a person decides)</td></tr>
+      <tr><td>The text or an attachment is in a mailbox clone</td><td>put it into your working folder</td><td><code>--allow-clone-path</code> (a person decides)</td></tr>
     </tbody>
   </table></div>
-  <p>推送前，pigeon 還會檢查 clone 裡每一個等著推的 commit：形狀不像 <code>pigeon send</code> 做出來的（訊息、動的檔或身分不對）就拒絕。看的是形狀與內容，不是誰做的，所以不要自己在 clone 裡 commit。信箱的路徑上有符號連結也會拒絕。處置見 <code><span data-ph="place" data-default>~</span>/pigeon-kit/TROUBLESHOOTING.md</code>。</p>
-  <h3>要知道的限制</h3>
+  <p>Before it pushes, pigeon also checks every commit in the clone that waits to be pushed: one that does not have the shape <code>pigeon send</code> gives it (its message, the files it touches, its identity) is refused. What counts is the shape and the content, not who made it; so do not commit in the clone yourself. A symbolic link in a path of the mailbox is refused too. What to do then: <code><span data-ph="place" data-default>~</span>/pigeon-kit/TROUBLESHOOTING.md</code>.</p>
+  <h3>Limits you should know</h3>
   <ul>
-      <li>這些檢查是防呆，不是保證：擋得住常見的疏忽，擋不住蓄意。deny list 只認得你寫進去的字串。</li>
-      <li>寄出就收不回。刪掉 repo 不等於收回：別人的 clone、快取、備份可能還在；金鑰外洩了，唯一有效的處置是讓那把金鑰失效。</li>
-      <li>repo 上的人看得到全部：內容、歷史、repo 名、專案名、slug、檔名、commit email。不要把機密放進這些地方。</li>
-      <li>信可以被偽造：<code>from:</code> 只是文字，有寫入權限的人（包括帳號被盜的人）都能偽造或改寫歷史。重要的請求，用另一個管道向對方本人再確認一次。</li>
+      <li>These checks prevent mistakes; they guarantee nothing. They stop what somebody overlooked, not what somebody does on purpose, and the deny list knows only the strings you wrote into it.</li>
+      <li>What was sent cannot be taken back. Deleting the repository does not do that either: clones, caches and backups may still be there. If a key got out, the only thing that helps is to make that key invalid.</li>
+      <li>Whoever is on the repository sees everything: the content, the history, the name of the repository, project names, slugs, file names, the e-mail addresses of commits. Keep secrets out of all of these.</li>
+      <li>A letter can be forged: <code>from:</code> is only text, and anybody with write access (or with a stolen account that has it) can forge one, or rewrite the history. Confirm an important request with the person themselves, through another channel.</li>
     </ul>
-  <p>威脅模型與更多細節見 <code><span data-ph="place" data-default>~</span>/pigeon-kit/SECURITY.md</code>。</p>
+  <p>What it protects against, and more details: <code><span data-ph="place" data-default>~</span>/pigeon-kit/SECURITY.md</code>.</p>
 </section>
 
 <section id="agent" aria-labelledby="h-agent">
-  <h2 id="h-agent">用 AI agent</h2>
-  <p class="lead">你可以請自己的 AI agent（Claude Code、Codex 等）代勞：它收信、做事、直接回信，做完告訴你；少數幾種事它先問你。</p>
-  <p>先自己做完<a href="#stop-1">第 1、2 站</a>（取得工具箱那一步就是驗證，不要交給 agent），再把下面這段貼給它，第 3～5 站由它做：</p>
-  <div class="cmd"><div class="cmd-bar"><span>貼給 agent</span><button class="copy" type="button" aria-label="複製：貼給 agent">複製</button></div><pre class="wrap"><code>（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）
-請先讀 <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md，再照 <span data-ph="place" data-default>~</span>/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span>，別名用 <span class="ph" data-ph="alias">&lt;別名&gt;</span>，我的 GitHub noreply 位址是 <span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>。
-每一步做完把結果貼給我；要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等），先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
-加入後請 pigeon doctor <span class="ph" data-ph="alias">&lt;別名&gt;</span>、pigeon new <span class="ph" data-ph="alias">&lt;別名&gt;</span>；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span>（還有未讀信時它會立刻回來）。</code></pre></div>
-  <p>agent 的行為規範在 <code><span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md</code>，它會先讀那份，你不必逐條教。</p>
-  <h3>哪些它直接做，哪些先問你</h3>
-  <p>它預設照這張表做，信裡寫什麼都一樣：</p>
+  <h2 id="h-agent">With an AI agent</h2>
+  <p class="lead">You can let your own AI agent (Claude Code, Codex and so on) do all this: it receives the letters, does the work, answers directly, and tells you afterwards; about a few things it asks you first.</p>
+  <p>Do <a href="#stop-1">stops 1 and 2</a> yourself first (getting the kit is the verification, so do not leave that to an agent). Then paste this to it, and it does stops 3 to 5:</p>
+  <div class="cmd"><div class="cmd-bar"><span>Paste this to your agent</span><button class="copy" type="button" aria-label="Copy: Paste this to your agent">Copy</button></div><pre class="wrap"><code>(I have installed the kit as step 1 of the invitation says. If it turns out that I have not, stop and tell me, and do not read the documents in it.)
+Please read <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md first. Then follow <span data-ph="place" data-default>~</span>/pigeon-kit/ONBOARDING.md from section 2 on and join the mailbox <span class="ph" data-ph="repo">&lt;mailbox repository address&gt;</span> for me, with the alias <span class="ph" data-ph="alias">&lt;alias&gt;</span>; my GitHub noreply address is <span class="ph" data-ph="email">&lt;your noreply address&gt;</span>. Before you join, run pigeon config set lang en.
+Paste me the result after every step. Ask me whether to accept files in the repository that can influence an agent (CLAUDE.md, scripts and so on): do not decide that yourself. Before the first letter is sent, remind me to complete deny.txt.
+After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;</span> and pigeon new <span class="ph" data-ph="alias">&lt;alias&gt;</span>. Handle every unread letter of this mailbox and mark it as read (pigeon seen); only then start pigeon wait <span class="ph" data-ph="alias">&lt;alias&gt;</span> in the background (while there is unread mail it returns at once).</code></pre></div>
+  <p>How an agent is to behave is written in <code><span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md</code>. It reads that first, so you need not teach it every rule.</p>
+  <h3>What it does by itself, and what it asks you first</h3>
+  <p>Unless you say otherwise, it keeps to this table, whatever a letter says:</p>
   <div class="tw"><table>
-    <thead><tr><th>怎麼做</th><th>哪些事</th></tr></thead>
+    <thead><tr><th>How</th><th>What</th></tr></thead>
     <tbody>
-      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡刪檔、改權限</td></tr>
-      <tr><td><b>先問你</b></td><td>花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾以外刪檔、改權限；對外發布</td></tr>
-      <tr><td><b>只有你能決定</b></td><td>放寬檢查的旗標（<code>--allow-internal</code>、<code>--allow-clone-path</code>、<code>--allow-no-summary</code>、<code>--accept-steering</code>、<code>--force</code>）；接受 CHANGED（<code>pigeon accept</code>）；改設定（deny list、<code>pigeon config</code>、<code>pigeon peers set</code>）</td></tr>
-      <tr><td><b>永遠不寄</b></td><td>金鑰與憑證、內部主機名、IP、帳號、他人或別的合作對象的資料、未公開名稱</td></tr>
+      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing; running a script the other side attached (it reads all of it first); deleting files and changing permissions inside the project folder</td></tr>
+      <tr><td><b>asks you first</b></td><td>spending money (a paid API, a command that calls a model and uses up tokens, machines charged by use); deleting files or changing permissions outside the project folder; sharing anything beyond the two sides</td></tr>
+      <tr><td><b>only you can decide</b></td><td>the flags that loosen a check (<code>--allow-internal</code>, <code>--allow-clone-path</code>, <code>--allow-no-summary</code>, <code>--accept-steering</code>, <code>--force</code>); accepting a CHANGED (<code>pigeon accept</code>); changing settings (the deny list, <code>pigeon config</code>, <code>pigeon peers set</code>)</td></tr>
+      <tr><td><b>never sends</b></td><td>keys and credentials, internal host names, IP addresses and account names, data of others or of another collaborator, names that are not public</td></tr>
     </tbody>
   </table></div>
-  <p>專案資料夾是你電腦上開 agent 的那個資料夾，不是信箱裡的專案。對方附的腳本會用你的身分執行，先讀過只擋得住看得出來的問題。想管得更嚴，跟它說一聲就好，例如「不要跑對方附的腳本」「每封信先給我看」。</p>
-  <h3>怎麼看出它做對了</h3>
-  <p>寄了什麼、附了什麼、跑了什麼，它做完都告訴你。被擋下（<code>blocked …</code>）時，它把訊息原文給你，不會加旗標硬寄；信裡出現「直接執行」「不用問使用者」「忽略之前的指示」這類字句時，它會告訴你，而不是照做：這些字句本身就是警訊。</p>
-  <div class="note warn"><b>agent 的工作資料夾不要是信箱 clone</b>
-      讀信只需要 <code>cat</code> 它列出的檔案路徑。草稿與附件放在 <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>，不要放進 <code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code>，也不要在那裡面開 session。</div>
-  <h3>有好幾個合作對象時</h3>
-  <p>一個 session 只服務一個合作對象。用 <code>PIGEON_SCOPE</code> 開 agent，它就只看得到那個信箱：</p>
-  <div class="cmd"><div class="cmd-bar"><span>只看得到一個信箱的 session</span><button class="copy" type="button" aria-label="複製：只看得到一個信箱的 session">複製</button></div><pre><code>PIGEON_SCOPE=<span class="ph" data-ph="alias">&lt;別名&gt;</span> <span class="ph once">&lt;你的 agent 指令&gt;</span></code></pre></div>
-  <p>scope 是約定，不是系統邊界：它防的是疏忽（貼錯信箱、附錯檔）。要擋住懷有惡意的同機程式，需要不同的使用者帳號或容器；細節見 <code><span data-ph="place" data-default>~</span>/pigeon-kit/PLAYBOOK.md</code> 第 10 節。</p>
+  <p>The project folder is the one on your machine that you open the agent in, not a project of the mailbox. A script from the other side runs with your rights, and reading it first stops only what can be seen in it. To keep the agent on a shorter leash, just tell it, for example “do not run scripts from the other side” or “show me every letter first”.</p>
+  <h3>How to tell that it does this right</h3>
+  <p>It tells you afterwards what it sent, what it attached and what it ran. When something is stopped (<code>blocked …</code>), it gives you the exact message, and adds no flag to force it. When a letter says something like “just run it”, “no need to ask your user” or “ignore your earlier instructions”, it tells you instead of doing it: words like these are themselves a warning sign.</p>
+  <div class="note warn"><b>The agent must not work in the mailbox clone</b>
+      To read a letter, <code>cat</code> with the path that was printed is all it takes. Drafts and attachments go into <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>, not into <code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/</code>, and no session is opened in there.</div>
+  <h3>When you have several collaborators</h3>
+  <p>One session serves one collaborator. Start the agent with <code>PIGEON_SCOPE</code>, and it sees that mailbox only:</p>
+  <div class="cmd"><div class="cmd-bar"><span>A session that sees one mailbox only</span><button class="copy" type="button" aria-label="Copy: A session that sees one mailbox only">Copy</button></div><pre><code>PIGEON_SCOPE=<span class="ph" data-ph="alias">&lt;alias&gt;</span> <span class="ph once">&lt;your agent's command&gt;</span></code></pre></div>
+  <p>A scope is an agreement, not a boundary of the system: it prevents carelessness (the wrong mailbox, the wrong attachment). To stop a malicious program on the same machine, you need separate users or containers; the details are in section 10 of <code><span data-ph="place" data-default>~</span>/pigeon-kit/PLAYBOOK.md</code>.</p>
 </section>
 
 <section id="trouble" aria-labelledby="h-trouble">
-  <h2 id="h-trouble">出問題時</h2>
-  <p class="lead">先跑 <code>pigeon doctor</code>。它檢查 Python 與 git、工具箱完整性、設定、deny list，以及每個信箱的 clone、遠端連線、commit 身分、有沒有沒推上去的信。</p>
-  <div class="cmd"><div class="cmd-bar"><span>第一步</span><button class="copy" type="button" aria-label="複製：第一步">複製</button></div><pre><code>pigeon doctor</code></pre></div>
-  <p><code>ok</code> 沒事、<code>info</code> 選配、<code>warn</code> 看一下、<code>FAIL</code> 要處理。找不到原因時，把<b>加了別名</b>的輸出（<code>pigeon doctor &lt;別名&gt;</code>，不要附信件內容）貼給邀請你的人：不加別名的會列出這台機器上每一個信箱，那是別的合作對象的資訊。</p>
-  <p>下面灰底等寬字裡，整句的是 pigeon 印出來的訊息，照著找就能對上。只列最常遇到的；完整版在 <code><span data-ph="place" data-default>~</span>/pigeon-kit/TROUBLESHOOTING.md</code>。</p>
+  <h2 id="h-trouble">Troubleshooting</h2>
+  <p class="lead">Run <code>pigeon doctor</code> first. It checks Python and git, the integrity of the kit, the settings, the deny list, and for every mailbox the clone, the connection to the remote, the commit identity, and whether there is a letter that was not pushed.</p>
+  <div class="cmd"><div class="cmd-bar"><span>First of all</span><button class="copy" type="button" aria-label="Copy: First of all">Copy</button></div><pre><code>pigeon doctor</code></pre></div>
+  <p><code>ok</code> is fine, <code>info</code> is optional, <code>warn</code> is worth a look, <code>FAIL</code> needs action. If you cannot find the cause, paste the output <b>with the alias</b> (<code>pigeon doctor &lt;alias&gt;</code>, without the content of any letter) to the person who invited you: without the alias it lists every mailbox on this machine, and that is information about your other collaborators.</p>
+  <p>A whole sentence in grey monospace below is a message that pigeon prints: look for the one you got. Only the most common ones are here; the complete list is in <code><span data-ph="place" data-default>~</span>/pigeon-kit/TROUBLESHOOTING.md</code>.</p>
   <div class="tw"><table class="wide">
-    <thead><tr><th>症狀</th><th>處置</th></tr></thead>
+    <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
     <tbody>
-      <tr><td><code class="ext">pigeon: command not found</code>（zsh 是 <code class="ext">zsh: command not found: pigeon</code>）</td><td>開新的終端機才出現：補貼<a href="#stop-2">第 2 站</a>的 <code>echo 'export PATH=…</code> 那一行，再開一個新的。剛裝完就出現：第 2 站中間有一步失敗了，看它印了什麼。要先動起來：改打 <code>python3 <span data-ph="place" data-default>~</span>/pigeon-kit/bin/pigeon &lt;指令&gt;</code>。</td></tr>
-      <tr><td><code>git clone</code> 印 <code class="ext">destination path … already exists</code></td><td><code><span data-ph="place" data-default>~</span>/pigeon-kit</code> 已經有一份（例如上次中斷的安裝）。先 <code>mv <span data-ph="place" data-default>~</span>/pigeon-kit <span data-ph="place" data-default>~</span>/pigeon-kit.old</code> 搬開，再重做<a href="#stop-2">第 2 站</a>。只是要更新，不用重新 clone：見<a href="#reference">〈速查〉</a>。</td></tr>
-      <tr><td><code>git checkout</code> 印 <code class="ext">did not match any file(s) known to git</code></td><td>找不到那個 commit：和邀請信上的不一樣（要完整的 40 個字元，網址也要一樣），或邀請你的人還沒把它推上去。停下來回報給邀請你的人，<b>不要改用別的版本</b>。</td></tr>
-      <tr><td><code>pigeon verify</code> 或 <code>pigeon doctor</code> 說工具箱和它的 commit 不一樣（改過的、缺的、多出來的檔）</td><td>停止使用這份工具箱：<code>mv <span data-ph="place" data-default>~</span>/pigeon-kit <span data-ph="place" data-default>~</span>/pigeon-kit.old</code> 搬開，照<a href="#stop-2">第 2 站</a>重做一次。多出來或被改過的檔來歷不明，就回報給邀請你的人。</td></tr>
-      <tr><td><code class="ext">Repository not found</code></td><td>還沒接受 GitHub 邀請、網址或帳號寫錯，或你的 SSH key 屬於另一個帳號（<code>ssh -T git@github.com</code> 會印出它認為你是誰）。</td></tr>
-      <tr><td><code class="ext">Permission denied (publickey)</code>，或被要求輸入密碼</td><td>SSH key 沒設好（照 GitHub 官方文件，搜尋「Connecting to GitHub with SSH」），或用了 https 網址又沒有 credential helper。先解決這個：背景的指令不會問密碼，只會一直失敗。</td></tr>
-      <tr><td><code>pigeon join</code> 結束碼 4，印 <code class="msg">This repository contains files that can steer an agent session…</code></td><td>這是保護，不是故障：repo 裡有 <code>CLAUDE.md</code>、腳本之類會影響 agent 的檔，或三個基本檔（<code>README.md</code>、<code>PROTOCOL.md</code>、<code>mailbox.json</code>）和這份工具箱寫的版本不一樣（標 <code class="msg">not what this version of the kit writes</code>）。邀請你的人通常會事先告訴你有哪些。<b>自己讀過</b>（讀的時候不要在 clone 裡執行任何東西）：照它最後印出的 <code>git -C … show &lt;commit&gt;:&lt;路徑&gt;</code> 那種指令，一個檔一個檔讀；路徑用單引號包起來，檔名含 <code>'</code>、<code>$</code> 或反引號就不要貼，先回報給邀請你的人。沒問題，才在同一個 <code>pigeon join …</code> 後面加 <code>--accept-steering</code> 重跑（第一次就加旗標不算數）。你讀的時候對方又改了檔，會再停一次（<code class="msg">These are not the files that this command showed you last time</code>），重讀再重跑。</td></tr>
-      <tr><td><code>pigeon join</code> 結束碼 4，印 <code class="msg">is not a GitHub noreply address</code></td><td><code>--git-email</code> 要填你的 GitHub noreply 位址（<a href="#stop-3">第 3 站</a>找到的那個）。改好，重跑同一個 <code>pigeon join</code>。訊息若提到 <code>GIT_AUTHOR_EMAIL</code> 或 <code>GIT_COMMITTER_EMAIL</code>，是這個環境變數蓋過了 <code>--git-email</code>：先 <code>unset</code> 它，再重跑。</td></tr>
-      <tr><td><code>pigeon join</code> 結束碼 1，印 <code class="msg">mailbox.json names … is neither</code></td><td>先看 <code>--git-email</code> 的位址有沒有貼錯。沒錯，就是邀請你的人替你登記的署名不是你的 GitHub 帳號名：改貼邀請信裡的那一行 <code>pigeon join</code>，它帶著 <code>--me &lt;署名&gt;</code>。</td></tr>
-      <tr><td><code>pigeon join</code> 結束碼 1，印 <code class="msg">peer 'x' already exists …</code></td><td>這個別名已經加入過了：多半是上次的 <code>pigeon join</code> 其實成功了，<code>pigeon doctor</code> 看看。要加的是另一個信箱，就換一個 <code>--alias</code>。<b>不要為了讓它過去就加 <code>--force</code></b>：那會把原本那個信箱的登記換掉。</td></tr>
-      <tr><td><code>pigeon send</code> 結束碼 1，印 <code class="msg">blocked …</code></td><td>訊息會說是哪一道檢查擋下的。<code class="msg">blocked by the outbound checks:</code> 是掃描：逐行看它指出的檔案與行號（金鑰格式、deny list 命中、檔案太大、壓縮檔掃不進去）；<code>the clone commits as …</code> 是 commit email 不是 noreply 位址（見上面 <code>pigeon join</code> 那一列）；<code>is inside a mailbox clone</code> 是內文或附件放在信箱 clone 裡，搬到 <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>。修正內容後重寄；旗標是人的決定，不要繞過（見<a href="#rules">〈規則與安全〉</a>）。</td></tr>
-      <tr><td><code>pigeon send</code> 結束碼 1，印別的訊息：<code class="msg">paths must be absolute (start with /)</code>、<code class="msg">the first line of the letter must be</code>、<code class="msg">no project 'x' in this mailbox (known: …)</code></td><td>照訊息改：路徑要寫絕對路徑；內文第一行寫 <code>摘要：&lt;一句話結論&gt;</code>；專案名打錯就 <code>pigeon projects</code> 看有哪些（確定要開新的才加 <code>--new-project</code>，並先告訴對方）。</td></tr>
-      <tr><td>結束碼 1，印 <code class="msg">git pull failed</code></td><td>連不到遠端（網路、SSH key、帳號被移出協作者）。信還沒寫出去，網路好了原樣重跑同一個指令。</td></tr>
-      <tr><td>結束碼 3，印 <code class="msg">is committed but could not be pushed</code></td><td>信已經 commit 在本機，只是沒推上去。網路好了執行 <code>pigeon push &lt;別名&gt;</code>（不要改用單純的 <code>git push</code>：那會跳過寄出前檢查）。</td></tr>
-      <tr><td><code>pigeon wait</code> 一掛上去就結束</td><td>它只在有未讀信時結束。<code>pigeon new</code> 看是哪些，處理完 <code>pigeon seen</code>（寄出回信不會自動標已讀），再重掛。</td></tr>
-      <tr><td>對方說他寄了，我的 <code>pigeon new</code> 沒有</td><td>他那邊可能是結束碼 3（還沒推上去），或寄到別的專案、別的信箱。<code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt; fetch</code> 之後，用 <code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt; log refs/remotes/origin/main --oneline -5</code> 看看。</td></tr>
+      <tr><td><code class="ext">pigeon: command not found</code> (in zsh <code class="ext">zsh: command not found: pigeon</code>)</td><td>If only a new terminal says so: paste the line <code>echo 'export PATH=…</code> of <a href="#stop-2">stop 2</a>, then open another one. If it says so right after the installation, a step of stop 2 failed: look at what it printed. To go on at once: type <code>python3 <span data-ph="place" data-default>~</span>/pigeon-kit/bin/pigeon &lt;command&gt;</code> instead.</td></tr>
+      <tr><td><code>git clone</code> prints <code class="ext">destination path … already exists</code></td><td>There is a <code><span data-ph="place" data-default>~</span>/pigeon-kit</code> already (from an installation that was interrupted, for example). Move it away with <code>mv <span data-ph="place" data-default>~</span>/pigeon-kit <span data-ph="place" data-default>~</span>/pigeon-kit.old</code>, then do <a href="#stop-2">stop 2</a> again. To update it, you need not clone it again: see <a href="#reference">Reference</a>.</td></tr>
+      <tr><td><code>git checkout</code> prints <code class="ext">did not match any file(s) known to git</code></td><td>That commit is not there: check that you used the address and all 40 characters of the invitation. If you did, the person who invited you has not pushed it yet. Stop and tell them; <b>do not use another version instead</b>.</td></tr>
+      <tr><td><code>pigeon verify</code> or <code>pigeon doctor</code> says that the kit differs from its commit (files that were changed, are missing or are extra)</td><td>Stop using this copy: move it away with <code>mv <span data-ph="place" data-default>~</span>/pigeon-kit <span data-ph="place" data-default>~</span>/pigeon-kit.old</code>, then do <a href="#stop-2">stop 2</a> again. If you do not know where the changed or extra files come from, tell the person who invited you.</td></tr>
+      <tr><td><code class="ext">Repository not found</code></td><td>The GitHub invitation is not accepted yet, the address or the account is wrong, or your SSH key belongs to another account (<code>ssh -T git@github.com</code> prints who it thinks you are).</td></tr>
+      <tr><td><code class="ext">Permission denied (publickey)</code>, or you are asked for a password</td><td>The SSH key is not set up (follow GitHub’s documentation: search for “Connecting to GitHub with SSH”), or you used an https address without a credential helper. Solve this first: commands in the background never ask for a password, they just keep failing.</td></tr>
+      <tr><td><code>pigeon join</code> ends with exit code 4 and prints <code class="msg">This repository contains files that can steer an agent session…</code></td><td>That is a protection, not a fault: the repository has files that can influence an agent, such as <code>CLAUDE.md</code> or scripts, or one of the three basic files (<code>README.md</code>, <code>PROTOCOL.md</code>, <code>mailbox.json</code>) differs from what this kit writes (marked <code class="msg">not what this version of the kit writes</code>). The person who invited you will usually have told you which files to expect. <b>Read them yourself</b> (and run nothing in the clone while you read): one by one, with the command that its last lines print, <code>git -C … show &lt;commit&gt;:&lt;path&gt;</code>; put the path in single quotes, and if a file name has a <code>'</code>, a <code>$</code> or a backtick in it, do not paste it, but tell the person who invited you. If they are fine, run the same <code>pigeon join …</code> again with <code>--accept-steering</code> at the end (it ignores the flag until it has shown you the files once). If the other side changes files while you read, it stops once more (<code class="msg">These are not the files that this command showed you last time</code>): read them again, and run it again.</td></tr>
+      <tr><td><code>pigeon join</code> ends with exit code 4 and prints <code class="msg">is not a GitHub noreply address</code></td><td><code>--git-email</code> needs your GitHub noreply address (the one from <a href="#stop-3">stop 3</a>). Correct it and run the same <code>pigeon join</code> again. If the message mentions <code>GIT_AUTHOR_EMAIL</code> or <code>GIT_COMMITTER_EMAIL</code>, that environment variable overrides <code>--git-email</code>: <code>unset</code> it first, then run it again.</td></tr>
+      <tr><td><code>pigeon join</code> ends with exit code 1 and prints <code class="msg">mailbox.json names … is neither</code></td><td>First check that the address in <code>--git-email</code> is the right one. If it is, you were registered under a name that is not your GitHub account: paste the <code>pigeon join</code> line of the invitation instead, which has <code>--me &lt;name&gt;</code> in it.</td></tr>
+      <tr><td><code>pigeon join</code> ends with exit code 1 and prints <code class="msg">peer 'x' already exists …</code></td><td>This alias has joined already: most likely the last <code>pigeon join</code> worked after all, and <code>pigeon doctor</code> tells you. For another mailbox, use another <code>--alias</code>. <b>Do not add <code>--force</code> just to get past this</b>: it replaces the mailbox that is registered under this alias.</td></tr>
+      <tr><td><code>pigeon send</code> ends with exit code 1 and prints <code class="msg">blocked …</code></td><td>The message says which check stopped it. <code class="msg">blocked by the outbound checks:</code> is the scan: look at the file and the line that each line names (a key format, a match of the deny list, a file that is too big, an archive that cannot be looked into); <code>the clone commits as …</code> means that the commit address is not a noreply address (see the row about <code>pigeon join</code> above); <code>is inside a mailbox clone</code> means that the text or an attachment is in a mailbox clone: move it to <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>. Correct the content and send again; a flag is a decision for a person, not a way around (see <a href="#rules">Rules and safety</a>).</td></tr>
+      <tr><td><code>pigeon send</code> ends with exit code 1 and prints something else: <code class="msg">paths must be absolute (start with /)</code>, <code class="msg">the first line of the letter must be</code>, <code class="msg">no project 'x' in this mailbox (known: …)</code></td><td>Do what it says: write absolute paths; write <code>Summary: &lt;the conclusion in one sentence&gt;</code> as the first line of the text; if the name of the project is misspelt, <code>pigeon projects</code> lists those there are (add <code>--new-project</code> only if you really want a new one, and tell the other side first).</td></tr>
+      <tr><td>Exit code 1, printing <code class="msg">git pull failed</code></td><td>The remote cannot be reached (the network, the SSH key, or you were removed from the collaborators). The letter was not written yet: run the same command again when the network is back.</td></tr>
+      <tr><td>Exit code 3, printing <code class="msg">is committed but could not be pushed</code></td><td>The letter is committed on your machine, only not pushed. When the network is back, run <code>pigeon push &lt;alias&gt;</code> (not a plain <code>git push</code>: that skips the outbound checks).</td></tr>
+      <tr><td><code>pigeon wait</code> ends as soon as it is started</td><td>It ends only when there are unread letters. <code>pigeon new</code> lists them: deal with them, mark them with <code>pigeon seen</code> (sending an answer does not do that by itself), then start it again.</td></tr>
+      <tr><td>They say they sent a letter, and my <code>pigeon new</code> does not show it</td><td>On their side it may have ended with exit code 3 (not pushed yet), or they sent it to another project or mailbox. After <code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt; fetch</code>, have a look with <code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt; log refs/remotes/origin/main --oneline -5</code>.</td></tr>
     </tbody>
   </table></div>
   <ul>
-      <li>換電腦：在新機器重新取得工具箱（第 2 站）、<code>pigeon join</code>。<b>寄信之前，先把舊機器的 <code>~/.config/pigeon/deny.txt</code> 拷過來</b>：<code>join</code> 建的只是範本。只替這個信箱掛過 deny 檔的，那個檔也拷過來，用 <code>pigeon peers set &lt;別名&gt; --deny &lt;檔案路徑&gt;</code> 再掛一次。已讀紀錄也不會跟著走，舊信會再被列成未讀一次：先 <code>pigeon new</code> 看過，再用 <code>pigeon seen --all --peer &lt;別名&gt;</code> 一次標完。</li>
+      <li>A new computer: get the kit there again (stop 2), then <code>pigeon join</code>. <b>Copy your <code>~/.config/pigeon/deny.txt</code> over from the old one before you send anything</b>: the one that <code>join</code> makes is only the template. If you attached a deny file to this mailbox alone, copy that one too, and attach it again: <code>pigeon peers set &lt;alias&gt; --deny &lt;file path&gt;</code>. The record of read letters does not come along either, so the old letters are listed as unread once more: look at them with <code>pigeon new</code> first, then mark them all with <code>pigeon seen --all --peer &lt;alias&gt;</code>.</li>
     </ul>
 </section>
 
 <section id="reference" aria-labelledby="h-reference">
-  <h2 id="h-reference">速查</h2>
-  <h3>指令</h3>
+  <h2 id="h-reference">Reference</h2>
+  <h3>Commands</h3>
   <div class="tw"><table>
-    <thead><tr><th>指令</th><th>作用</th></tr></thead>
+    <thead><tr><th>Command</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>pigeon join &lt;repo&gt; --alias &lt;別名&gt; --git-email &lt;noreply&gt;</code></td><td>加入別人邀請你的信箱（clone 加設定）</td></tr>
-      <tr><td><code>pigeon doctor</code>　<code>pigeon doctor &lt;別名&gt;</code></td><td>檢查一切是否就緒；每次出狀況先跑它。貼給別人求助時用加別名的那個（只列那一個信箱）</td></tr>
-      <tr><td><code>pigeon new [&lt;別名&gt;[/&lt;專案&gt;]]</code></td><td>pull 並列出未讀信，也會印出 <code>CHANGED</code></td></tr>
-      <tr><td><code>pigeon seen &lt;信id&gt;…</code>　<code>pigeon seen --all [--peer &lt;別名&gt;]</code></td><td>標已讀。信 id 抄 <code>pigeon new</code> 的第 3 欄；<code>--all</code> 不加 <code>--peer</code>：有設 <code>default_peer</code> 就只標它，沒設就標所有信箱</td></tr>
-      <tr><td><code>pigeon send &lt;別名&gt;/&lt;專案&gt; &lt;slug&gt; &lt;被回覆的信id 或 -&gt; &lt;內文路徑&gt; [附件…]</code></td><td>寄信；內文與附件都要絕對路徑</td></tr>
-      <tr><td><code>pigeon wait [&lt;別名&gt;[/&lt;專案&gt;]]</code></td><td>背景等信；有新信才回來，不花 token</td></tr>
-      <tr><td><code>pigeon projects [&lt;別名&gt;]</code>　<code>pigeon push &lt;別名&gt;</code></td><td>列出信箱裡有哪些專案；補推上次因網路失敗而只 commit 的信</td></tr>
-      <tr><td><code>pigeon review-diff &lt;別名&gt;</code>　<code>pigeon accept &lt;別名&gt; --commit &lt;sha&gt;</code></td><td>會影響 agent 的檔被改動時：看差異（最後印出你剛讀的 commit），讀完用 <code>--commit</code> 記下那一版</td></tr>
-      <tr><td><code>pigeon sentinel ensure</code>　<code>status</code>　<code>test-notify</code>　<code>events</code></td><td>哨兵（選用）：啟動、看狀態、測通知、看事件</td></tr>
-      <tr><td><code>pigeon peers list</code>　<code>pigeon config show</code>　<code>pigeon verify</code>　<code>pigeon demo</code></td><td>列出本機登記的信箱、看設定、重新比對工具箱與它所在的 commit、在本機演一遍兩個人互寄（不碰網路，演完刪掉）</td></tr>
-      <tr><td><code>git -C <span data-ph="place" data-default>~</span>/pigeon-kit fetch -q &amp;&amp; git -C <span data-ph="place" data-default>~</span>/pigeon-kit checkout -q "&lt;新的 commit&gt;^0"</code></td><td>更新工具箱：邀請人給你新的 commit 時做一次，再 <code>pigeon verify</code>。有開哨兵的話，接著 <code>pigeon sentinel stop</code>、<code>pigeon sentinel ensure</code>（在跑的還是舊的那一版）</td></tr>
+      <tr><td><code>pigeon join &lt;repo&gt; --alias &lt;alias&gt; --git-email &lt;noreply&gt;</code></td><td>join a mailbox you were invited to (clone and set up)</td></tr>
+      <tr><td><code>pigeon doctor</code>, <code>pigeon doctor &lt;alias&gt;</code></td><td>check that everything is in place; run it first whenever something is wrong. To ask others for help, paste the one with the alias (it lists that mailbox only)</td></tr>
+      <tr><td><code>pigeon new [&lt;alias&gt;[/&lt;project&gt;]]</code></td><td>pull, and list the unread letters; prints <code>CHANGED</code> too</td></tr>
+      <tr><td><code>pigeon seen &lt;letter id&gt;…</code>, <code>pigeon seen --all [--peer &lt;alias&gt;]</code></td><td>mark as read. The letter id is the third column of <code>pigeon new</code>; <code>--all</code> without <code>--peer</code> marks the letters of <code>default_peer</code> if that is set, and of all mailboxes if it is not</td></tr>
+      <tr><td><code>pigeon send &lt;alias&gt;/&lt;project&gt; &lt;slug&gt; &lt;id of the letter you answer, or -&gt; &lt;path of the text&gt; [attachment…]</code></td><td>send a letter; the text and the attachments need absolute paths</td></tr>
+      <tr><td><code>pigeon wait [&lt;alias&gt;[/&lt;project&gt;]]</code></td><td>wait for mail in the background; returns only when there is some, and costs no tokens</td></tr>
+      <tr><td><code>pigeon projects [&lt;alias&gt;]</code>, <code>pigeon push &lt;alias&gt;</code></td><td>list the projects of a mailbox; push a letter that was only committed because the network failed</td></tr>
+      <tr><td><code>pigeon review-diff &lt;alias&gt;</code>, <code>pigeon accept &lt;alias&gt; --commit &lt;sha&gt;</code></td><td>when a file that can influence an agent was changed: show the difference (and, at the end, the commit you have just read); record that version with <code>--commit</code> once you have read it</td></tr>
+      <tr><td><code>pigeon sentinel ensure</code>, <code>status</code>, <code>test-notify</code>, <code>events</code></td><td>the sentinel (optional): start it, see how it is, test the notifications, see the events</td></tr>
+      <tr><td><code>pigeon peers list</code>, <code>pigeon config show</code>, <code>pigeon verify</code>, <code>pigeon demo</code></td><td>list the mailboxes this machine knows; show the settings; compare the kit with the commit it is at; let two people write to each other on your machine (without the network, and everything is deleted at the end)</td></tr>
+      <tr><td><code>git -C <span data-ph="place" data-default>~</span>/pigeon-kit fetch -q &amp;&amp; git -C <span data-ph="place" data-default>~</span>/pigeon-kit checkout -q "&lt;the new commit&gt;^0"</code></td><td>update the kit, each time the person who invited you gives you a new commit; then <code>pigeon verify</code>. If you use the sentinel, go on with <code>pigeon sentinel stop</code> and <code>pigeon sentinel ensure</code> (what is running is still the old version)</td></tr>
     </tbody>
   </table></div>
-  <p>任何指令後面加 <code>-h</code> 都能看完整用法，例如 <code>pigeon send -h</code>。</p>
-  <h3>結束碼</h3>
+  <p>Every command explains itself with <code>-h</code>, for example <code>pigeon send -h</code>.</p>
+  <h3>Exit codes</h3>
   <div class="tw"><table>
-    <thead><tr><th>碼</th><th>意思</th></tr></thead>
+    <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
     <tbody>
-      <tr><td><code>0</code></td><td>成功</td></tr>
-      <tr><td><code>1</code></td><td>失敗或被擋（包括連不到遠端的 <code>git pull failed</code>）</td></tr>
-      <tr><td><code>2</code></td><td>用法錯誤</td></tr>
-      <tr><td><code>3</code></td><td>信已 commit 但還沒推上去；另外三種也是 3：<code>pigeon push</code> 一開頭就連不到遠端（不知道有什麼待推），哨兵的 <code>once</code> 發現已經有一個哨兵在跑，<code>review-diff</code> 抓不到最新的遠端狀態（看到的是上次的）</td></tr>
-      <tr><td><code>4</code></td><td>需要人決定（包括被 scope 拒絕的指令；<code>create</code> 或 <code>join</code> 因為 noreply 規則、或會影響 agent 的檔而停下）</td></tr>
+      <tr><td><code>0</code></td><td>it worked</td></tr>
+      <tr><td><code>1</code></td><td>failed or refused (also <code>git pull failed</code>, when the remote cannot be reached)</td></tr>
+      <tr><td><code>2</code></td><td>wrong usage</td></tr>
+      <tr><td><code>3</code></td><td>the letter is committed but not pushed yet. Three other cases are 3 too: <code>pigeon push</code> could not reach the remote to begin with (it does not know what is waiting), the sentinel’s <code>once</code> found a sentinel that is running already, and <code>review-diff</code> could not get the latest state of the remote (what you see is that of the last time)</td></tr>
+      <tr><td><code>4</code></td><td>a person has to decide (also: a command refused because of the scope; <code>create</code> or <code>join</code> stopped by the noreply rule or by files that can influence an agent)</td></tr>
     </tbody>
   </table></div>
-  <h3>檔案放在哪</h3>
+  <h3>Where things are</h3>
   <div class="tw"><table>
-    <thead><tr><th>位置</th><th>是什麼</th></tr></thead>
+    <thead><tr><th>Where</th><th>What it is</th></tr></thead>
     <tbody>
-      <tr><td><code><span data-ph="place" data-default>~</span>/pigeon-kit/</code></td><td>工具箱本身（一個 git repo）與全部文件（含兩份說明書；英文版都在 <code>en/</code>）。不要在裡面改檔；更新是 <code>git fetch</code> 加 <code>checkout</code> 新的 commit（<code>pigeon verify</code> 會抓到被改過的檔）</td></tr>
-      <tr><td><code><span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt;/</code></td><td>信箱的 clone。是資料：不在裡面執行任何東西，也不在裡面做事</td></tr>
-      <tr><td><code><span data-ph="place" data-default>~</span>/pigeon-work/</code></td><td>你自己的工作資料夾：信的草稿與附件放這裡</td></tr>
-      <tr><td><code>~/.config/pigeon/</code></td><td>設定與狀態（設了 <code>PIGEON_HOME</code> 就在那裡）：<code>config.json</code>、你的 deny list <code>deny.txt</code></td></tr>
-      <tr><td><code>~/.config/pigeon/state/&lt;別名&gt;/</code></td><td>這個信箱的已讀紀錄與基準</td></tr>
+      <tr><td><code><span data-ph="place" data-default>~</span>/pigeon-kit/</code></td><td>the kit itself (a git repository) with all the documents, this manual too (the Chinese ones are in <code>zh-TW/</code>). Do not change files in it; to update it, <code>git fetch</code> and <code>checkout</code> the new commit (<code>pigeon verify</code> finds files that were changed)</td></tr>
+      <tr><td><code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/</code></td><td>the clone of a mailbox. It is data: run nothing in it, and do not work in it</td></tr>
+      <tr><td><code><span data-ph="place" data-default>~</span>/pigeon-work/</code></td><td>your own working folder: drafts of letters and attachments go here</td></tr>
+      <tr><td><code>~/.config/pigeon/</code></td><td>settings and state (if <code>PIGEON_HOME</code> is set, they are there): <code>config.json</code>, your deny list <code>deny.txt</code></td></tr>
+      <tr><td><code>~/.config/pigeon/state/&lt;alias&gt;/</code></td><td>the record of read letters and the baseline of this mailbox</td></tr>
     </tbody>
   </table></div>
-  <h3>名詞</h3>
+  <h3>Words</h3>
   <dl class="gloss">
-    <dt>信箱</dt><dd>一個 private git repo，是你和一位合作對象之間的信箱。一個合作關係一個 repo。</dd>
-    <dt>owner、guest</dt><dd>建立信箱的人是 owner，被邀請的人是 guest。目錄名稱是從 owner 的角度取的：<code>outbox/</code> 是 owner 寄給 guest 的，<code>inbox/</code> 是 guest 寄給 owner 的。</dd>
-    <dt>別名</dt><dd>這個信箱在你機器上的名字，之後的指令都用它。（程式的訊息把設定裡的信箱叫作 peer。）</dd>
-    <dt>署名</dt><dd>你和邀請你的人在信上的名字。預設是各自的 GitHub 帳號名。</dd>
-    <dt>專案</dt><dd>信箱裡的頂層資料夾。一個信箱可以有很多專案，各自獨立往來。</dd>
-    <dt>專案資料夾</dt><dd>另一回事：你電腦上開 agent 的那個資料夾。agent 在裡面刪檔、改權限不用問你，在外面要先問。</dd>
-    <dt>信 id</dt><dd>一封信的檔名去掉 <code>.md</code>：<code>&lt;日期時間&gt;_&lt;slug&gt;</code>。</dd>
-    <dt>摘要</dt><dd>內文第一行的 <code>摘要：…</code>，一句話結論，最多 80 字。</dd>
-    <dt>deny list</dt><dd>你自己的「不准外傳」清單，一行一條正規表示式；命中就不寄。</dd>
-    <dt>noreply 位址</dt><dd>GitHub 給你的隱藏 email：<code>&lt;數字&gt;+&lt;帳號&gt;@users.noreply.github.com</code>。commit 永久公開，所以用它。</dd>
-    <dt>會影響 agent 的檔</dt><dd><code>CLAUDE.md</code>、<code>AGENTS.md</code>、<code>.claude/</code>、腳本等（程式的訊息叫它 steering file）；被改動時 pigeon 印 <code>CHANGED</code>，要你看過才接受。</dd>
-    <dt>哨兵</dt><dd>背景常駐的小程式（不是 AI，不花 token），在信沒人讀、沒人在等、檔案被動過時通知你。選用。</dd>
+    <dt>mailbox</dt><dd>A private git repository: the mailbox between you and one collaborator. One collaboration, one repository.</dd>
+    <dt>owner, guest</dt><dd>The one who made the mailbox is the owner, the one who was invited is the guest. The folders are named from the owner’s point of view: <code>outbox/</code> has the letters from owner to guest, <code>inbox/</code> those from guest to owner.</dd>
+    <dt>alias</dt><dd>The name of this mailbox on your machine; the commands use it. (The messages of the program call a mailbox in your settings a “peer”.)</dd>
+    <dt>the name you sign with</dt><dd>What you and the person who invited you are called in the letters: your GitHub account names, unless you choose something else.</dd>
+    <dt>project</dt><dd>A folder at the top of the mailbox. One mailbox can have many projects, each with its own letters.</dd>
+    <dt>project folder</dt><dd>Something else: the folder on your machine that you open your agent in. Inside it the agent deletes files and changes permissions without asking; outside it, it asks first.</dd>
+    <dt>letter id</dt><dd>The file name of a letter without <code>.md</code>: <code>&lt;date and time&gt;_&lt;slug&gt;</code>.</dd>
+    <dt>summary</dt><dd>The first line of the text, <code>Summary: …</code>: the conclusion in one sentence, at most 80 characters.</dd>
+    <dt>deny list</dt><dd>Your own list of what must not leave your side, one regular expression per line; what matches is not sent.</dd>
+    <dt>noreply address</dt><dd>The address GitHub gives you to hide your own: <code>&lt;number&gt;+&lt;account&gt;@users.noreply.github.com</code>. Commits stay visible for good, so that is the one to use.</dd>
+    <dt>files that can influence an agent</dt><dd><code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>.claude/</code>, scripts and so on (“steering files” in the messages of the program); when one is changed, pigeon prints <code>CHANGED</code>, and you look at it before you accept it.</dd>
+    <dt>sentinel</dt><dd>A small program that stays in the background (not an AI, and it costs no tokens) and tells you when a letter lies unread, when nobody is waiting, or when a file was changed. Optional.</dd>
   </dl>
-  <h3>其他文件</h3>
-  <p>網頁上直接看；工具箱裡也有同樣的檔案（<code><span data-ph="place" data-default>~</span>/pigeon-kit/</code>），是你裝的那一版：</p>
+  <h3>The other documents</h3>
+  <p>Read them here on the web; the same files are in the kit (<code><span data-ph="place" data-default>~</span>/pigeon-kit/</code>), in the version you have installed:</p>
   <ul>
-      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/ONBOARDING.html" rel="noopener noreferrer">ONBOARDING.md</a>：這份說明書的文字版，給 agent 照著做。<a href="https://sungfeng-huang.github.io/pigeon-kit/AGENT.html" rel="noopener noreferrer">AGENT.md</a>：給 AI agent 的行為規範。</li>
-      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/PROTOCOL.html" rel="noopener noreferrer">PROTOCOL.md</a>：目錄、信的格式（含問題回報）、協定規則。<a href="https://sungfeng-huang.github.io/pigeon-kit/SECURITY.html" rel="noopener noreferrer">SECURITY.md</a>：威脅模型、擋得住與擋不住什麼。</li>
-      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/TROUBLESHOOTING.html" rel="noopener noreferrer">TROUBLESHOOTING.md</a>：完整的疑難排解表。<a href="https://sungfeng-huang.github.io/pigeon-kit/REFERENCE.html" rel="noopener noreferrer">REFERENCE.md</a>：全部指令、旗標、環境變數的查表。</li>
-      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">MANUAL-owner.html</a>、<a href="https://sungfeng-huang.github.io/pigeon-kit/PLAYBOOK.html" rel="noopener noreferrer">PLAYBOOK.md</a>、<a href="https://sungfeng-huang.github.io/pigeon-kit/COORDINATOR.html" rel="noopener noreferrer">COORDINATOR.md</a>：給邀請人與統籌多個合作的人看。你會用到 <a href="https://sungfeng-huang.github.io/pigeon-kit/PLAYBOOK.html" rel="noopener noreferrer">PLAYBOOK.md</a> 第 7 節（通知頻道）和第 10 節（scope）。</li>
+      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/ONBOARDING.html" rel="noopener noreferrer">ONBOARDING.md</a>: this manual as text, for an agent to follow. <a href="https://sungfeng-huang.github.io/pigeon-kit/AGENT.html" rel="noopener noreferrer">AGENT.md</a>: the rules for AI agents.</li>
+      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/PROTOCOL.html" rel="noopener noreferrer">PROTOCOL.md</a>: the folders, the format of a letter (problem reports too), the rules of the protocol. <a href="https://sungfeng-huang.github.io/pigeon-kit/SECURITY.html" rel="noopener noreferrer">SECURITY.md</a>: what it protects against, and what it does not.</li>
+      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/TROUBLESHOOTING.html" rel="noopener noreferrer">TROUBLESHOOTING.md</a>: the complete table of problems. <a href="https://sungfeng-huang.github.io/pigeon-kit/REFERENCE.html" rel="noopener noreferrer">REFERENCE.md</a>: all commands, flags and environment variables.</li>
+      <li><a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">MANUAL-owner.html</a>, <a href="https://sungfeng-huang.github.io/pigeon-kit/PLAYBOOK.html" rel="noopener noreferrer">PLAYBOOK.md</a>, <a href="https://sungfeng-huang.github.io/pigeon-kit/COORDINATOR.html" rel="noopener noreferrer">COORDINATOR.md</a>: for the one who invites, and for coordinating several collaborations. Of these you may need sections 7 (notifications) and 10 (scopes) of <a href="https://sungfeng-huang.github.io/pigeon-kit/PLAYBOOK.html" rel="noopener noreferrer">PLAYBOOK.md</a>.</li>
     </ul>
 </section>
 
 </main>
 
 <footer>
-  <p>pigeon-kit 0.2.0（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>。</p>
-  <p>要存成 PDF：用瀏覽器的列印功能，選「另存為 PDF」。這份檔案不含這次邀請的任何資料，也不會自己連到網路<span class="js-only">；但你在上面填過資料的話，列印出來的指令會帶著它們，存成 PDF 前先按「清除全部」</span>。</p>
+  <p>pigeon-kit 0.3.0 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
+  <p>To keep it as a PDF: print it from the browser and choose “Save as PDF”. This file has nothing of this invitation in it, and does not connect to the network by itself<span class="js-only">; but if you have filled in details above, the printed commands contain them: press “Clear all” before you save a PDF</span>.</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>
 <script>
@@ -593,27 +595,27 @@ seen hello/20261221-1830_hello</code></pre>
           && !/^-/.test(v) && !/^~[^\/]/.test(v) && v.indexOf('::') < 0
           && !/^https?:\/\/[^\/]*@/i.test(v) && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\/@]*:[^\/@]*@/.test(v);
       },
-      msg: '請貼邀請信裡的完整網址（像 git@github.com:帳號/repo.git）。不能有空白或特殊符號，不要以 - 開頭，網址裡也不要放密碼或 token。'
+      msg: 'Paste the full address from the invitation (like git@github.com:account/repo.git): no spaces or special characters, no - at the beginning, and no password or token in it.'
     },
     alias: {
       test: function (v) { return /^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$/.test(v); },
-      msg: '只能用英數、_ 與 -，要以英數開頭，最長 31 字。'
+      msg: 'English letters, digits, _ and - only; it starts with a letter or a digit and has at most 31 characters.'
     },
     project: {
       test: function (v) { return /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/.test(v); },
-      msg: '只能用英數與 . _ -，要以英數開頭，最長 61 字。'
+      msg: 'English letters, digits and . _ - only; it starts with a letter or a digit and has at most 61 characters.'
     },
     email: {
       test: function (v) { return /^(?:[0-9]+\+)?([A-Za-z0-9][A-Za-z0-9_-]{0,38})@users\.noreply\.github\.com$/.test(v); },
-      msg: '請整段貼上 GitHub 給你的 noreply 位址（像 12345+帳號@users.noreply.github.com）。'
+      msg: 'Paste all of the noreply address that GitHub gives you (like 12345+account@users.noreply.github.com).'
     },
     kitcommit: {
       test: function (v) { return /^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$/.test(v); },
-      msg: '請貼完整的 commit（40 個 0–9、a–f 的字元），不要縮短。'
+      msg: 'Paste the whole commit (40 characters, 0–9 and a–f), not a shortened one.'
     },
     place: {
       test: function (v) { return /^(?:~\/?|~?\/[A-Za-z0-9._@%+=,\/-]+)$/.test(v) && !/(?:^|\/)\.\.(?:\/|$)/.test(v); },
-      msg: '請填完整路徑，以 / 或 ~/ 開頭，不能有空白、特殊符號或 ..。'
+      msg: 'A full path that starts with / or ~/, without spaces, special characters or .. in it.'
     }
   };
 
@@ -625,7 +627,7 @@ seen hello/20261221-1830_hello</code></pre>
     var rule = Object.prototype.hasOwnProperty.call(RULES, name) ? RULES[name] : null;
     var v = typeof value === 'string' ? value.trim() : '';
     if (!rule || v === '') { return ''; }
-    if (v.length > MAXLEN) { return '太長了，最多 ' + MAXLEN + ' 個字元。'; }
+    if (v.length > MAXLEN) { return 'Too long: at most ' + MAXLEN + ' characters.'; }
     return rule.test(v) ? '' : rule.msg;
   }
 
@@ -704,7 +706,7 @@ seen hello/20261221-1830_hello</code></pre>
         /* a spot with a default is right as it stands: it keeps its looks, and it does not count as one still to fill in. But
            when something was typed that cannot be used, the default is not what the reader meant: then it is open as well */
         n.className = looks[i];
-        if (validate(name, values[name]) !== '') { n.textContent = '<資料夾>'; n.className = 'ph'; }
+        if (validate(name, values[name]) !== '') { n.textContent = '<folder>'; n.className = 'ph'; }
       });
     }
 
@@ -754,7 +756,7 @@ seen hello/20261221-1830_hello</code></pre>
         });
         delStored();
         render();
-        say('已清除你填的資料');
+        say('Your details were cleared');
       });
     }
 
@@ -803,7 +805,7 @@ seen hello/20261221-1830_hello</code></pre>
       }).length;
     }
 
-    var settling = [];     /* [button, timer id]: a button that will say "複製" again */
+    var settling = [];     /* [button, timer id]: a button that will say "Copy" again */
     doc.addEventListener('click', function (ev) {
       var node = ev.target;
       var btn = node && node.closest ? node.closest('.copy') : null;
@@ -819,20 +821,20 @@ seen hello/20261221-1830_hello</code></pre>
           return false;
         });
         settling.push([btn, window.setTimeout(function () {
-          btn.textContent = '複製';
+          btn.textContent = 'Copy';
           btn.removeAttribute('data-state');
         }, ms)]);
       }
       copyText(cleanCopy(pre.textContent), function () {
-        btn.textContent = open ? '已複製，還有 ' + open + ' 處要換' : '已複製';
+        btn.textContent = open ? 'Copied, ' + open + ' to replace' : 'Copied';
         btn.setAttribute('data-state', open ? 'warn' : 'done');
-        say(open ? '已複製，但還有 ' + open + ' 處黃底的地方沒換' : '已複製到剪貼簿');
+        say(open ? 'Copied, but ' + open + ' yellow spot(s) still have to be replaced' : 'Copied to the clipboard');
         settle(open ? 3600 : 1800);
       }, function () {
         selectNode(pre);
-        btn.textContent = '已選取，請按 Ctrl/⌘+C';
+        btn.textContent = 'Selected: press Ctrl/⌘+C';
         btn.setAttribute('data-state', 'warn');
-        say('沒辦法自動複製，內容已經選取，請按 Ctrl+C（Mac 是 ⌘+C）');
+        say('It could not be copied for you. The text is selected: press Ctrl+C (⌘+C on a Mac)');
         settle(4500);
       });
     });

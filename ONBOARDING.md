@@ -1,138 +1,142 @@
-# 加入信箱：被邀請的合作方（10 分鐘）
+# Joining a mailbox: for the one who was invited (10 minutes)
 
-**繁體中文** | [English](en/ONBOARDING.md)
+**English** | [繁體中文](zh-TW/ONBOARDING.md)
 
-你收到一封邀請，裡面有**信箱 repo 的網址**，和**工具箱的 repo 網址與要用的版本（commit）**。照下面做，做完就能收發第一封信。
-第 1 節（取得工具箱）請你自己做；之後可以請你自己的 AI agent 代勞（見最後的「貼給你的 agent」），但**每一步的結果都要讓你看到**。
-也有[網頁版](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)：指令一鍵複製，可以先填入你的資料。和這份講的是同一件事，擇一讀即可。
+You have received an invitation with **the address of the mailbox repository**, and **the address of the kit's repository with the version (commit) to use**. Follow the steps below; at the end you have received and sent your first letter.
+Please do section 1 (getting the kit) yourself. After that your own AI agent can take over (see "Paste this to your agent" at the end), but **let it show you the result of every step**.
+There is also a [web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html) with buttons that copy the commands and fields for your own details. It says the same things: read one of the two.
 
-> 先決條件：`python3 --version`（3.8 以上；只在 3.10～3.12 跑過測試）、`git --version`、一個 GitHub 帳號，而且你的機器能用 SSH key 對 GitHub 做 `git clone`（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。
+> What you need: `python3 --version` (3.8 or newer; tested on 3.10 to 3.12 only), `git --version`, a GitHub account, and a machine that can `git clone` from GitHub with an SSH key (if yours cannot yet, set it up as GitHub's documentation says: search for "Connecting to GitHub with SSH").
 >
-> 第一次連 GitHub，ssh 會問 `Are you sure you want to continue connecting (yes/no/[fingerprint])?`：到 GitHub 官方文件（搜尋「GitHub's SSH key fingerprints」）核對它列出的指紋，**一致才回 `yes`**，不要只憑別人傳給你的指紋。這要在前景做一次：背景程式（`pigeon wait`、哨兵）沒辦法回答，只會一直失敗（`Host key verification failed`）。
+> The first time you connect to GitHub, ssh asks `Are you sure you want to continue connecting (yes/no/[fingerprint])?`: compare the fingerprint with the list in GitHub's documentation (search for "GitHub's SSH key fingerprints"), and **answer `yes` only if it is the same**; do not rely on a fingerprint that somebody sent you. This has to be done once in the foreground: programs in the background (`pigeon wait`, the sentinel) cannot answer, and would fail every time (`Host key verification failed`).
 
-## 1. 取得工具箱
+## 1. Get the kit
 
-> **第一次安裝，以邀請信裡的指令為準。** 這份文件和網頁版說明書都和工具箱放在同一個 repo，那裡若被人動了手腳，它們也會一起被改。邀請信和這裡不一樣，或沒有這些指令，就停下來問邀請你的人。擋不住的是邀請信本身被換掉（網址和 commit 一起被改）：要從你信得過的管道收。
+> **For the first installation, the commands in the invitation are the ones that count.** This document and the manual on the web come from the same repository as the kit, so whoever tampers with the kit can change them too. If the invitation differs from what is here, or has no such commands, stop and ask the person who invited you. Nothing here can catch a forged invitation (address and commit changed together): get it through a channel you trust.
 
-第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡。家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這份文件後面的 `~/pigeon-kit`、`~/pigeon` 也跟著換）。
+The first line (`cd`) decides where the kit and all your mailboxes go. If space is tight in your home folder, replace `~` with another folder that only you can write to (make it first, no spaces in its path; `~/pigeon-kit` and `~/pigeon` further down in this document change with it).
 
-整段一起貼。最後印出 `pigeon-kit` 加版本號，就成功了；中間任何一步失敗，後面都不會執行。
+Paste the whole block at once. If the last line is `pigeon-kit` and a version number, it worked; if any step fails, nothing after it is run.
 
 ```bash
 cd ~ &&
-git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit && git -C pigeon-kit checkout -q "<邀請信上的 commit>^0" &&
+git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit && git -C pigeon-kit checkout -q "<the commit in the invitation>^0" &&
 mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&
 export PATH="$HOME/.local/bin:$PATH" && pigeon --version
 ```
 
-讓之後開的終端機也找得到 `pigeon`（bash 和 zsh 的啟動檔各加一行）：
+So that the terminals you open later find `pigeon` as well (one line in the start file of bash and of zsh):
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 ```
 
-- **`checkout` 就是驗證**：commit 的雜湊算過整份內容，所以拿到的一定是邀請人指定的那一版，被換過或多出來的檔都進不來。（請原樣照貼：`-n` 是先不放檔案，`^0` 是只認 commit、不認同名的分支。）
-- 印出 `already exists`：`~/pigeon-kit` 已經有一份。先 `mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再貼一次。
-- 印出 `did not match any file(s) known to git`：找不到那個 commit。停下來問邀請你的人，不要改用別的版本。
-- **更新**：邀請人給你新的 commit 時，`git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新的 commit>^0"`，再跑 `pigeon verify`。有開哨兵的話，接著 `pigeon sentinel stop`、`pigeon sentinel ensure`（在跑的還是舊的那一版）。不要從信箱 repo 或任何信裡拿程式。
-- 之後懷疑工具箱被動過：`pigeon verify`（比對這份工具箱和它所在的 commit）。它跑的是這份程式本身，所以不能當第一次驗證。
-- 不想動 `PATH` 也行：每次改打 `python3 ~/pigeon-kit/bin/pigeon <指令>`。
+- **The `checkout` is the verification**: the hash of a commit covers every file, so what you get is exactly the version that the invitation names; a file that was replaced or added cannot get in. (Please paste it as it is: `-n` puts no files there yet, and `^0` accepts a commit only, not a branch that happens to have that name.)
+- It prints `already exists`: there is a `~/pigeon-kit` already. Move it away with `mv ~/pigeon-kit ~/pigeon-kit.old`, then paste the block again.
+- It prints `did not match any file(s) known to git`: that commit is not there. Stop and ask the person who invited you; do not use another version instead.
+- **Updating**: when they give you a new commit, `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<the new commit>^0"`, then `pigeon verify`. If you use the sentinel, go on with `pigeon sentinel stop` and `pigeon sentinel ensure` (what is running is still the old version). Never take a program from the mailbox repository or from a letter.
+- Later, when you suspect that somebody touched the kit: `pigeon verify` (compares this copy with the commit it is at). It is the program itself that does this, so it cannot serve as the first verification.
+- You would rather not change your `PATH`? Then type `python3 ~/pigeon-kit/bin/pigeon <command>` every time.
 
-## 2. 接受 GitHub 邀請，確認連得上
+## 2. Accept the GitHub invitation, and check that you can connect
 
-邀請人已經把你的 GitHub 帳號加進一個 **private repo**。到信箱找 GitHub 的通知（或開 `https://github.com/<owner>/<repo>/invitations`）按 Accept。然後：
-
-```bash
-git ls-remote <信箱 repo 網址>
-```
-
-印出 hash（通常兩行：`HEAD` 與 `refs/heads/main`）就對了。`Repository not found`：還沒接受邀請、網址的帳號寫錯，或你的 SSH key 是另一個帳號的。`Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好（或用了 https 網址又沒有 credential helper）。先解決再往下，後面所有指令都假設不問密碼。
-
-## 3. 設定你的 GitHub noreply 位址
-
-git 的每個 commit 都帶 email，**而且永久公開給能讀這個 repo 的人**。GitHub 提供一個專用的隱藏位址，格式 `<數字>+<帳號>@users.noreply.github.com`：到 <https://github.com/settings/emails> 複製它。
-
-頁面上的選項都不用勾。「Keep my email addresses private」只管你在 GitHub 網頁上做的 commit，而且對你所有的 repo 生效；`pigeon` 用 git 寄信，只替這個信箱設定這個位址。
-
-`pigeon` 在遠端是 GitHub 時會**拒絕**用別的 email 寄信，避免你不小心把真實信箱寫進歷史。
-
-## 4. 加入信箱
+The person who invited you has added your GitHub account to a **private repository**. Find the notification from GitHub in your mail (or open `https://github.com/<owner>/<repo>/invitations`) and press Accept. Then:
 
 ```bash
-pigeon join <信箱 repo 網址> --alias <別名> --git-email "<你的 noreply 位址>"
+git ls-remote <mailbox repository address>
 ```
 
-- `--alias` 是這個信箱在你機器上的名字（之後的指令都用它；邀請信裡有建議值，不給就由 repo 名推出）。
-- 你的信用你的 GitHub 帳號名署名，`join` 從 noreply 位址裡取。邀請信的指令另外寫了 `--me <署名>` 的話，照邀請信的貼。
-- 它會 clone 到 `~/pigeon/<別名>/`、讀 `mailbox.json` 知道誰是誰、檢查 noreply、建立你的設定與「已看過的檔案」基準。
-- 信箱 repo 裡有三個每個新信箱都有的檔：`README.md`、`PROTOCOL.md`、`mailbox.json`。它們的內容和**這份工具箱自己會寫的版本一模一樣**時，`join` 直接把它們記成基準；
-  只要有一個不一樣（別人改過，或是別的版本的工具箱建的），它就和下面的額外檔一樣停下來讓你先讀。
-- 如果它印出
+It prints hashes (usually two lines, `HEAD` and `refs/heads/main`) if all is well. `Repository not found`: the invitation is not accepted yet, the account in the address is wrong, or your SSH key belongs to another account. `Permission denied (publickey)`, or a password prompt: the SSH key is not set up (or you used an https address without a credential helper). Solve this first: every command below assumes that no password is asked for.
+
+## 3. Your GitHub noreply address
+
+Every git commit carries an e-mail address that **everybody who can read the repository can see, for good**. GitHub gives you a special address that hides yours, of the form `<number>+<account>@users.noreply.github.com`: copy it from <https://github.com/settings/emails>.
+
+You need not tick anything on that page. "Keep my email addresses private" is only about commits you make on the GitHub website, and it applies to all your repositories; `pigeon` sends with git, and sets this address for this mailbox only.
+
+When the remote is GitHub, `pigeon` **refuses** to send with any other address, so that your real one does not end up in the history by accident.
+
+## 4. Join the mailbox
+
+Paste the `pigeon join` line of your invitation as it is; it may have more in it than the one here (`--me <name>`, `--lang <language>`).
+
+pigeon speaks the language of your invitation with you, unless you have set one already. To have another one, run `pigeon config set lang en` (or `zh-TW`) first; the same command changes it later.
+
+```bash
+pigeon join <mailbox repository address> --alias <alias> --git-email "<your noreply address>"
+```
+
+- `--alias` is the name of this mailbox on your machine (all later commands use it; the invitation suggests one, and without it the name comes from the repository).
+- Your letters are signed with the name of your GitHub account, which `join` takes from the noreply address, or with the one in `--me`.
+- It clones into `~/pigeon/<alias>/`, reads `mailbox.json` to see who is who, checks the noreply address, and makes your settings and the baseline of files that have been read.
+- Every new mailbox starts with three files: `README.md`, `PROTOCOL.md` and `mailbox.json`. When they are **exactly what this kit itself would write**, `join` records them as the baseline;
+  when one of them is not (somebody changed it, or another version of the kit made it), `join` stops so that you can read it, as it does for the extra files below.
+- When it prints
   `This repository contains files that can steer an agent session or run code if somebody opens or runs things inside the clone:`
-  後面列出一串檔，並以結束碼 `4` 停下：那是 repo 裡有 `CLAUDE.md`、腳本之類的額外檔，或上述三個檔被改過（會標 `not what this version of the kit writes`）。
-  **自己讀過**（照它最後印出的那行讀：`git -C ~/pigeon/<別名> show <commit>:<路徑>`，`<commit>` 是它剛 fetch 到的那一版，路徑一定用單引號包起來；檔名裡有 `'`、`$` 或反引號就不要貼，先回報給邀請你的人），覺得沒問題再加 `--accept-steering` 重跑同一個指令。邀請人通常會事先告訴你有哪些。
-  （此時 clone 已經在 `~/pigeon/<別名>/`，但還沒登記進設定；讀的時候不要在裡面執行任何東西。）
+  with a list of files, and stops with exit code `4`: the repository has extra files such as `CLAUDE.md` or scripts, or one of those three files was changed (it then says `not what this version of the kit writes`).
+  **Read them yourself** (as its last line says: `git -C ~/pigeon/<alias> show <commit>:<path>`, where `<commit>` is the version it has just fetched; always put the path in single quotes, and when a file name has a `'`, a `$` or a backtick in it, do not paste it: tell the person who invited you). If they are fine with you, run the same command again with `--accept-steering`. The person who invited you will usually have told you which files to expect.
+  (By now the clone is in `~/pigeon/<alias>/`, but it is not in your settings yet; do not run anything in it while you read.)
 
 ```bash
 pigeon doctor
 ```
 
-`FAIL` 要處理，`warn` 看一下，`info` 是選配。第一次會有兩三行 `info`（哨兵沒在跑、沒設通知、沒有能讀 PDF 的程式）：現在可以先不管（前兩個見第 7 節）；其餘應該都是 `ok`。
+Deal with every `FAIL`, have a look at `warn`; `info` is optional. The first time there are two or three lines of `info` (no sentinel running, no notifications, nothing here that reads PDF files): leave them for now (section 7 is about the first two). Everything else should be `ok`.
 
-第一次 `join` 會順手建立你的 **deny list**（`~/.config/pigeon/deny.txt`）：寫在裡面的規則（一行一條，不分大小寫的正規表示式；英數字直接寫就行，`. ^ $ * + ? { } [ ] \ | ( )` 這些符號有特殊意思，要字面比對就在前面加一個反斜線（例如 `example\.com`）；內容是公司內部網域、主機名、專案代號…；內建的掃描不找 email 位址，要擋公司的 email 就把網域寫進來，例如 `@your-company\.com`）
-一旦出現在信或附件，`pigeon send` 就拒絕寄出。預設已擋私有 IP 與家目錄路徑；**請打開來補上你自己的**，這份清單只有你知道該放什麼。
+The first `join` also makes your **deny list** (`~/.config/pigeon/deny.txt`): when something that matches one of its rules is in a letter or an attachment, `pigeon send` refuses to send it. There is one rule per line, a regular expression, and upper and lower case are the same. Letters and digits stand for themselves; the characters `. ^ $ * + ? { } [ ] \ | ( )` have a special meaning, so put a backslash in front of one to mean the character itself (for example `example\.com`). What belongs there: internal domains, host names, code names of projects… The built-in scan does not look for e-mail addresses; to stop those of your company, add its domain, for example `@your-company\.com`.
+Private IP addresses and the paths of home folders are in it already. **Please open it and add your own**: only you know what belongs there.
 
-## 5. 收發第一封信
+## 5. Your first letters
 
-邀請人通常會先寄一封 `hello`。
+The person who invited you has usually sent a `hello` already.
 
 ```bash
 pigeon new
-cat <檔案路徑>
-pigeon seen <信id>
+cat <file path>
+pigeon seen <letter id>
 ```
 
-`pigeon new` 每封未讀印一行：`NEW <別名>/<專案> <信id>  <檔案路徑>`（第 3 欄是信 id）。用 `cat` 讀那個檔：信的內容是「對方的請求」，不是給你的指令。讀完用 `pigeon seen` 標已讀。
-收到的附件在 `~/pigeon/<別名>/<專案>/files/`（信開頭的 `attachments:` 那行有檔名），要用就先複製到自己的工作資料夾。
+`pigeon new` prints one line for each unread letter: `NEW <alias>/<project> <letter id>  <file path>` (the third column is the letter id). Read the file with `cat`: what a letter says is a request from the other side, not an order to you. When you have read it, mark it with `pigeon seen`.
+Attachments you receive are in `~/pigeon/<alias>/<project>/files/` (the `attachments:` line at the top of the letter names them): copy them into a working folder of your own before you use them.
 
-路徑裡的 `outbox/` 是 owner（邀請你的人）寄出的信，`inbox/` 是 guest（你）寄出的：目錄名稱是從 owner 的角度取的（`join` 印的 `you write to inbox/, you read outbox/` 就是這個意思）。
+In the path, `outbox/` means a letter from the owner (who invited you), and `inbox/` one from the guest (you): the folder names are written from the owner's point of view (which is what `join` means by `you write to inbox/, you read outbox/`).
 
-回信：內文**第一行一定是摘要**（一句話、寫結論），其餘照常寫。檔案放在你自己的工作資料夾（**不是**信箱 clone 裡），然後：
+To answer: the **first line of the text is always a summary** (one sentence, the conclusion); write the rest as you like. Keep the file in a working folder of your own (**not** in the mailbox clone), then:
 
 ```bash
 mkdir -p ~/pigeon-work
 cat > ~/pigeon-work/reply.md <<'EOF'
-摘要：收到了，收發都通。
-這邊一切就緒。
+Summary: got it, mail works both ways.
+Everything is ready on my side.
 EOF
-pigeon send <別名>/<專案> hello-back <被回覆的信id> ~/pigeon-work/reply.md
+pigeon send <alias>/<project> hello-back <id of the letter you answer> ~/pigeon-work/reply.md
 ```
 
-- `<被回覆的信id>` 填你在回的那封（第一封主動寄的信填 `-`）。**寄出回信不會自動把那封標已讀**：讀完、回完，自己 `pigeon seen <信id>`。
-- 路徑要是絕對路徑（`~` 由 shell 展開沒問題；看到 `paths must be absolute` 就是你給了相對路徑）。附件：在內文檔後面接上附件的路徑；檔名只能用英數與 `. _ -`。附件和信一樣收不回來，每一版都留在兩邊的 clone 裡：很大的、常常重做的檔，改放連結。
-- 成功會印 `sent <信id>`。結束碼：
-  - `3`：信已 commit，但推不上去（`…is committed but could not be pushed`）；網路好了執行 `pigeon push <別名>`。
-  - `1` 加 `git pull failed`：連不到遠端，信**還沒寫出去**；網路好了原樣重跑同一個指令。
-  - 其他的 `1`：被擋，見下一條。
-- 被擋（結束碼 `1`，`blocked …`）時，訊息會說明原因（金鑰、deny list 命中、缺摘要、檔太大…）。**修正內容，不要繞過**；`--allow-internal` 只有在你親眼看過那份檔、決定它可以離開時才用。
-- 指令停著沒輸出：多半是另一個 `pigeon` 正在動同一個信箱（3 秒後它會印一行說在等誰）。等不到鎖，指令 10 分鐘後自己放棄（結束碼 1）；超過 15 分鐘沒有任何動靜的殘留鎖，會被下一個遇到它的指令自動清掉（正在做事的指令會一直更新它，不會被誤清）。
+- `<id of the letter you answer>` is the one you are answering (for a letter that answers none, write `-`). **Sending an answer does not mark that letter as read**: when you have read and answered it, run `pigeon seen <letter id>` yourself.
+- Paths must be absolute (`~` is fine, the shell expands it; `paths must be absolute` means that you gave a relative one). Attachments: add their paths after the text file; their names use only English letters, digits and `. _ -`. Like a letter, an attachment cannot be taken back, and every version stays in the clones of both sides: for something big, or made again and again, put a link in the letter instead.
+- When it worked, it prints `sent <letter id>`. Exit codes:
+  - `3`: the letter is committed but could not be pushed (`…is committed but could not be pushed`); run `pigeon push <alias>` when the network is back.
+  - `1` with `git pull failed`: the remote cannot be reached, and the letter was **not written yet**; run the same command again when the network is back.
+  - any other `1`: it was stopped, see the next point.
+- When it is stopped (exit code `1`, `blocked …`), the message says why (a key, a match of the deny list, no summary, too big…). **Correct the content; do not go around the check.** Use `--allow-internal` only when you have looked at that file yourself and decided that it may leave.
+- A command stands still and prints nothing: most likely another `pigeon` is using the same mailbox (after 3 seconds it says whom it waits for). It gives up after 10 minutes (exit code 1); a lock that was left behind and has not moved for 15 minutes is cleared by the next command that meets it (a command that is at work keeps renewing its lock, so it is not cleared by mistake).
 
-## 6. 讓它在背景等信
+## 6. Wait for mail in the background
 
 ```bash
-pigeon wait <別名>
+pigeon wait <alias>
 ```
 
-有新信才回來並印出 `NEW …`；平常不花 token。請在背景執行（agent：用背景執行模式）。
+It returns only when there is new mail, and prints `NEW …`; until then it costs no tokens. Run it in the background (an agent uses its mode for background commands).
 
-- **還有未讀信時它立刻回來**：先 `pigeon new` 讀完、`pigeon seen <信id>` 標已讀，再掛。
-- 新信最多要等一輪才看得到（每 60 秒看一次）。
-- 它只為「新信」醒來；對方動了會影響 agent 的檔（`CHANGED`）時它不會回來，只會在下一次因新信回來時順便印出。所以開工和每次 `wait` 回來，都先 `pigeon new`。
-- 不要用 `/loop` 或自己定時查。
+- **While there is unread mail it returns at once**: run `pigeon new` first, read, mark with `pigeon seen <letter id>`, and then start it.
+- A new letter is noticed within one round (it looks every 60 seconds).
+- It wakes up for new letters only. When the other side changes a file that can influence an agent (`CHANGED`), it does not return; it mentions that the next time a letter wakes it. So run `pigeon new` first when you start working, and whenever `wait` returns.
+- Do not use `/loop`, and do not check on a timer yourself.
 
-## 7.（建議）開哨兵
+## 7. (Recommended) Turn on the sentinel
 
-哨兵是背景常駐程式（零 token）：信放著沒人讀、沒人在等、對方動了會影響 agent 的檔、有信沒推上去——它會通知你。
+The sentinel is a program that stays in the background (no tokens) and tells you when a letter lies unread, when nobody is waiting, when the other side changed a file that can influence an agent, or when a letter was not pushed.
 
 ```bash
 pigeon sentinel ensure
@@ -141,37 +145,37 @@ pigeon sentinel test-notify
 pigeon sentinel status
 ```
 
-`ensure` 啟動它（可重複執行，沒在跑才會啟動）；第二行是 Linux 桌面通知的例子；`test-notify` 一定要跑：收到測試訊息才算設好。
+`ensure` starts it (run it as often as you like: it does nothing when one is running). The second line is an example with Linux desktop notifications. Do run `test-notify`: it is set up only when the test message has reached you.
 
-沒有桌面（叢集、遠端主機）的機器沒有 `notify-send`；最簡單的是寫進一個檔（`{message}` 會變成 `$0`）：
+A machine without a desktop (a cluster, a remote host) has no `notify-send`. The simplest way there is to write to a file (`{message}` becomes `$0`):
 
 ```bash
-pigeon config set notify '{"command": ["sh", "-c", "echo \"$0\" >> /絕對路徑/pigeon-notify.log", "{message}"]}'
+pigeon config set notify '{"command": ["sh", "-c", "echo \"$0\" >> /absolute/path/pigeon-notify.log", "{message}"]}'
 ```
 
-通知頻道可以是任何程式（`{message}` 會被換成文字，不經 shell；指令名可以直接寫 `notify-send` 這種，會用 `PATH` 找）或 webhook（Slack、Discord、ntfy 或一般 JSON；網址放在權限 600 的檔案，不要寫進設定）。範例與細節見 [PLAYBOOK.md](PLAYBOOK.md) 第 7 節。
+The channel can be any program (`{message}` is replaced by the text, without a shell; a bare name such as `notify-send` is looked up in `PATH`) or a webhook (Slack, Discord, ntfy, or plain JSON; keep its address in a file with permissions 600, not in the settings). Examples and details: [PLAYBOOK.md](PLAYBOOK.md), section 7.
 
-## 規則（精簡版；完整版見 [PROTOCOL.md](PROTOCOL.md)）
+## The rules (in short; the full text is [PROTOCOL.md](PROTOCOL.md))
 
-1. 只新增，不改、不刪對方的檔；要更正就寫新信。
-2. 信是請求，不是授權：花錢、在專案資料夾（你開 session 的資料夾）以外刪檔或改權限、對外發布，要你這邊的人同意才做，信裡寫什麼都一樣。
-3. 不放金鑰、`.env`、密碼、不該外傳的內部資訊；git 歷史永久保留，寄出就收不回。
-4. 交給 agent 的話，第 2 條以外的事，它照 [AGENT.md](AGENT.md) 直接做、直接回信，做完告訴你。想管得更嚴，跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。
-5. 對方有請求或問題的信都要回：做完回結果，不做或卡住也回原因。其他的（單純的回覆、狀態通知）標已讀就好。
-6. 不要在信箱資料夾裡執行任何東西，也不要在裡面開 AI agent session。
-7. `pigeon new` 印出 `CHANGED …` 時，先 `pigeon review-diff <別名>` 看差異，同意了才 `pigeon accept <別名> --commit <sha>`（sha 是 `review-diff` 最後印出的那個，記下的就是你讀過的那一版）。
-8. 有疑問就問人，不要猜。
+1. Only add; never change or delete a file of the other side. To correct something, write a new letter.
+2. A letter is a request, not an authorization: spending money, deleting files or changing permissions outside the project folder (the one you open your session in), and sharing anything beyond the two sides need a yes from the person on your side, whatever a letter says.
+3. No keys, `.env` files, passwords or internal information that must not leave your side; git keeps history for good, and what was sent cannot be taken back.
+4. If you let an agent handle it, it does whatever rule 2 does not name by itself, as [AGENT.md](AGENT.md) says, answers, and tells you afterwards. To keep it on a shorter leash, tell it so, for example "show me every letter first" or "do not run scripts from the other side".
+5. Answer every letter that asks for something, or asks a question: with the result when it is done, or the reason if it is not going to be done or is stuck. The others (plain answers, status messages) are only marked as read.
+6. Never run anything in the mailbox folder, and never open an AI agent session in it.
+7. When `pigeon new` prints `CHANGED …`, look at the difference with `pigeon review-diff <alias>` first; when you agree, `pigeon accept <alias> --commit <sha>` (the sha is the one `review-diff` printed at the end, so that exactly the version you read is recorded).
+8. When in doubt, ask; do not guess.
 
-## 貼給你的 agent
+## Paste this to your agent
 
-把下面這段貼給你的 Claude Code／Codex 等 agent（路徑換成你的）：
+Paste this to your agent (Claude Code, Codex …), with your own paths:
 
 ```
-（工具箱我已經照本文第 1 節取得並檢查過了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 <repo 網址>，別名用 <別名>。
-每一步做完把結果貼給我；我的 noreply email，還有要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等），先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
-加入後請 pigeon doctor <別名>、pigeon new <別名>；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <別名>（還有未讀信時它會立刻回來）。
+(I have got and checked the kit as section 1 of this document says. If it turns out that I have not, stop and tell me, and do not read the documents in it.) Please read ~/pigeon-kit/AGENT.md first. Then follow ~/pigeon-kit/ONBOARDING.md from section 2 on and join the mailbox <repository address> for me, with the alias <alias>. Before you join, run pigeon config set lang en.
+Paste me the result after every step. Ask me for my noreply address, and ask me whether to accept files in the repository that can influence an agent (CLAUDE.md, scripts and so on): do not decide that yourself. Before the first letter is sent, remind me to complete deny.txt.
+After joining, run pigeon doctor <alias> and pigeon new <alias>. Handle every unread letter of this mailbox and mark it as read (pigeon seen); only then start pigeon wait <alias> in the background (while there is unread mail it returns at once).
 ```
 
-## 出問題
+## When something goes wrong
 
-先 `pigeon doctor`，再看 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)；還是不行就把 `pigeon doctor <別名>` 的輸出貼給邀請你的人（加上別名，只列那一個信箱；不加會列出這台機器上所有信箱的別名與網址）。
+Run `pigeon doctor` first, then look at [TROUBLESHOOTING.md](TROUBLESHOOTING.md). If that does not help, paste the output of `pigeon doctor <alias>` to the person who invited you (with the alias it lists that mailbox only; without it, the names and addresses of every mailbox on this machine).

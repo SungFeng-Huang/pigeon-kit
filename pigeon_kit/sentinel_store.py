@@ -259,23 +259,23 @@ class EventLog:
         return out
 
     def _cursor(self) -> Tuple[int, Set[int], int]:
+        """What was acknowledged. A file with anything else in it counts as nothing acknowledged: the events come again."""
         try:
-            text = self.cursor_path.read_text(encoding='utf-8')
+            data = self.cursor_path.read_bytes()
         except FileNotFoundError:
-            text = ''
+            data = b''
         except OSError as ex:
             raise PigeonError('cannot read the acknowledgements (%s): %s' % (self.cursor_path,
                                                                              ex.strerror or type(ex).__name__))
         try:
-            c = json.loads(text) if text else {}
-        except ValueError:
+            c = json.loads(data.decode('utf-8'))
+        except ValueError:                                     # also what is not text at all
             c = {}
         if not isinstance(c, dict):
             c = {}
-        acked = c.get('acked') if isinstance(c.get('acked'), int) else 0
-        extra = {x for x in (c.get('extra') or []) if isinstance(x, int) and x > acked}
-        last = c.get('last') if isinstance(c.get('last'), int) else 0
-        return acked, extra, last
+        acked, last = (c.get(k) if isinstance(c.get(k), int) else 0 for k in ('acked', 'last'))
+        extra = c.get('extra') if isinstance(c.get('extra'), list) else []
+        return acked, {x for x in extra if isinstance(x, int) and x > acked}, last
 
     def _write(self, acked: int, extra: Set[int], last: int) -> None:
         write_json(self.cursor_path, {'acked': acked, 'extra': sorted(extra), 'last': last, 'ts': time.time()})
@@ -338,8 +338,11 @@ class EventLog:
             return acked
         return self._section(body)
 
-    def ack_all(self) -> int:
-        return self.ack(e['seq'] for e in self.unacked())
+    def ack_all(self) -> List[Dict[str, Any]]:
+        """Acknowledge what is open now; returns those events."""
+        evs = self.unacked()
+        self.ack(e['seq'] for e in evs)
+        return evs
 
     def unacked(self) -> List[Dict[str, Any]]:
         acked, extra, _ = self._cursor()
@@ -704,8 +707,7 @@ def _live_regs(home: Any, kind: str, S: Settings, table: Dict[int, proc.Proc], n
                 except OSError:
                     pass
         else:
-            ts = rec.get('ts')
-            if isinstance(ts, (int, float)) and 0 <= now - ts < fresh_s:
+            if stamp_age(now, rec.get('ts')) < fresh_s:
                 out.append(rec)
     return out
 
@@ -752,9 +754,9 @@ def listener_view(home: Any, alias: str, S: Settings, table: Dict[int, proc.Proc
         if rec.get('host') == this_host():
             alive = proc.is_alive(table, rec.get('pid'), rec.get('start')) if table else now - ts < S.listener_fresh_s
         else:
-            alive = 0 <= now - ts < S.listener_fresh_s
-        w = rec.get('woken_at')
-        recent = isinstance(w, (int, float)) and 0 <= now - w < S.woken_s
+            alive = stamp_age(now, ts) < S.listener_fresh_s
+        # (`now` was taken a moment before this file was read: one renewed in between is ahead of it, and as fresh as can be)
+        recent = stamp_age(now, rec.get('woken_at')) < S.woken_s
         if not alive and not recent and now - ts > max(S.woken_s, 3600.0) and rec.get('host') == this_host():
             try:
                 f.unlink()                                  # an old file of a listener that is long gone
@@ -764,7 +766,7 @@ def listener_view(home: Any, alias: str, S: Settings, table: Dict[int, proc.Proc
         peers = rec.get('peers')
         if peers is not None and alias not in peers:
             continue
-        if alive and not rec.get('done') and 0 <= now - ts < S.listener_fresh_s:
+        if alive and not rec.get('done') and stamp_age(now, ts) < S.listener_fresh_s:
             listening = True
             owner = rec.get('owner') or owner
         if recent:

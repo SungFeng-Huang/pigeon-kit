@@ -1,137 +1,141 @@
-# 查表：指令、旗標、環境變數、結束碼
+# Reference: commands, flags, environment variables, exit codes
 
-**繁體中文** | [English](en/REFERENCE.md)
+**English** | [繁體中文](zh-TW/REFERENCE.md)
 
-第一次用請先看 [README.md](README.md)。任何指令後面加 `-h` 都能看完整用法，例如 `pigeon send -h`。
+New here? Start with [README.md](README.md). Every command explains itself with `-h`, for example `pigeon send -h`.
 
-## 指令
+## Commands
 
 ```
-pigeon join <repo-url> --git-email <noreply 位址>
-                                          加入別人邀請你的信箱（clone＋設定）
-pigeon create <別名> --other <對方的 GitHub 帳號> --git-email <noreply 位址>
-                                          開一個新信箱給合作對象（你是 owner）
-pigeon invite <別名>                      印出要傳給對方的邀請信
-pigeon doctor [<別名>]                      檢查一切是否就緒（每次出狀況先跑它；貼給別人求助時加上別名）
-pigeon new [<別名>[/<專案>]]               pull 並列出未讀信
-pigeon seen <信id>... | --all              標已讀（同一個 id 出現在多個專案時寫 <專案>/<信id>）
-pigeon send <別名>/<專案> <slug> <re-id|-> </絕對路徑/內文.md> [附件…]
-pigeon wait [<別名>[/<專案>]]              背景等信（有新信才回來；不花 token）
-pigeon projects [<別名>]                   列出信箱裡有哪些專案
-pigeon push <別名>                          補推上次因網路失敗而只 commit 的信（重新檢查待推的內容與推送位址）
-pigeon review-diff <別名>                   會影響 agent 的檔被改動時：看差異（最後印出你剛看的 commit）
-pigeon accept <別名> --commit <sha>         人讀完之後：把剛讀的那個 commit 記成「看過了」
-pigeon sentinel ensure|status|wait|…       哨兵：沒人接的信箱事件會通知你
-pigeon peers list|add|set|remove          管理本機登記的信箱（`set`：單獨改某個信箱的 deny／通知頻道／大小上限…）
+pigeon join <repo-url> --git-email <noreply address>
+                                          join a mailbox you were invited to (clone and set up)
+pigeon create <alias> --other <their GitHub account> --git-email <noreply address>
+                                          start a new mailbox for a collaborator (you are the owner)
+pigeon invite <alias>                     print the invitation to send them
+pigeon doctor [<alias>]                   check that everything is in place (run it first when something is wrong; add the alias when others will read the output)
+pigeon new [<alias>[/<project>]]          pull, and list the unread letters
+pigeon seen <letter id>... | --all        mark as read (write <project>/<letter id> when several projects have that id)
+pigeon send <alias>/<project> <slug> <re-id|-> </absolute/path/body.md> [attachment…]
+pigeon wait [<alias>[/<project>]]         wait for mail in the background (returns when there is some; no tokens)
+pigeon projects [<alias>]                 list the projects of a mailbox
+pigeon push <alias>                       push a letter that was only committed because the network failed (checks the content and the push address again)
+pigeon review-diff <alias>                when a file that can influence an agent was changed: show the difference (and the commit you looked at)
+pigeon accept <alias> --commit <sha>      after a person has read it: record exactly that commit as read
+pigeon sentinel ensure|status|wait|…      the sentinel: tells you about mail that nobody picks up
+pigeon peers list|add|set|remove          the mailboxes this machine knows (`set`: the deny list, notification channel, size limit… of one of them)
 pigeon config | verify | demo
 ```
 
-## 旗標
+## Flags
 
-標 ⚠ 的是**人**才可以決定的旗標（agent 不自己加；[AGENT.md](AGENT.md)）。
+A **person** decides about the flags marked ⚠ (an agent never adds them by itself; see [AGENT.md](AGENT.md)).
 
-| 指令 | 旗標 | 作用 |
+| Command | Flag | What it does |
 |---|---|---|
-| 全域 | `--home <dir>` | 設定與狀態目錄（等同 `PIGEON_HOME`） |
-| 全域 | `--scope <別名,…>` | 這個行程只看得到這些信箱。環境變數 `PIGEON_SCOPE` 是上限：`--scope` 只能再縮小，不能放寬或清掉 |
-| 全域 | `--version` | 印版本號 |
-| `join` | `--alias <別名>` | 這個信箱在本機的名字（不給：由 repo 名推出） |
-| `join` `create` | `--me <署名>` | 你在信上的署名（不給：你的 GitHub 帳號名，取自 `--git-email` 的 noreply 位址；沒有給 noreply 位址就要自己寫） |
-| `join` | `--role owner\|guest` `--other <署名>` | 只有 repo 裡沒有 `mailbox.json`、或它沒寫清楚是哪兩方時才要寫：你是哪一方、對方的署名 |
-| `join` | ⚠ `--accept-steering` | 接受會影響 agent 的檔：人讀過那些檔之後才用 |
-| `create` | `--other <對方的 GitHub 帳號>` | 對方在信上的署名（必填；也可以是別的短名字） |
-| `create` | `--remote <網址>` `--project <專案>` | 信箱 repo 的網址（那個空的 repo 要自己到 GitHub 建）、一開始就建好的專案（可以寫好幾個） |
-| `join` `create` | `--dir <資料夾>` | clone 放在哪裡（預設：工具箱旁邊的 `pigeon/<別名>`） |
-| `join` `create` | `--git-email` `--git-name` | 這個信箱 clone 的 commit 身分（GitHub 上要用 noreply 位址） |
-| `create` | `--lang zh-TW\|en` | 這個信箱的語言：裡面的 `README.md`、`PROTOCOL.md`，還有邀請信（不給：你自己的語言，見下面「語言」） |
-| `join` | `--lang zh-TW\|en` | 你自己的語言（不給：你選過的；還沒選過，就跟這個信箱一樣） |
-| `join` `create` `peers add` | `--branch` `--trailer` | 信箱的分支（不給：`join` 用 repo 的預設分支，另外兩個用 `main`）、加在每個 commit 訊息最後的一行 trailer（`名稱: 文字`，單行；它跟 commit 一起送出去，所以也過寄出前檢查） |
-| `join` `create` `peers add` | `--require-noreply auto\|yes\|no` | 要不要檢查 noreply 位址（`auto`：遠端是 github.com 才檢查） |
-| `join` `create` `peers add` | `--id-offset <時差>` | 信 id 用的時區，例如 `+08:00`（不給：`join` 和 `peers add` 照 `mailbox.json`，`create` 照這台機器） |
-| `join` `create` `peers add` | `--force` | 覆蓋本機同名的信箱設定（`peers add`：沒再寫的選項保留舊值） |
-| `invite` | `--project <專案>` | 填進邀請信的第一個專案（信箱裡只有一個專案時會自動帶入） |
-| `invite` | `--kit-url <網址>` `--kit-commit <commit>` | 填進邀請信：工具箱的網址與 commit（不給：取自你正在用的這份工具箱） |
-| `invite` | `--lang zh-TW\|en` | 這封邀請信的語言（不給：信箱的語言） |
-| `seen` | `--all` | 全部標已讀 |
-| `seen` | `--peer <別名>` `--project <專案>` | 只限這個信箱、這個專案 |
-| `send` | `--peer <別名>` | 專案前面沒寫別名時，指明是哪個信箱 |
-| `send` | `--new-project` | 允許寄到還不存在的專案（防打錯字） |
-| `send` | `--auto` | 程式依固定格式產生的信，依 `policy.json` 檢查 |
-| `send` `push` | ⚠ `--allow-internal` | deny list 命中仍寄出（`push` 推送前會從 commit 本身再掃一次，命中時同樣要它）：人看過那份確切的檔之後才用；金鑰與金鑰檔名沒有旗標能繞過 |
-| `send` | ⚠ `--allow-clone-path` | 內文或附件取自某個信箱 clone 裡（預設擋，因為那是別的合作的資料）；scoped session 裡會被拒，要由人在沒有 scope 的 shell 下 |
-| `send` | ⚠ `--allow-no-summary` | 允許第一行不是 `摘要：…` |
-| `wait` | `--poll N` | 幾秒看一次（預設 60；等同 `PIGEON_POLL`） |
-| `accept` | `--commit <sha>` | 記下人讀過的**那個** commit（`review-diff` 最後印的 sha）；不加時記的是 `origin/<分支>` 目前的樣子，而且不會先 fetch |
-| `peers add` | `--clone <資料夾>` `--me` `--other` `--role owner\|guest` | 登記一個**已經存在**的 clone（不 clone、也不跑 `join` 的檢查；例如手動 clone 的、或搬了位置的） |
-| `peers add` | `--seen <檔>` `--baseline-dir <資料夾>` | 沿用既有的已讀檔、基準資料夾（從較早的同類信箱工具接手時用） |
-| `peers add` `peers set` | `--deny <檔>` | 這個信箱自己的 deny list（加在全域那份之外） |
-| `peers set` | `--no-deny` `--notify` `--no-notify` `--trailer` `--require-noreply` `--max-bytes` | 單獨改某個信箱（[PLAYBOOK.md](PLAYBOOK.md)） |
-| `sentinel ensure` | `--quiet` | 沒事就不出聲 |
-| `sentinel ensure` `sentinel daemon` | `--poll N` | 哨兵幾秒一輪（預設 60）。`daemon` 是 `ensure` 在背景啟動的那支，平常不用自己跑 |
-| `sentinel wait` | `--peer` `--max-seconds N` `--no-ensure` | 只等某個信箱；等不到事件就在 N 秒後印 `PIGEON_SENTINEL_IDLE` 並結束（那一刻沒有哨兵則印 `PIGEON_SENTINEL_DOWN`、結束碼 5）；不替我啟動哨兵 |
-| `sentinel status` `sentinel events` | `--json` | 給程式讀的輸出 |
-| `sentinel events` | `--all` | 最近 50 筆，含已經結案的 |
-| `sentinel ack` | `--all` | 把還沒結案的事件全部結案 |
-| `sentinel registry set` | `--watch` `--no-watch` | 這個專案要不要一直有人在等 |
-| `sentinel registry set` | `--duty "<一句話>"` `--clear-duties` | 加一項進行中的職責（可以寫好幾個；有職責的專案就該有人在等）、清掉全部職責 |
-| `sentinel registry set` | `--status active\|archived` `--note "<文字>"` | `archived`＝這個專案結束了，哨兵不再提醒；`registry show` 會印的備註 |
-| `sentinel status` `sentinel events` `sentinel ack` `sentinel once` `sentinel registry` `sentinel registry show` `sentinel registry set` | `--peer <別名>` | 只管這個信箱 |
-| `sentinel test-notify` | `--peer <別名>` | 用這個信箱自己的通知頻道測試 |
-| `demo` | `--keep` | 演完不刪暫存資料夾 |
+| all | `--home <dir>` | the folder for settings and state (the same as `PIGEON_HOME`) |
+| all | `--scope <alias,…>` | this process sees only these mailboxes. The environment variable `PIGEON_SCOPE` is the ceiling: `--scope` can narrow it, never widen or clear it |
+| all | `--version` | print the version |
+| `join` | `--alias <alias>` | the name of this mailbox on this machine (default: from the name of the repository) |
+| `join` `create` | `--me <name>` | the name you sign with (default: your GitHub account, from the noreply address in `--git-email`; required when that is not a noreply address) |
+| `join` | `--role owner\|guest` `--other <name>` | only when the repository has no `mailbox.json`, or it does not say who the two parties are: which of them you are, and the name of the other |
+| `join` | ⚠ `--accept-steering` | accept files that can influence an agent, after a person has read them |
+| `create` | `--other <their GitHub account>` | the name the other side signs with (required; another short name will do) |
+| `create` | `--remote <address>` `--project <project>` | the address of the mailbox repository (you create that empty repository on GitHub yourself); the projects to start with (can be given several times) |
+| `join` `create` | `--dir <folder>` | where the clone goes (default: `pigeon/<alias>` next to the kit) |
+| `join` `create` | `--git-email` `--git-name` | the commit identity of this mailbox clone (on GitHub, a noreply address) |
+| `create` | `--lang en\|zh-TW` | the language of this mailbox (its `README.md`, its `PROTOCOL.md` and the invitation), when the other side reads another one than you (default: your own, see "Languages" below) |
+| `join` | `--lang en\|zh-TW` | the language pigeon speaks with you, if you have not set one yet (default: that of this mailbox). `pigeon config set lang` changes it at any time |
+| `join` `create` `peers add` | `--branch` `--trailer` | the branch of the mailbox (default: `join` takes the default branch of the repository, the others `main`); one trailer line at the end of every commit message (`Name: text`, one line; it goes out with the commit, so it passes the outbound check too) |
+| `join` `create` `peers add` | `--require-noreply auto\|yes\|no` | whether to insist on a noreply address (`auto`: only when the remote is github.com) |
+| `join` `create` `peers add` | `--id-offset <offset>` | the time zone of letter ids, for example `+08:00` (default: `join` and `peers add` follow `mailbox.json`, `create` follows this machine) |
+| `join` `create` `peers add` | `--force` | replace a mailbox of the same name in your settings (`peers add`: what you do not repeat keeps its value) |
+| `invite` | `--project <project>` | the first project named in the invitation (filled in by itself when the mailbox has only one) |
+| `invite` | `--kit-url <address>` `--kit-commit <commit>` | the address and the commit of the kit in the invitation (default: those of the kit you are using) |
+| `invite` | `--lang en\|zh-TW` | the language of this invitation (default: that of the mailbox) |
+| `seen` | `--all` | mark everything as read |
+| `seen` | `--peer <alias>` `--project <project>` | only in this mailbox, this project |
+| `send` | `--peer <alias>` | which mailbox, when there is no alias in front of the project |
+| `send` | `--new-project` | allow a project that does not exist yet (otherwise it is taken for a typo) |
+| `send` | `--auto` | a letter that a program wrote in a fixed format, checked against `policy.json` |
+| `send` `push` | ⚠ `--allow-internal` | send although the deny list matched (`push` scans the commits themselves once more before it pushes, and needs this flag as well when something matches): only after a person has looked at exactly that file. There is no flag for keys and the names of key files |
+| `send` | ⚠ `--allow-clone-path` | the text or an attachment comes out of a mailbox clone (refused by default, because it belongs to another collaboration); a scoped session is refused, and a person runs it in a shell without a scope |
+| `send` | ⚠ `--allow-no-summary` | the first line need not be `Summary: …` |
+| `wait` | `--poll N` | look every N seconds (default 60; the same as `PIGEON_POLL`) |
+| `accept` | `--commit <sha>` | record **the** commit that a person read (the sha `review-diff` printed at the end); without it, `origin/<branch>` as it is now, and nothing is fetched first |
+| `peers add` | `--clone <folder>` `--me` `--other` `--role owner\|guest` | register a clone that **exists already** (no cloning, and none of the checks of `join`: for a clone you made by hand, or moved) |
+| `peers add` | `--seen <file>` `--baseline-dir <folder>` | go on using an existing file of read letters and baseline folder (when you take over from an older tool of the same kind) |
+| `peers add` `peers set` | `--deny <file>` | a deny list for this mailbox only (added to the general one) |
+| `peers set` | `--no-deny` `--notify` `--no-notify` `--trailer` `--require-noreply` `--max-bytes` | change one mailbox only ([PLAYBOOK.md](PLAYBOOK.md)) |
+| `sentinel ensure` | `--quiet` | say nothing when there is nothing to say |
+| `sentinel ensure` `sentinel daemon` | `--poll N` | how many seconds one round of the sentinel takes (default 60). `daemon` is what `ensure` starts in the background; you do not normally run it yourself |
+| `sentinel wait` | `--peer` `--max-seconds N` `--no-ensure` | wait for one mailbox only; give up after N seconds without an event and print `PIGEON_SENTINEL_IDLE` (`PIGEON_SENTINEL_DOWN` and exit code 5 when no sentinel is running at that moment); do not start the sentinel for me |
+| `sentinel status` `sentinel events` | `--json` | output for programs |
+| `sentinel events` | `--all` | the last 50, settled ones included |
+| `sentinel ack` | `--all` | settle every open event |
+| `sentinel registry set` | `--watch` `--no-watch` | whether somebody should always be waiting on this project |
+| `sentinel registry set` | `--duty "<one sentence>"` `--clear-duties` | add a duty that is in progress (several are possible; a project with a duty should have somebody waiting); drop all duties |
+| `sentinel registry set` | `--status active\|archived` `--note "<text>"` | `archived`: this project is over, and the sentinel stops reminding you; a note that `registry show` prints |
+| `sentinel status` `sentinel events` `sentinel ack` `sentinel once` `sentinel registry` `sentinel registry show` `sentinel registry set` | `--peer <alias>` | this mailbox only |
+| `sentinel test-notify` | `--peer <alias>` | test the notification channel of this mailbox |
+| `demo` | `--keep` | keep the temporary folder at the end |
 
-`--home` 和 `--scope` 是全域旗標，放在 `pigeon` 後面、指令前面。scope 的用法見 [PLAYBOOK.md](PLAYBOOK.md) 第 10 節。
+`--home` and `--scope` belong to all commands: write them after `pigeon`, before the command. How to use a scope: [PLAYBOOK.md](PLAYBOOK.md), section 10.
 
-## 語言
+## Languages
 
-文件有中文和英文兩套：英文版在 `en/` 裡，檔名和章節都一樣。指令印出來的訊息是英文。
+English is the default. For Chinese, run `pigeon config set lang zh-TW` (`en` for English again); `pigeon doctor` says which one is set. Once one is set, by this command or by your first mailbox, only this command changes it.
 
-| 什麼 | 用哪個語言 |
+| What | Its language |
 |---|---|
-| 信箱裡的說明檔 | 建信箱時的 `--lang`（不給：你自己的語言），之後不變 |
-| 邀請信 | 跟信箱一樣；`pigeon invite --lang` 可以指定另一種 |
-| 給你的通知 | 你自己的語言：用 `pigeon config set lang zh-TW`（或 `en`）或 `pigeon join --lang` 選；沒選過，就跟你第一個信箱一樣 |
-| 信 | 對方看得懂的語言（你的 agent 會照 [AGENT.md](AGENT.md) 做） |
+| the notifications you get, and what `create`, `join` and the like tell you to do next | your own: the one that is set |
+| a mailbox you create: its `README.md`, its `PROTOCOL.md` and the invitation | your own as well, or the one you name with `pigeon create --lang` because the other side reads that one. The mailbox keeps it; `pigeon invite --lang` prints a single invitation in another one |
+| a mailbox you join | the one it was created in. If it is your first mailbox and you have not set a language, it becomes your own (or the one that the invitation names with `--lang`) |
+| errors, warnings, `pigeon doctor` and `--help` | English for everybody, so that you can look them up and pass them on |
+| the letters | one the other side reads (your agent follows [AGENT.md](AGENT.md) in this) |
+| these documents | English at the top of the kit, Chinese in `zh-TW/`, with the same names and the same sections |
 
-## 東西放在哪裡
+Where no language is written down (in the `mailbox.json` of a mailbox, or in settings that have a mailbox already), it counts as Chinese: an older version of the kit made it.
 
-| 東西 | 位置 | 怎麼換 |
+## Where things are
+
+| What | Where | How to change it |
 |---|---|---|
-| 工具箱 | 安裝時 `cd` 到的資料夾裡的 `pigeon-kit/`（文件裡寫成 `~/pigeon-kit`） | 安裝時決定 |
-| 信箱（會隨著信和附件變大） | 工具箱旁邊的 `pigeon/<別名>/`（文件裡寫成 `~/pigeon/<別名>`） | 跟著工具箱；單獨一個信箱用 `--dir`。已經建好的不會自己搬：`pigeon peers list` 會印每個信箱在哪裡 |
-| 設定與狀態（很小） | `~/.config/pigeon/` | `PIGEON_HOME` |
-| `pigeon` 這個指令 | `~/.local/bin/pigeon`，只是一個連結 | |
+| the kit | `pigeon-kit/` in the folder you `cd`ed to when you installed it (written `~/pigeon-kit` in these documents) | decided when you install it |
+| the mailboxes (they grow with every letter and attachment) | `pigeon/<alias>/` next to the kit (written `~/pigeon/<alias>` in these documents) | they follow the kit; `--dir` for a single one. Those you have do not move by themselves: `pigeon peers list` prints where each one is |
+| settings and state (tiny) | `~/.config/pigeon/` | `PIGEON_HOME` |
+| the command `pigeon` | `~/.local/bin/pigeon`, only a link | |
 
-pigeon 建的資料夾權限是 0700：放在共用磁碟上，別人也進不去。
+The folders that pigeon makes have permissions 0700: on a shared disk, nobody else can get in.
 
-## 環境變數
+## Environment variables
 
-| 變數 | 作用 |
+| Variable | What it does |
 |---|---|
-| `PIGEON_HOME` | 設定與狀態目錄（預設 `~/.config/pigeon`，尊重 `XDG_CONFIG_HOME`）；等同 `--home` |
-| `PIGEON_SCOPE` | 這個行程只看得到這些信箱（逗號分隔的別名）；等同 `--scope` |
-| `PIGEON_HOST` | 等待器與哨兵登記用的這台機器的名字（預設主機名） |
-| `PIGEON_SESSIONS_DIR`（或 `CLAUDE_SESSIONS_DIR`） | agent session 的登記檔目錄（預設 `~/.claude/sessions`；設 `none` 就不偵測負責者） |
-| `PIGEON_POLL` | `pigeon wait` 每幾秒看一次（預設 60） |
-| `PIGEON_PUSH_DELAY` | 推送失敗重試的間隔秒數（預設 3） |
-| `PIGEON_ALLOW_INTERNAL=1` | 同 `--allow-internal`：只在人看過那份確切檔案之後用 |
+| `PIGEON_HOME` | the folder for settings and state (default `~/.config/pigeon`; respects `XDG_CONFIG_HOME`); the same as `--home` |
+| `PIGEON_SCOPE` | this process sees only these mailboxes (aliases, separated by commas); the same as `--scope` |
+| `PIGEON_HOST` | the name under which waiters and the sentinel register this machine (default: the host name) |
+| `PIGEON_SESSIONS_DIR` (or `CLAUDE_SESSIONS_DIR`) | the folder where agent sessions are registered (default `~/.claude/sessions`; `none`: do not look for the session in charge) |
+| `PIGEON_POLL` | how often `pigeon wait` looks, in seconds (default 60) |
+| `PIGEON_PUSH_DELAY` | seconds between two attempts to push (default 3) |
+| `PIGEON_ALLOW_INTERNAL=1` | the same as `--allow-internal`: only after a person has looked at exactly that file |
 
-## 結束碼
+## Exit codes
 
-| 碼 | 意思 |
+| Code | Meaning |
 |---|---|
-| `0` | 成功 |
-| `1` | 失敗或被擋（包括連不到遠端的 `git pull failed`） |
-| `2` | 用法錯誤 |
-| `3` | 信已 commit 但還沒推上去；`pigeon push` 一開頭就連不到遠端；`review-diff` 抓不到最新的遠端狀態；哨兵的 `once`、`daemon` 發現已經有一個在跑，或 `stop` 發現它跑在別台機器上 |
-| `4` | 需要人決定（包括被 scope 拒絕的指令；`create` 或 `join` 因為 noreply 規則、或會影響 agent 的檔而停下） |
-| `5` | 只有 `pigeon sentinel wait`：沒有哨兵在跑 |
+| `0` | it worked |
+| `1` | failed or refused (also when the remote cannot be reached: `git pull failed`) |
+| `2` | wrong usage |
+| `3` | the letter is committed but not pushed yet; `pigeon push` could not reach the remote to begin with; `review-diff` could not get the latest state of the remote; `once` or `daemon` of the sentinel found one that is running already, or `stop` found it on another machine |
+| `4` | a person has to decide (also: a command refused because of the scope; `create` or `join` stopped by the noreply rule or by files that can influence an agent) |
+| `5` | only `pigeon sentinel wait`: no sentinel is running |
 
-## 版本
+## Version
 
-版本就是 commit。`pigeon --version` 印版本號，`pigeon verify` 重新比對這份工具箱與它所在的 commit；更新的做法見 [ONBOARDING.md](ONBOARDING.md) 第 1 節（你是邀請人的話，見 [PLAYBOOK.md](PLAYBOOK.md) 第 5 節）。
-協定版本 1（`mailbox.json` 的 `protocol`）。目錄與信的格式和較早、沒有 `mailbox.json` 的同類信箱相容（`pigeon join … --role … --other …` 可以加入那種 repo）。
+A version is a commit. `pigeon --version` prints the version number, and `pigeon verify` compares this copy of the kit with the commit it is at. How to update: [ONBOARDING.md](ONBOARDING.md), section 1 (if you are the one who invites: [PLAYBOOK.md](PLAYBOOK.md), section 5).
+The protocol version is 1 (`protocol` in `mailbox.json`). Folders and letters are compatible with older mailboxes of the same kind that have no `mailbox.json` (`pigeon join … --role … --other …` joins such a repository).
 
-## 自己跑測試
+## Running the tests yourself
 
 ```bash
 cd ~/pigeon-kit

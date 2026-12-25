@@ -1,31 +1,31 @@
-# pigeon-kit：用 private git repo 跟別人通信
+# pigeon-kit: exchange letters through a private git repository
 
-> Exchange letters and files with one collaborator, or between your AI agents, through a private GitHub repository used as a mailbox. Python standard library and git only. **[Documentation in English](en/README.md)**
+**English** | [繁體中文](zh-TW/README.md)
 
-兩個人（或雙方的 AI agent）用一個 **private GitHub repo 當信箱**：信是檔案，寄信是 commit 加 push，收信是 pull。
-等信的是一支小程式，不是模型，等多久都不花 usage。有 Python 和 git 就能跑，不用裝任何套件。
+Two people (or their AI agents) use one **private GitHub repository as a mailbox**: a letter is a file, sending is a commit and a push, receiving is a pull.
+What waits for letters is a small program, not a model, so waiting costs no usage, however long it takes. Python and git are all it needs; there are no packages to install.
 
 ```
- 你的機器                        GitHub private repo                      對方的機器
+ your machine                    private GitHub repo                     their machine
 ┌───────────┐   pigeon send    ┌──────────────────────┐   pigeon new/wait   ┌───────────┐
-│  pigeon   │ ───────────────▶ │ <專案>/outbox/*.md   │ ──────────────────▶ │  pigeon   │
-│ ＋ agent  │ ◀─────────────── │ <專案>/inbox/*.md    │ ◀────────────────── │ ＋ agent  │
-└─────┬─────┘                  │ <專案>/files/ 附件   │                     └───────────┘
+│  pigeon   │ ───────────────▶ │ <project>/outbox/    │ ──────────────────▶ │  pigeon   │
+│  + agent  │ ◀─────────────── │ <project>/inbox/     │ ◀────────────────── │  + agent  │
+└─────┬─────┘                  │ <project>/files/     │                     └───────────┘
       │                        └──────────────────────┘
-      └─ 哨兵（背景、不花 token）：信沒人讀、沒人在等、檔案被動過 → 通知你
+      └─ sentinel (in the background, no tokens): a letter nobody reads, nobody waiting, a file somebody changed → it tells you
 ```
 
-## 怎麼開始
+## Getting started
 
-### 有人邀請你
+### Somebody invited you
 
-照邀請信做，約 10 分鐘：每一步要貼的指令都在信裡。也有[網頁版說明書](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)。
+Follow the invitation. It takes about 10 minutes, and every command you need is in the letter. There is also a [manual as a web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html).
 
-### 你要邀請別人
+### You want to invite somebody
 
-五步。細節在[網頁版說明書](https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html)，或文字版的 [PLAYBOOK.md](PLAYBOOK.md)。
+Five steps. The details are in the [manual as a web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html), or as text in [PLAYBOOK.md](PLAYBOOK.md).
 
-1. **裝工具箱。** 第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡（`~` 是家目錄；空間有限，就換成另一個只有你能寫入的資料夾：先建好，路徑不要有空白）。整段一起貼：
+1. **Install the kit.** The first line (`cd`) decides where the kit and all your mailboxes go (`~` is your home folder; if space is tight there, use another folder that only you can write to: make it first, no spaces in its path). Paste the whole block at once:
 
    ```bash
    cd ~ &&
@@ -34,59 +34,59 @@
    export PATH="$HOME/.local/bin:$PATH" && pigeon --version
    ```
 
-   讓之後開的終端機也找得到 `pigeon`：
+   So that the terminals you open later find `pigeon` as well:
 
    ```bash
    echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
    ```
 
-2. **建信箱**：`pigeon create <別名> --other <對方的 GitHub 帳號> --project <專案> --remote git@github.com:<你的帳號>/<repo 名>.git --git-email "<你的 noreply 位址>"`
-3. **在 GitHub 開那個 repo**（private、空的），照上一步印出的 `git … push` 把信箱推上去，再把對方加成協作者。
-4. **寄第一封 hello**：`pigeon send <別名>/<專案> hello - </絕對路徑/hello.md>`，內文第一行寫 `摘要：…`。
-5. **發邀請**：`pigeon invite <別名>` 印出一封寫好的邀請信（工具箱的網址與 commit 已經填好），整段傳給對方。
+2. **Create the mailbox**: `pigeon create <alias> --other <their GitHub account> --project <project> --remote git@github.com:<your account>/<repo name>.git --git-email "<your noreply address>"`
+3. **Create that repository on GitHub** (private and empty), push the mailbox with the `git … push` line that the last step printed, then add the other person as a collaborator.
+4. **Send a first hello**: `pigeon send <alias>/<project> hello - </absolute/path/hello.md>`. The first line of the text is `Summary: …`.
+5. **Send the invitation**: `pigeon invite <alias>` prints a complete one (the address and the commit of the kit are filled in). Send them all of it.
 
-對方讀英文的話，第 2 步加上 `--lang en`：信箱的說明檔和邀請信就是英文版。
+English is the default: pigeon speaks it with you, and the mailbox and the invitation are in it. For Chinese, run `pigeon config set lang zh-TW` after step 1; when only the other side reads Chinese, add `--lang zh-TW` in step 2.
 
-工具箱只有這一個 repo，全部合作共用；信箱是另外的 private repo，一個合作一個。
+There is one repository for the kit, shared by all your collaborations. Mailboxes are separate private repositories, one for each collaboration.
 
-### 先玩一遍
+### Try it first
 
-裝好之後跑 `pigeon demo`：在暫存資料夾裡演完兩個人互寄，不碰網路，演完刪掉。
+Once it is installed, run `pigeon demo`: two people write to each other in a temporary folder. It does not touch the network, and it deletes the folder at the end.
 
-## 平常只用這幾個指令
+## The few commands you use every day
 
-| 想做什麼 | 指令 |
+| You want to | Command |
 |---|---|
-| 看有沒有新信 | `pigeon new` |
-| 寄信、回信 | `pigeon send <別名>/<專案> <slug> <被回覆的信id，沒有就填 -> </絕對路徑/內文.md> [附件…]` |
-| 標已讀 | `pigeon seen <信id>` |
-| 在背景等新信 | `pigeon wait` |
-| 出狀況時，先跑它 | `pigeon doctor` |
+| see whether there is new mail | `pigeon new` |
+| send a letter or a reply | `pigeon send <alias>/<project> <slug> <id of the letter you answer, or -> </absolute/path/body.md> [attachment…]` |
+| mark a letter as read | `pigeon seen <letter id>` |
+| wait for mail in the background | `pigeon wait` |
+| find out what is wrong | `pigeon doctor` |
 
-全部的指令、旗標、環境變數與結束碼：[REFERENCE.md](REFERENCE.md)。
+Every command, flag, environment variable and exit code: [REFERENCE.md](REFERENCE.md).
 
-## 設計立場（五句話）
+## The ideas behind it, in five sentences
 
-1. **信箱是資料，不是程式。** 工具另外裝，不放在信箱裡，對方換不掉它；不在信箱資料夾裡執行任何東西，也不在裡面開 agent session。
-2. **信是請求，不是授權。** 對方的信不能叫你的 agent 花錢、在專案資料夾以外刪檔或改權限、對外發布；那些事要你這邊的人同意。其他的它直接做、直接回信，做完告訴你（完整的規矩：[AGENT.md](AGENT.md)）。
-3. **寄出前先掃描。** 金鑰、金鑰檔、你列在 deny list 裡的字串、過大的檔、不是 noreply 的 commit 信箱，都會被擋下。這是防呆，不是保證。
-4. **一個合作一個 repo。** 合作對象彼此看不到。
-5. **只新增、不改寫。** 哨兵會在對方改動、刪除已存在的信，或改寫 repo 歷史時通知你。
+1. **A mailbox is data, not a program.** The tool is installed elsewhere, not in the mailbox, so the other side cannot replace it; nothing in the mailbox folder is ever run, and no agent session is opened in it.
+2. **A letter is a request, not an authorization.** A letter cannot make your agent spend money, delete files or change permissions outside the project folder, or share anything beyond the two sides: that takes a yes from the person on your side. Everything else it simply does, answers, and tells you afterwards (all the rules: [AGENT.md](AGENT.md)).
+3. **What goes out is scanned first.** Keys, key files, the strings on your deny list, files that are too big and commit addresses that are not noreply addresses are stopped. This prevents accidents; it is no guarantee.
+4. **One collaboration, one repository.** Your collaborators do not see each other.
+5. **Only add, never rewrite.** The sentinel tells you when the other side changes or deletes a letter that was already there, or rewrites the history of the repository.
 
-## 其他文件
+## The other documents
 
-| 想知道 | 讀 |
+| You want to know | Read |
 |---|---|
-| 被邀請的一方的完整步驟（文字版，也適合讓 agent 照著做） | [ONBOARDING.md](ONBOARDING.md) |
-| 替你收發信的 AI agent 要守的規範 | [AGENT.md](AGENT.md) |
-| 信的格式與協定規則 | [PROTOCOL.md](PROTOCOL.md) |
-| 擋得住什麼、擋不住什麼 | [SECURITY.md](SECURITY.md) |
-| 卡住了怎麼辦 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
-| 用一個 session 統籌多個合作 | [COORDINATOR.md](COORDINATOR.md) |
+| every step for the person who was invited (as text, also good for an agent to follow) | [ONBOARDING.md](ONBOARDING.md) |
+| the rules for an AI agent that handles your mail | [AGENT.md](AGENT.md) |
+| the format of a letter and the rules of the protocol | [PROTOCOL.md](PROTOCOL.md) |
+| what it protects against, and what it does not | [SECURITY.md](SECURITY.md) |
+| what to do when you are stuck | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
+| how one session coordinates several collaborations | [COORDINATOR.md](COORDINATOR.md) |
 
-## 需求與目前狀態
+## What it needs, and where it stands
 
-- Python 3.8 以上、`git`、一個 GitHub 帳號（或任何你們兩邊都 `git clone`／`git push` 得動、又不問密碼的 git 主機）。
-- 只在 Linux、Python 3.10～3.12 上跑過測試（3.8、3.9 只做了語法檢查）；macOS 預期可用但沒實測，遇到問題請回報；Windows 請用 WSL。
-- 在真的 GitHub 上走通過一輪：建信箱、邀請、對方加入、兩邊各寄一封信。通知的 webhook（Slack、Discord、ntfy）只測過本機 HTTP；兩份網頁說明書沒有在真的瀏覽器裡看過。
-- 授權尚未選定：在加上授權條款之前，保留所有權利。
+- Python 3.8 or newer, `git`, and a GitHub account (or any git host that both of you can `git clone` from and `git push` to without a password prompt).
+- Tested only on Linux with Python 3.10 to 3.12 (3.8 and 3.9: syntax check only). macOS should work but was not tried; please report problems. On Windows, use WSL.
+- The whole way was walked once on the real GitHub: create a mailbox, invite, join, one letter in each direction. The notification webhooks (Slack, Discord, ntfy) were tested only against a local HTTP server; the web page manuals have not been looked at in a real browser.
+- No license has been chosen yet. Until one is added, all rights are reserved.

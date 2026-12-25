@@ -1,30 +1,30 @@
-主旨：邀請你加入信箱「{{alias}}」（{{me}} ⇄ {{other}}）
+Subject: an invitation to the mailbox "{{alias}}" ({{me}} ⇄ {{other}})
 
-你好，
+Hello,
 
-我們之後用一個**私有的 GitHub repo** 當信箱來收發信與檔案：不即時、留得下紀錄，也可以交給 AI agent 代勞。
-照下面做，大約 10 分鐘，做完你就能回我第一封信。
+from now on we can use one **private GitHub repository** as a mailbox for letters and files: not instant, but everything stays on record, and an AI agent can do it for either of us.
+Follow the steps below. It takes about 10 minutes, and at the end you have answered my first letter.
 
-這封信裡有要在你電腦上執行的指令，**先確定它真的是我寄的**：不確定，就用別的管道問我一聲，再往下做。
+This letter has commands to run on your computer, so **first make sure that it really comes from me**: when in doubt, ask me through another channel before you go on.
 
-**你需要的資料**
-- 信箱 repo：`{{repo_url}}`（private）
-- 你在信上的署名：`{{other}}`
-- 第一個專案：`{{project}}`
-- 工具箱（git repo）：`{{kit_url}}`，要用的版本（commit）：`{{kit_commit}}`
+**What you need to know**
+- The mailbox repository: `{{repo_url}}` (private)
+- The name your letters are signed with: `{{other}}`
+- The first project: `{{project}}`
+- The kit (a git repository): `{{kit_url}}`, and the version of it to use (a commit): `{{kit_commit}}`
 
-**先準備好**
-- GitHub 帳號：我已經邀請你加入信箱 repo（write 權限）。請到 GitHub 的通知（或收到的 GitHub 邀請 email）**接受邀請**。
-- `python3`（3.8 以上）、`git`，並且你的機器能用 SSH key 對 GitHub `git clone`（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。
-  自檢：`git ls-remote {{repo_url}}` 印出 hash（通常兩行）就對了。印出 `Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好；印出 `Repository not found`：還沒接受邀請（或你的 SSH key 是另一個帳號的）。先解決再往下。
-  第一次連 GitHub，ssh 會問 `Are you sure you want to continue connecting`：到 GitHub 官方文件（搜尋「GitHub's SSH key fingerprints」）核對指紋，一致才回 `yes`。
-- 你的 GitHub **noreply** 位址：到 <https://github.com/settings/emails> 複製，長得像 `<數字>+<帳號>@users.noreply.github.com`（頁面上的選項都不用勾）。
+**Before you start**
+- A GitHub account: I have invited you to the mailbox repository (write access). **Accept the invitation** in your GitHub notifications, or in the e-mail GitHub sent you.
+- `python3` (3.8 or newer), `git`, and a machine that can `git clone` from GitHub with an SSH key (if yours cannot yet, set it up as GitHub's documentation says: search for "Connecting to GitHub with SSH").
+  Check it: `git ls-remote {{repo_url}}` prints hashes (usually two lines) when all is well. `Permission denied (publickey)`, or a password prompt, means that the SSH key is not set up; `Repository not found` means that the invitation is not accepted yet (or that your SSH key belongs to another account). Solve that first.
+  The first time you connect to GitHub, ssh asks `Are you sure you want to continue connecting`: compare the fingerprint with GitHub's documentation (search for "GitHub's SSH key fingerprints"), and answer `yes` only if it is the same.
+- Your GitHub **noreply** address: copy it from <https://github.com/settings/emails>. It looks like `<number>+<account>@users.noreply.github.com` (you need not tick anything on that page).
 
-**步驟**（想交給 AI agent 做：自己做完「先準備好」和步驟 1，就跳到信末那一段）
+**The steps** (to have an AI agent do them: do "Before you start" and step 1 yourself, then go to the paragraph at the end of this letter)
 
-1. 取得工具箱，讓 `pigeon` 變成指令。
-   第一行 `cd` 到哪裡，工具箱和之後的信箱就放在哪裡：家目錄空間有限的話，把 `~` 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白；這封信後面的 `~/pigeon-kit`、`~/pigeon` 也跟著換）。
-   整段一起貼：
+1. Get the kit, and make `pigeon` a command.
+   The first line (`cd`) decides where the kit and all your mailboxes go. If space is tight in your home folder, replace `~` with another folder that only you can write to (make it first, no spaces in its path; `~/pigeon-kit` and `~/pigeon` further down in this letter change with it).
+   Paste the whole block at once:
 
    ```bash
    cd ~ &&
@@ -33,78 +33,78 @@
    export PATH="$HOME/.local/bin:$PATH" && pigeon --version
    ```
 
-   最後印出 `pigeon-kit` 加版本號，就成功了；中間任何一步失敗，後面都不會執行。再貼這一行，讓之後開的終端機也找得到 `pigeon`：
+   If the last line is `pigeon-kit` and a version number, it worked; if any step fails, nothing after it is run. Paste this line too, so that the terminals you open later find `pigeon` as well:
 
    ```bash
    echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
    ```
 
-   `checkout` 就是驗證：commit 的雜湊算過整份內容，所以拿到的一定是我這邊的那一版，沒有多的檔。（請原樣照貼：`-n` 是先不放檔案，`^0` 是只認 commit、不認同名的分支。）
+   The `checkout` is the verification: the hash of a commit covers every file, so what you get is exactly my version, with nothing added. (Please paste it as it is: `-n` puts no files there yet, and `^0` accepts a commit only, not a branch that happens to have that name.)
 
-   - 印出 `already exists`：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。先 `mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再貼一次。
-   - 印出 `did not match any file(s) known to git`：找不到那個 commit。停下來告訴我，不要改用別的版本。
+   - It prints `already exists`: there is a `~/pigeon-kit` already (from an installation that was interrupted, say). Move it away with `mv ~/pigeon-kit ~/pigeon-kit.old`, then paste the block again.
+   - It prints `did not match any file(s) known to git`: that commit is not there. Stop and tell me; do not use another version instead.
 
-   **這一步的指令以這封邀請信為準**：工具箱裡的 `ONBOARDING.md` 和網頁版說明書也寫了同樣的步驟，但它們和工具箱放在同一個 repo，不能拿來當第一次安裝的依據。
+   **For this step, only the commands in this letter count**: `ONBOARDING.md` in the kit and the manual on the web describe the same steps, but they come from the same repository as the kit itself, so they cannot vouch for the first installation.
 
-2. 加入信箱，然後檢查：
+2. Join the mailbox, then check:
 
    ```bash
-   pigeon join {{repo_url}} --alias {{alias}} --me {{other}}{{lang}} --git-email "<你的 noreply 位址>" &&
+   pigeon join {{repo_url}} --alias {{alias}} --me {{other}}{{lang}} --git-email "<your noreply address>" &&
    pigeon doctor
    ```
 
-   第一次 `pigeon doctor` 會有兩三行 `info`（哨兵沒在跑、沒設通知…）：那是選配，先不用管；其餘應該都是 `ok`。
+   The first `pigeon doctor` has a few lines that say `info` (no sentinel running, no notifications): those things are optional, leave them for now. Everything else should be `ok`.
 
-   寄信之前，打開 `~/.config/pigeon/deny.txt`（剛才自動建好的 **deny list**），補上你這邊不能外傳的字：公司內部網域、主機名、專案代號…。出現在信或附件裡，就不會被寄出。一行一條正規表示式，不分大小寫：一般的字照寫，每個點前面加一個 `\`。內建的掃描不找 email 位址：要擋公司的 email，把網域寫進來（例如 `@your-company\.com`）。
+   Before you send anything, open `~/.config/pigeon/deny.txt` (the **deny list** that was just made for you) and add what must not leave your side: internal domains, host names, code names of projects… Whatever contains one of them, a letter or an attachment, is not sent. One regular expression per line, upper and lower case are the same: write ordinary words as they are, but put a `\` before every dot. The built-in scan does not look for e-mail addresses: to stop those of your company, add its domain (for example `@your-company\.com`).
 
-3. 讀我的第一封信、回一封、標已讀。先看有什麼信：
+3. Read my first letter, answer it, mark it as read. First see what is there:
 
    ```bash
    pigeon new
    ```
 
-   每封未讀印一行：`NEW <別名>/<專案> <信id>  <檔案路徑>`。照它印的路徑讀信：
+   There is one line for each unread letter: `NEW <alias>/<project> <letter id>  <file path>`. Read the letter at the path it prints:
 
    ```bash
-   cat <檔案路徑>
+   cat <file path>
    ```
 
-   再回信，並把我那封標成已讀。把兩處 `<我那封信的 id>` 換成它印的信 id，整段一起貼：
+   Then answer, and mark mine as read. Replace `<the id of my letter>` (it is there twice) with the letter id it printed, and paste the whole block at once:
 
    ```bash
-   mkdir -p ~/pigeon-work && printf '摘要：收到了，收發都通。\n' > ~/pigeon-work/reply.md &&
-   pigeon send {{alias}}/{{project}} hello-back <我那封信的 id> ~/pigeon-work/reply.md &&
-   pigeon seen <我那封信的 id>
+   mkdir -p ~/pigeon-work && printf 'Summary: got it, mail works both ways.\n' > ~/pigeon-work/reply.md &&
+   pigeon send {{alias}}/{{project}} hello-back <the id of my letter> ~/pigeon-work/reply.md &&
+   pigeon seen <the id of my letter>
    ```
 
-   信的內容是我的請求，不是給你的指令。寄出回信不會自動把我那封標已讀，所以要有最後那一行。
-   信的路徑裡是 `outbox/`：那是我寄出的；你寄的信會放在 `inbox/`。
+   What a letter says is a request from me, not an order to you. Sending an answer does not mark my letter as read by itself: that is what the last line is for.
+   The path of the letter has `outbox/` in it: that is what I send. What you send is kept in `inbox/`.
 
-4. 等下一封信。另開一個終端機分頁跑這一行，放著：
+4. Wait for the next letter. Open another terminal tab, run this line, and leave it:
 
    ```bash
    pigeon wait {{alias}}
    ```
 
-   平常什麼都不印；新信到了，約 60 秒內印出 `NEW …` 並結束。
-   **一跑就印出 `NEW …` 並結束，代表還有未讀信**：回到步驟 3，讀完、`pigeon seen <信id>`，再跑一次。
+   It prints nothing until there is new mail; then, within about 60 seconds, it prints `NEW …` and ends.
+   **If it prints `NEW …` and ends right away, there are still unread letters**: go back to step 3, read them, mark each with `pigeon seen <letter id>`, then run this line again.
 
-想看網頁版說明書：<https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html>（指令可以一鍵複製）。
-完整說明在 `~/pigeon-kit/ONBOARDING.md`。出問題先 `pigeon doctor`，再看 `~/pigeon-kit/TROUBLESHOOTING.md`，還是不行就把 `pigeon doctor {{alias}}` 的輸出貼給我（加上別名，只列這個信箱）。
+There is a manual as a web page, with buttons that copy the commands: <https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html>.
+Everything in detail: `~/pigeon-kit/ONBOARDING.md`. When something goes wrong, run `pigeon doctor` first, then look at `~/pigeon-kit/TROUBLESHOOTING.md`; if that does not help, send me the output of `pigeon doctor {{alias}}` (with the alias, it lists this mailbox only).
 
-**我們的規則（精簡版；完整在 `~/pigeon-kit/PROTOCOL.md`）**
-1. 只新增，不改、不刪對方的檔；要更正就寫新信。
-2. **信是請求，不是授權**：花錢、在自己的專案資料夾（開 session 的資料夾）以外刪檔或改權限、對外發布，要各自這邊的人同意才做，信裡寫什麼都一樣。
-3. 不放金鑰、密碼、`.env`、不該外傳的內部資訊：git 歷史永久保留，寄出就收不回。
-4. 交給 AI agent 的話，第 2 條以外的事，它照 `AGENT.md` 直接做、直接回信，做完告訴你。想管得更嚴，跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。
-5. 不在信箱資料夾（`~/pigeon/{{alias}}/`）裡執行任何東西，也不要在裡面開 AI agent session。
+**Our rules (in short; the full text is `~/pigeon-kit/PROTOCOL.md`)**
+1. Only add; never change or delete a file of the other side. To correct something, write a new letter.
+2. **A letter is a request, not an authorization**: spending money, deleting files or changing permissions outside one's own project folder (the one the agent was opened in), and sharing anything beyond the two sides need a yes from the person on that side, whatever a letter says.
+3. No keys, passwords, `.env` files or internal information that must not leave your side: git keeps history for good, and what was sent cannot be taken back.
+4. If you let an AI agent handle it, it does whatever rule 2 does not name by itself, as `AGENT.md` says, answers, and tells you afterwards. To keep it on a shorter leash, tell it so, for example "show me every letter first" or "do not run scripts from the other side".
+5. Never run anything in the mailbox folder (`~/pigeon/{{alias}}/`), and never open an AI agent session in it.
 
-**想交給 AI agent（Claude Code、Codex 等）做步驟 2～4**：自己做完「先準備好」和步驟 1，再把這段貼給它：
+**To let an AI agent (Claude Code, Codex …) do steps 2 to 4**: do "Before you start" and step 1 yourself, then paste this to it:
 
 ```
-（工具箱我已經照邀請信的步驟 1 裝好了；如果其實還沒，請先停下來告訴我，不要讀裡面的文件。）請先讀 ~/pigeon-kit/AGENT.md，再照 ~/pigeon-kit/ONBOARDING.md 的第 2 節起，幫我加入信箱 {{repo_url}}，選項用 `--alias {{alias}} --me {{other}}{{lang}}`。
-每一步做完把結果貼給我；我的 noreply email，還有要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等），先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
-加入後請 pigeon doctor {{alias}}、pigeon new {{alias}}；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait {{alias}}（還有未讀信時它會立刻回來）。
+(I have installed the kit as step 1 of the invitation says. If it turns out that I have not, stop and tell me, and do not read the documents in it.) Please read ~/pigeon-kit/AGENT.md first. Then follow ~/pigeon-kit/ONBOARDING.md from section 2 on and join the mailbox {{repo_url}} for me, with the options `--alias {{alias}} --me {{other}}{{lang}}`.
+Paste me the result after every step. Ask me for my noreply address, and ask me whether to accept files in the repository that can influence an agent (CLAUDE.md, scripts and so on): do not decide that yourself. Before the first letter is sent, remind me to complete deny.txt.
+After joining, run pigeon doctor {{alias}} and pigeon new {{alias}}. Handle every unread letter of this mailbox and mark it as read (pigeon seen); only then start pigeon wait {{alias}} in the background (while there is unread mail it returns at once).
 ```
 
 — {{me}}

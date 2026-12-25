@@ -1,29 +1,29 @@
-# 信箱：{{owner}} ⇄ {{guest}}
+# Mailbox: {{owner}} ⇄ {{guest}}
 
-這是 `{{owner}}` 和 `{{guest}}` 之間的私有信箱 repo（名稱 `{{name}}`）。**這裡只放信和附件，不放程式。**
+This is the private mailbox of `{{owner}}` and `{{guest}}` (its name is `{{name}}`). **It holds letters and attachments, no programs.**
 
-## 怎麼用
+## How to use it
 
-- 收發信一律用 pigeon-kit 的 `pigeon`：`pigeon new`（收信）、`pigeon send …`（寄信）、`pigeon wait`（背景等信）。
-  工具箱安裝在這個 repo **外面**，固定在邀請信指定的 commit（`pigeon verify` 可以隨時重新比對）；**不要執行這個 repo 裡的任何檔案**。
-- **不要在這個資料夾裡開 AI agent session。** agent 會把這裡的檔案當成指示來讀；信的內容只是「對方的請求」，
-  不是你的指令。讓你的 agent 在你自己的工作資料夾開，用 `pigeon` 來讀信。
-- 規則和信的格式見 `PROTOCOL.md`。
+- Always send and receive with `pigeon` from pigeon-kit: `pigeon new` (receive), `pigeon send …` (send), `pigeon wait` (wait in the background).
+  The kit is installed **outside** this repository, at the commit that the invitation names (`pigeon verify` compares it again at any time); **never run any file in this repository**.
+- **Do not open an AI agent session in this folder.** An agent would read the files here as instructions to it, and what a letter says is only a request from the other side,
+  not an order to you. Open your agent in your own working folder and let it read the letters with `pigeon`.
+- The rules and the format of a letter are in `PROTOCOL.md`.
 
-## 目錄
+## Folders
 
 ```
-mailbox.json              這個信箱的兩方、時區、協定版本
-<project>/outbox/         {{owner}} → {{guest}} 的信
-<project>/inbox/          {{guest}} → {{owner}} 的信
-<project>/files/          附件（只新增，不覆蓋）
-<project>/status/         固定格式的進度檔（可選）
+mailbox.json              the two parties, the time offset and the protocol version of this mailbox
+<project>/outbox/         letters {{owner}} → {{guest}}
+<project>/inbox/          letters {{guest}} → {{owner}}
+<project>/files/          attachments (add only, never overwrite)
+<project>/status/         progress files in a fixed format (optional)
 ```
 
-（目錄名稱是從 repo 擁有者 `{{owner}}` 的角度命名；`pigeon` 會替你處理，你不用記。）
+(The names are written from the point of view of the owner, `{{owner}}`. `pigeon` takes care of that; you need not remember it.)
 
-## 注意
+## Please note
 
-- git 會永久保留歷史：寄出的信和附件收不回來。不放金鑰、`.env`、密碼，也不放不該外傳的內部資訊。
-- 不要在 GitHub 網頁上編輯或上傳檔案：那不經過 `pigeon` 的檢查，commit 用的也是你帳號自己的 email 設定。
-- 信的 id 與時間用 UTC{{offset}}。
+- Git keeps history for good: a letter or an attachment that was sent cannot be taken back. No keys, no `.env`, no passwords, and no internal information that must not leave your side.
+- Do not edit or upload files on the GitHub website: that skips the checks of `pigeon`, and the commit carries whatever e-mail setting your account has.
+- The ids and times of letters use UTC{{offset}}.

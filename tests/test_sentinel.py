@@ -8,6 +8,8 @@ import http.server
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import signal
 import socket
@@ -995,6 +997,20 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(log.unacked(), [])
         self.assertEqual(log.append([{'event': 'X'}])[0]['seq'], 4)
 
+    def test_a_file_that_is_not_what_was_acknowledged_counts_as_nothing_acknowledged(self):
+        """The events come again, and the next acknowledgement writes a good file. Somebody opened it in an editor that saves in
+        another encoding, or a disk lost the end of it: that is no reason for an error of Python's in whoever reads it."""
+        log = EventLog(self.d)
+        log.append([{'event': 'NEW'}] * 3)
+        for data, still_open in ((json.dumps({'acked': 2}).encode('utf-16'), [1, 2, 3]), (b'\xff\xfe\x00', [1, 2, 3]), (b'{"acked": 2, "ex', [1, 2, 3]), (b'', [1, 2, 3]),
+                                 (b'[2]', [1, 2, 3]), (b'{"acked": "2", "extra": [3]}', [1, 2]), (b'{"acked": 1, "extra": 5}', [2, 3]),
+                                 (b'{"acked": 1, "extra": ["2", 3]}', [2])):
+            log.cursor_path.write_bytes(data)
+            with self.subTest(data):
+                self.assertEqual([e['seq'] for e in log.unacked()], still_open)
+                self.assertEqual([e['seq'] for e in log.ack_all()], still_open)
+                self.assertEqual((log.unacked(), log.cursor()), ([], 3))
+
     def test_compaction_keeps_unacknowledged_events_and_the_numbering(self):
         log = EventLog(self.d)
         saved = (EventLog.MAX_BYTES, EventLog.KEEP_TAIL)
@@ -1687,7 +1703,7 @@ class SentinelCase(MailboxCase):
     def cfg(self, who=None):
         return load_config(Path((who or self.bob).home), scope='')
 
-    def send(self, who, slug, project='hello', alias='demo', text='Summary: ping\n\nbody'):
+    def send(self, who, slug, project='hello', alias='demo', text='Summary: ping\n\nWHAT IT SAYS'):
         p = who.write('l-%s.md' % slug, text)
         who.ok('send', '%s/%s' % (alias, project), slug, '-', p)
 
@@ -2416,6 +2432,150 @@ class IsolationTests(SentinelCase):
         self.assertIn('"peer": "other"', o)
         self.assertNotIn('"peer": "demo"', o)
 
+    def test_the_hint_to_listen_again_names_the_mailboxes_this_wait_was_for(self):
+        """Woken by one mailbox, the session that listens to all of them was told to go on with `--peer <that one>`: whoever did
+        as told heard nothing from the others any more, and `ack` was shown without the mailbox when there were several. The same
+        for what stands in front (--scope, --home, or their variables), which is gone in the next shell: `ack --all` would be about
+        every mailbox."""
+        self.send(self.alice, 'a1')
+        self.cycle(0)
+        self.cycle(6)                                                           # an event in `demo`, none in `other`
+
+        def last(*args):
+            """The two commands in the last line, without the one word that a reader replaces."""
+            code, o, e = self.bob.run(*args) if args[0] != 'pigeon' else self.plain(*args[1:])
+            self.assertEqual(code, 0, o + e)
+            line = re.fullmatch(r'After handling: (.*)\.\.\. \(or --all\)\. Then re-arm: (.*)', o.splitlines()[-1])
+            return line.groups()
+        me = 'pigeon --home %s' % self.bob.home
+        ack, wait = me + ' sentinel ack --peer demo <seq>', me + ' sentinel wait'
+        self.assertEqual(last('sentinel', 'wait', '--no-ensure'), (ack, wait))
+        self.assertEqual(last('sentinel', 'events'), (ack, wait))
+        self.assertEqual(last('sentinel', 'events', '--peer', 'demo'), (ack, wait + ' --peer demo'))
+        words = shlex.split(last('pigeon', '--home', os.path.relpath(self.bob.home), 'sentinel', 'events')[1])
+        self.assertEqual((os.path.isabs(words[2]), os.path.samefile(words[2], self.bob.home), words[3:]), (True, True, ['sentinel', 'wait']))
+        with mock.patch.dict(os.environ, PIGEON_HOME=str(self.bob.home)):
+            self.assertEqual(last('pigeon', 'sentinel', 'events'), (ack, wait))
+        odd = self.tmp / "bob's own"
+        odd.symlink_to(self.bob.home)
+        self.assertEqual(shlex.split(last('pigeon', '--home', str(odd), 'sentinel', 'events')[1]), ['pigeon', '--home', str(odd), 'sentinel', 'wait'])
+        usual = self.tmp / 'xdg' / 'pigeon'
+        usual.parent.mkdir()
+        usual.symlink_to(self.bob.home)
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(usual.parent)):    # the usual place, which every command finds by itself
+            os.environ.pop('PIGEON_HOME', None)
+            self.assertEqual(last('pigeon', 'sentinel', 'events'), ('pigeon sentinel ack --peer demo <seq>', 'pigeon sentinel wait'))
+            self.assertEqual(last('pigeon', '--scope', 'demo', 'sentinel', 'events', '--peer', 'demo'),
+                             ('pigeon --scope demo sentinel ack --peer demo <seq>', 'pigeon --scope demo sentinel wait --peer demo'))
+            os.environ['PIGEON_HOME'] = str(self.alice.home)                    # ... unless the shell says that it is another one
+            self.assertEqual(last('pigeon', '--home', str(usual), 'sentinel', 'events')[1], 'pigeon --home %s sentinel wait' % usual)
+        (self.tmp / 'far' / 'away').mkdir(parents=True)
+        (self.tmp / 'far' / 'home').symlink_to(self.bob.home)
+        (self.tmp / 'near').symlink_to(self.tmp / 'far' / 'away')
+        around = '%s/near/../home' % self.tmp                                   # far/home: `..` is that of the folder the link leads to
+        self.assertEqual(last('pigeon', '--home', around, 'sentinel', 'events')[1], 'pigeon --home %s sentinel wait' % around)
+        self.send(self.carol, 'c1', project='x', alias='other')
+        self.cycle(10)
+        self.cycle(16)                                                          # and now in both
+        self.assertEqual(last('sentinel', 'events'), (me + ' sentinel ack <mailbox>#<seq>', wait))
+        ack, wait = last('--scope', 'demo', 'sentinel', 'events')               # as they stand, these two are about `demo` only
+        code, o, e = self.plain(*shlex.split(ack.replace('--peer demo <seq>', '--all'))[1:])
+        self.assertEqual((code, len(self.unacked('demo')), len(self.unacked('other'))), (0, 0, 1), o + e)
+        self.send(self.alice, 'a2')
+        self.cycle(20)
+        self.cycle(26)
+        code, o, e = self.plain(*shlex.split(wait)[1:], '--max-seconds', '60')
+        self.assertEqual((code, '"peer": "demo"' in o, '"peer": "other"' in o), (0, True, False), o + e)
+
+    @staticmethod
+    def plain(*args):
+        """`pigeon <args>` as it is printed, without the --home that `Party.run` puts in front."""
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            code = cli.main(list(args))
+        return code, o.getvalue(), e.getvalue()
+
+    def unacked(self, alias):
+        return EventLog(peer_dir(self.cfg().peer(alias))).unacked()
+
+    def test_the_events_of_one_mailbox_arrive_although_those_of_another_cannot_be_read(self):
+        """What was taken for the caller is printed before anything else is said: an event counts as delivered from then on, and the
+        next `wait` would say nothing about it for a quarter of an hour. The trouble is the answer of the next one."""
+        self.cfg_set('sentinel', {'sessions_dir': 'none', 'new_grace_min': 3, 'owner': [5, 60], 'listen_poll_s': 0.2})
+        self.send(self.alice, 'a1')
+        self.cycle(0)
+        self.cycle(6)
+        broken = self.break_cursor('other')
+        code, o, e = self.bob.run('sentinel', 'wait', '--no-ensure')
+        self.assertEqual((code, '"peer": "demo"' in o), (0, True), o + e)
+        code, o, e = self.bob.run('sentinel', 'wait', '--no-ensure', '--max-seconds', '1')
+        self.assertEqual((code, o), (1, ''))
+        self.assertIn('cannot read the acknowledgements (%s)' % broken, e)
+        code, o, e = self.bob.run('sentinel', 'wait', '--no-ensure', '--peer', 'demo', '--max-seconds', '0.1')
+        self.assertNotEqual(code, 1, o + e)                                     # the others can still be listened to
+
+    def break_cursor(self, alias):
+        path = peer_dir(self.cfg().peer(alias)) / 'cursor.json'
+        path.unlink(missing_ok=True)
+        path.mkdir()
+        return path
+
+    def test_the_events_of_the_others_are_listed_and_settled_although_one_mailbox_cannot_be_read(self):
+        """`ack --all` is what `wait` offers after such a round: it stopped at the first mailbox that it could not read, and what had
+        just been handled came again. The trouble is said last, with exit code 1."""
+        self.send(self.carol, 'c1', project='x', alias='other')
+        self.cycle(0)
+        self.cycle(6)
+        broken = 'cannot read the acknowledgements (%s)' % self.break_cursor('demo')       # the first of the two
+        code, o, e = self.bob.run('sentinel', 'events')
+        self.assertEqual((code, '"peer": "other"' in o, broken in e), (1, True, True), o + e)
+        code, o, e = self.bob.run('sentinel', 'events', '--json')
+        self.assertEqual((code, [x['peer'] for x in json.loads(o)], broken in e), (1, ['other'], True), o + e)
+        code, o, e = self.bob.run('sentinel', 'ack', '--all')
+        self.assertEqual((code, o, broken in e), (1, 'acknowledged 1 event(s)\n', True), o + e)
+        self.assertEqual(self.unacked('other'), [])
+        code, o, e = self.bob.run('sentinel', 'events')
+        self.assertEqual((code, o, broken in e), (1, '', True))                 # not "no unacknowledged events": nobody knows
+
+    def listening(self, *args):
+        """A `sentinel wait` in a process of its own that has started to listen."""
+        p = self.bob.spawn('sentinel', 'wait', '--no-ensure', *args)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        self.assertTrue(wait_for(lambda: list((self.bob.home / 'sentinel' / 'listeners').glob('*.json')), 30))
+        return p
+
+    def test_a_wait_for_every_mailbox_also_hears_one_that_is_registered_while_it_waits(self):
+        """Its registration says "every mailbox", so `status` said that a session was listening; it only ever looked at the
+        mailboxes that were there when it started."""
+        self.cfg_set('sentinel', {'sessions_dir': 'none', 'new_grace_min': 3, 'owner': [5, 60], 'listen_poll_s': 0.2})
+        self.bob.ok('peers', 'remove', 'other')
+        p = self.listening('--max-seconds', '60')
+        self.bob.ok('peers', 'add', 'other', '--clone', str(self.tmp / 'bob' / 'box2'), '--me', 'bob', '--other', 'carol',
+                    '--role', 'guest', '--id-offset', '+00:00')
+        self.send(self.carol, 'c1', project='x', alias='other')
+        self.cycle(0)
+        self.cycle(6)
+        o, e = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0, o + e)
+        self.assertIn('"peer": "other"', o)
+
+    def test_a_wait_goes_on_with_the_mailboxes_it_knows_while_the_configuration_cannot_be_read(self):
+        self.cfg_set('sentinel', {'sessions_dir': 'none', 'new_grace_min': 3, 'owner': [5, 60], 'listen_poll_s': 0.2})
+        self.send(self.alice, 'a1')
+        cfg = self.cfg()
+        p = self.listening('--max-seconds', '60')
+        path = self.bob.home / 'config.json'
+        whole = path.read_text()
+        path.write_text(whole[:20])
+        time.sleep(1)                                                           # several rounds with half a file
+        self.assertIsNone(p.poll(), 'the wait ended')
+        S = Settings.from_config(cfg.sentinel, env=NO_SESSIONS)
+        for minutes in (0, 6):
+            sentinel.run_cycle(cfg, S, [cfg.peer('demo')], T0, do_fetch=True, now=T0 + minutes * MIN)
+        o, e = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0, o + e)
+        self.assertIn('"peer": "demo"', o)
+
     def test_a_scoped_session_sees_and_touches_only_its_own_mailbox(self):
         self.send(self.alice, 'a1')
         self.send(self.carol, 'c1', project='x', alias='other')
@@ -2475,7 +2635,7 @@ class IsolationTests(SentinelCase):
         r = sentinel.notifier_step(cfg, S, cfg.peer('demo'), table, now + 3000, gstate)
         self.assertEqual(r.get('skipped'), 'rate limit (this peer)')
         # the message names the mailbox and the letter, never what is in it
-        self.assertNotIn('body', log_a.read_text())
+        self.assertNotIn('WHAT IT SAYS', log_a.read_text())
 
 
 class NotifierTests(SentinelCase):
@@ -2502,11 +2662,59 @@ class NotifierTests(SentinelCase):
         self.assertFalse(step(130 + 11000)['sent'])           # 1 + remind_max messages, then it is left alone
         lines = log.read_text().strip().splitlines()
         self.assertEqual(len(lines), 3)
-        self.assertNotIn('提醒', lines[0])
-        self.assertIn('提醒', lines[1])
+        self.assertNotIn('(reminder)', lines[0])
+        self.assertIn('(reminder)', lines[1])
         for ln in lines:
             self.assertIn('[demo]', ln)
-            self.assertNotIn('body', ln)
+            self.assertNotIn('WHAT IT SAYS', ln)
+
+    def test_a_notification_is_in_the_language_that_is_set_when_it_is_sent(self):
+        """(The daemon reads the settings again every round, so `config set lang` needs no restart.)"""
+        spec, log = self.notify_cmd()
+        self.cfg_set('notify', spec)
+        self.cfg_set('sentinel', {'sessions_dir': 'none', 'remind_s': 3600})
+        self.send(self.alice, 'status')
+        self.cycle(0)
+        table, g = proc.snapshot(), {'sent': []}
+        for dt, lang in ((130, None), (130 + 3601, 'zh-TW')):
+            if lang:
+                self.bob.ok('config', 'set', 'lang', lang)
+            cfg = self.cfg()
+            self.assertTrue(sentinel.notifier_step(cfg, Settings.from_config(cfg.sentinel, env=NO_SESSIONS), cfg.peer('demo'), table,
+                                                   T0 + dt, g)['sent'])
+        first, reminder = log.read_text(encoding='utf-8').strip().splitlines()
+        self.assertIn('nobody has picked up', first)
+        self.assertIn('\uff08\u63d0\u9192\uff09[demo] \u4fe1\u7bb1\u6709', reminder)              # "(reminder)", in Chinese
+
+    def test_a_registration_renewed_after_the_time_was_taken_is_fresh(self):
+        """`status` and the sentinel take the time first and read the registrations after that. One that was renewed in between is
+        ahead of that time by a moment: a session is listening, whatever the subtraction says. An hour ahead is something else: the
+        clock was set back, and the stamp says nothing until it is written again."""
+        import pigeon_kit.sentinel_store as store
+        cfg = self.cfg()
+        S = Settings.from_config(cfg.sentinel, env=NO_SESSIONS)
+        table = proc.snapshot()
+        for kind in ('listeners', 'waiters'):
+            reg = store.register(cfg.home, kind, None, peers=None)
+            self.addCleanup(reg.remove)
+            if kind == 'listeners':
+                mine = reg
+        ts = mine.rec['ts']
+
+        def view(now):
+            v = store.listener_view(cfg.home, 'demo', S, table, now)
+            return v['listening'], v['attending']
+        for ahead, want in ((0.4, True), (0, True), (-30, True), (-S.listener_fresh_s - 1, False), (3600, False)):
+            with self.subTest(ahead=ahead):
+                self.assertEqual(view(ts - ahead), (want, want))
+        mine.touch(woken_at=ts, done=True)
+        self.assertEqual([view(ts - a) for a in (0.4, -30, -S.woken_s - 1, 3600)], [(False, True), (False, True), (False, False), (False, False)])
+        there = store.home_dir(cfg.home) / 'waiters' / 'another-machine-7.json'                 # seen through a shared home folder
+        store.write_json(there, {'host': 'another-machine', 'pid': 7, 'ts': ts})
+        self.addCleanup(lambda: there.exists() and there.unlink())
+        for ahead, want in ((0.4, True), (-30, True), (-3600, False), (3600, False)):
+            with self.subTest(another_machine=ahead):
+                self.assertEqual('another-machine' in [w['host'] for w in store.load_waiters(cfg.home, S, table, ts - ahead)], want)
 
     def test_an_attending_session_gets_a_longer_grace(self):
         spec, log = self.notify_cmd()
@@ -2593,7 +2801,7 @@ class NotifierTests(SentinelCase):
         """What a session reads from `sentinel events`/`wait` for this mailbox: {letter: has the daemon_notified mark}."""
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            sentinel.emit([(peer, EventLog(peer_dir(peer)).unacked())])
+            sentinel.emit(self.cfg(), None, [(peer, EventLog(peer_dir(peer)).unacked())])
         return {e['letter']: 'daemon_notified' in e for e in (json.loads(ln) for ln in buf.getvalue().splitlines()
                                                               if ln.startswith('{'))}
 
@@ -2744,7 +2952,7 @@ class SessionFlowTests(SentinelCase):
         self.assertTrue(o.startswith('PIGEON_SENTINEL_EVENTS 1'), o)
         self.assertIn('"event": "NEW"', o)
         self.assertIn('-> ', o)                                         # the hint for the agent
-        self.assertIn('pigeon sentinel ack --peer demo', o)
+        self.assertIn('pigeon --home %s sentinel ack --peer demo ' % self.bob.home, o)
         code, o2, e = self.bob.run('sentinel', 'wait', '--max-seconds', '1', '--no-ensure')
         self.assertEqual(o2.strip(), 'PIGEON_SENTINEL_IDLE')            # delivered already: no hot loop
         self.assertIn('"event": "NEW"', self.bob.ok('sentinel', 'events'))   # but it is still there until acknowledged
@@ -2847,7 +3055,10 @@ class SessionFlowTests(SentinelCase):
         spec, log = self.notify_cmd()
         self.cfg_set('notify', spec)
         self.assertIn('sent', self.bob.ok('sentinel', 'test-notify'))
-        self.assertIn('通知設定是通的', log.read_text())
+        self.assertIn('notifications work', log.read_text())
+        self.bob.ok('config', 'set', 'lang', 'zh-TW')                  # in the language of whoever gets it
+        self.assertIn('sent', self.bob.ok('sentinel', 'test-notify'))
+        self.assertIn('通知設定是通的', log.read_text(encoding='utf-8'))
 
     def test_test_notify_without_peer_tests_the_global_channel_and_with_peer_the_mailboxs_own(self):
         """The manual teaches `test-notify --peer <alias>` for a mailbox that has a channel of its own: the plain command
@@ -2989,7 +3200,7 @@ class DaemonTests(SentinelCase):
         msg = log.read_text()
         self.assertIn('[demo]', msg)
         self.assertIn('hello', msg)
-        self.assertNotIn('body', msg)
+        self.assertNotIn('WHAT IT SAYS', msg)
         lid = json.loads(self.bob.ok('sentinel', 'events', '--json'))[0]['letter']
         self.bob.ok('seen', lid)
         end = time.time() + 20

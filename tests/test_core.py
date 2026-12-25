@@ -14,6 +14,7 @@ import json
 import lzma
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -31,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import (KIT, KIT_FILES, LAUNCHER, MailboxCase, Party, git, isolate_git_env, kit_copy, restore_env,  # noqa: E402
                      run_cli, wait_for)
 
-from pigeon_kit import cli, gitops, guard, letters  # noqa: E402
-from pigeon_kit.config import Config, Peer, load_config  # noqa: E402
+from pigeon_kit import cli, gitops, guard, letters, texts  # noqa: E402
+from pigeon_kit.config import LANGS, Config, Peer, load_config  # noqa: E402
 from pigeon_kit.gitops import Repo, parse_host  # noqa: E402
 from pigeon_kit.mail import github_account, noreply_problem  # noqa: E402
 from pigeon_kit.util import PigeonError, parse_offset, redact_text  # noqa: E402
@@ -1643,8 +1644,9 @@ class SignatureTests(MailboxCase):
 
 
 class LanguageTests(MailboxCase):
-    """A mailbox has the language it was made in: its README.md, its PROTOCOL.md and its invitation. Each side has one of its own for
-    what only it reads (its notifications, the notes in its deny list): that of the first mailbox, until it is changed."""
+    """pigeon speaks English, or the language that was chosen with `config set lang`. That one setting decides what a person
+    reads: what a command says about the next step, the notifications, the mailboxes they create and the invitations to them.
+    A mailbox keeps the language it was made in: its README.md, its PROTOCOL.md and its invitation."""
 
     CHINESE = re.compile('[\u4e00-\u9fff]')
 
@@ -1655,59 +1657,154 @@ class LanguageTests(MailboxCase):
     def papers(self, box):
         """(the heading of the README, the language of the PROTOCOL, the entry in mailbox.json) of a clone."""
         protocol = (box / 'PROTOCOL.md').read_bytes()
-        lang, = (lang for lang, folder in (('zh-TW', KIT), ('en', KIT / 'en')) if (folder / 'PROTOCOL.md').read_bytes() == protocol)
+        lang, = (lang for lang in LANGS if cli.paper(lang, 'PROTOCOL.md').read_bytes() == protocol)
         return ((box / 'README.md').read_text(encoding='utf-8').splitlines()[0], lang,
                 json.loads((box / 'mailbox.json').read_text(encoding='utf-8')).get('lang', '(none)'))
 
+    KIT_ON_THE_WEB = ('--project', 'hello', '--kit-url', 'https://example.invalid/pigeon-kit.git', '--kit-commit', 'ab' * 20)
+
     def invitation(self, alias, *more):
-        return self.alice.ok('invite', alias, '--project', 'hello', '--kit-url', 'https://example.invalid/pigeon-kit.git',
-                             '--kit-commit', 'ab' * 20, *more)
+        return self.alice.ok('invite', alias, *self.KIT_ON_THE_WEB, *more)
 
     def another(self, alias, *more):
         """Another mailbox of alice's; returns its clone."""
-        box = self.tmp / alias
-        self.alice.ok('create', alias, '--me', 'alice', '--other', 'carol', '--dir', str(box), '--project', 'hello',
-                      '--git-email', 'alice@example.invalid', *more)
-        return box
+        self.create(self.alice, alias, *more)
+        return self.tmp / alias
 
-    def test_a_mailbox_made_in_english_is_english_for_both_sides(self):
-        self.make_mailbox(lang='en')                                                      # (and bob's join does not stop)
+    def create(self, who, alias, *more):
+        """What `create` says (no remote: `demo` has it)."""
+        return who.ok('create', alias, '--me', 'alice', '--other', 'carol', '--dir', str(self.tmp / alias), '--project', 'hello',
+                      '--git-email', 'alice@example.invalid', *more)
+
+    def join(self, who, *more):
+        return who.run('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(who.box), '--git-email', 'c@example.invalid', *more)
+
+    def push_edit(self, name, data):
+        """A change of alice's to one of the papers of the mailbox."""
+        (self.alice.box / name).write_bytes(data)
+        git(self.alice.box, 'add', '-A')
+        git(self.alice.box, 'commit', '-q', '-m', 'edit')
+        git(self.alice.box, 'push', '-q', 'origin', 'main')
+
+    def test_english_is_what_pigeon_speaks_when_nobody_says_anything(self):
+        self.make_mailbox()                                                               # (and bob's join does not stop)
         for who in (self.alice, self.bob):
             self.assertEqual(self.papers(who.box), ('# Mailbox: alice \u21c4 bob', 'en', 'en'))
             self.assertEqual(self.own(who), 'en')
-            self.assertEqual((who.home / 'deny.txt').read_bytes(), (KIT / 'en' / 'templates' / 'deny.example.txt').read_bytes())
+            self.assertEqual((who.home / 'deny.txt').read_bytes(), (KIT / 'templates' / 'deny.example.txt').read_bytes())
+        self.assertNotRegex(self.create(self.alice, 'second'), self.CHINESE)
         self.assertNotRegex(self.invitation('demo'), self.CHINESE)
         self.assertRegex(self.invitation('demo', '--lang', 'zh-TW'), self.CHINESE)        # one print in the other language
         self.bob.ok('send', 'demo/hello', 'hi', '-', self.bob.write('letter.md', 'Summary: got it\n'))
-        self.assertIn('NEW demo/hello', self.alice.ok('new'))
+        self.assertIn('NEW demo/hello', self.alice.ok('new', 'demo'))
 
-    def test_a_mailbox_made_without_a_word_about_it_is_what_it_always_was(self):
-        """In Chinese, and without an entry in mailbox.json: a kit from before there was a choice joins it without a stop."""
+    def test_one_setting_decides_everything_a_person_reads(self):
+        """Said once, before there is any mailbox: from then on every line that tells the person what happened or what to do is in
+        Chinese (a line of git to paste aside), and so is what the other side gets."""
+        def chinese(said):
+            lines = [ln for ln in said.splitlines() if not ln.startswith('  git ')]
+            self.assertTrue(lines)
+            for line in lines:
+                self.assertRegex(line, self.CHINESE)
+            return said
+        said = chinese(self.alice.ok('config', 'set', 'lang', 'zh-TW'))
+        self.assertIn(str(KIT / 'zh-TW' / 'README.md'), said)                             # where the documents are
+        chinese(self.alice.ok('peers', 'list'))
+        said = chinese(self.create(self.alice, 'first'))
+        self.assertEqual(len(said.splitlines()), 6)                                       # deny.txt, the mailbox, the next step (3), the last one
+        self.assertEqual((self.alice.home / 'deny.txt').read_bytes(), (KIT / 'zh-TW' / 'templates' / 'deny.example.txt').read_bytes())
         self.make_mailbox()
-        for who in (self.alice, self.bob):
-            self.assertEqual(self.papers(who.box), ('# \u4fe1\u7bb1\uff1aalice \u21c4 bob', 'zh-TW', '(none)'))
+        for who in (self.alice, self.bob):                                                # bob had not chosen: that of his first mailbox
+            self.assertEqual(self.papers(who.box), ('# \u4fe1\u7bb1\uff1aalice \u21c4 bob', 'zh-TW', 'zh-TW'))
             self.assertEqual(self.own(who), 'zh-TW')
-            self.assertEqual((who.home / 'deny.txt').read_bytes(), (KIT / 'templates' / 'deny.example.txt').read_bytes())
+        carol = Party(self.tmp, 'carol')
+        code, said, e = self.join(carol)
+        self.assertEqual((code, e), (0, ''))
+        self.assertIn(str(KIT / 'zh-TW' / 'ONBOARDING.md'), chinese(said.split('...\n', 1)[1]))      # (after "cloning ... ...")
+        code, letter, note = self.alice.run('invite', 'demo', *self.KIT_ON_THE_WEB)
+        self.assertRegex(letter, self.CHINESE)
+        self.assertEqual(code, 0)
+        self.assertNotIn('--lang', note)                                                  # one language all over: nothing to say about it
+        self.assertNotRegex(self.alice.ok('config', 'set', 'lang', 'en'), self.CHINESE)   # and back again
+        self.assertNotRegex(self.create(self.alice, 'later'), self.CHINESE)
+
+    def test_the_language_of_a_mailbox_for_somebody_else_leaves_mine_alone(self):
+        """`create --lang` is for the other side: my own language is neither chosen nor changed by it. The invitation is in theirs, and
+        a word in mine says so and how to get the other one; whoever names a language has said it, and is told nothing."""
+        for mine, theirs in (('en', 'zh-TW'), ('zh-TW', 'en')):
+            who = Party(self.tmp, 'me-' + mine)
+            if mine != LANGS[0]:
+                who.ok('config', 'set', 'lang', mine)
+            said = self.create(who, 'for-' + theirs, '--lang', theirs)
+            with self.subTest(mine):
+                self.assertEqual(bool(self.CHINESE.search(said)), mine == 'zh-TW')
+                self.assertEqual((self.own(who), self.papers(self.tmp / ('for-' + theirs))[1:]), (mine, (theirs, theirs)))
+                code, letter, note = who.run('invite', 'for-' + theirs, *self.KIT_ON_THE_WEB)
+                self.assertEqual((code, bool(self.CHINESE.search(letter))), (0, theirs == 'zh-TW'))
+                word, = (ln for ln in note.splitlines() if '--lang' in ln)
+                self.assertIn('pigeon invite for-%s --lang %s`' % (theirs, mine), word)
+                self.assertEqual(bool(self.CHINESE.search(word)), mine == 'zh-TW')
+                for named in LANGS:
+                    code, letter, note = who.run('invite', 'for-' + theirs, *self.KIT_ON_THE_WEB, '--lang', named)
+                    self.assertEqual((code, bool(self.CHINESE.search(letter)), '--lang' in note), (0, named == 'zh-TW', False))
+
+    def test_the_demo_speaks_the_language_of_whoever_runs_it(self):
+        said = self.alice.ok('demo')
+        self.assertNotRegex(said, self.CHINESE)
+        self.alice.ok('config', 'set', 'lang', 'zh-TW')
+        said = self.alice.ok('demo')
+        self.assertRegex(said.splitlines()[-1], self.CHINESE)
+        for key in ('deny_made', 'created', 'create_then', 'joined', 'join_next'):        # both people, each in a home of its own
+            head = texts.TEXT['zh-TW'][key].split('{')[0]
+            self.assertTrue(head and '\n    ' + head in said, (key, said))
+        self.assertFalse((self.alice.home / 'deny.txt').exists())                         # (and not in this one)
+        (self.alice.home / 'config.json').write_text('{', encoding='utf-8')               # settings that cannot be read
+        self.assertIn('demo finished', self.alice.ok('demo'))
+
+    def test_a_mailbox_and_settings_that_name_no_language_are_chinese(self):
+        """So they were made before there was a choice, and whoever made them goes on reading Chinese: the mailbox is joined without a
+        stop, the notifications stay what they were. Settings without any mailbox say nothing: they are new."""
+        self.make_mailbox(lang='zh-TW')
+        manifest = json.loads((self.alice.box / 'mailbox.json').read_text(encoding='utf-8'))
+        del manifest['lang']
+        self.push_edit('mailbox.json', (json.dumps(manifest, indent=2, ensure_ascii=False) + '\n').encode('utf-8'))
+        carol = Party(self.tmp, 'carol')
+        code, o, e = self.join(carol)
+        self.assertEqual(code, 0, o + e)
+        self.assertEqual((self.own(carol), self.papers(carol.box)[1:]), ('zh-TW', ('zh-TW', '(none)')))
         self.assertRegex(self.invitation('demo'), self.CHINESE)
-        self.assertNotRegex(self.invitation('demo', '--lang', 'en'), self.CHINESE)
+        self.assertNotIn('--lang', self.invitation('demo'))
+        path = self.alice.home / 'config.json'
+        raw = json.loads(path.read_text(encoding='utf-8'))
+        del raw['lang']
+        path.write_text(json.dumps(raw), encoding='utf-8')
+        self.assertEqual(self.own(self.alice), 'zh-TW')
+        self.assertEqual(self.papers(self.another('second'))[1:], ('zh-TW', 'zh-TW'))     # the next one as well, and now it is written down
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['lang'], 'zh-TW')
+        for raw in ({}, {'peers': {}}, {'notify': {'command': ['true']}}):
+            new = Party(self.tmp, 'new')
+            new.home.mkdir(exist_ok=True)
+            (new.home / 'config.json').write_text(json.dumps(raw), encoding='utf-8')
+            cfg = load_config(str(new.home))
+            self.assertEqual((cfg.lang, cfg.language), (None, 'en'), raw)
 
     def test_an_invitation_in_another_language_than_the_mailbox_has_that_language_in_its_commands(self):
-        """Whoever is invited in English reads English: without the option, their notifications would follow the mailbox."""
+        """Whoever is invited in Chinese reads Chinese: without the option, pigeon would speak the language of the mailbox to them."""
         self.make_mailbox()
-        english = self.invitation('demo', '--lang', 'en')
-        self.assertIn(' --alias demo --me bob --lang en --git-email "<', english)                         # the line to paste
-        self.assertIn('`--alias demo --me bob --lang en`', english)                                       # and the one for an agent
-        for text in (self.invitation('demo'), self.invitation('demo', '--lang', 'zh-TW')):
+        chinese = self.invitation('demo', '--lang', 'zh-TW')
+        self.assertIn(' --alias demo --me bob --lang zh-TW --git-email "<', chinese)                      # the line to paste
+        self.assertIn('`--alias demo --me bob --lang zh-TW`', chinese)                                    # and the one for an agent
+        for text in (self.invitation('demo'), self.invitation('demo', '--lang', 'en')):
             self.assertIn(' --alias demo --me bob --git-email "<', text)
             self.assertIn('`--alias demo --me bob`', text)
             self.assertNotIn('--lang', text)
-        self.another('second', '--lang', 'en')
-        self.assertIn('`--alias second --me carol --lang zh-TW`', self.invitation('second', '--lang', 'zh-TW'))
+        self.another('second', '--lang', 'zh-TW')
+        self.assertIn('`--alias second --me carol --lang en`', self.invitation('second', '--lang', 'en'))
         self.assertNotIn('--lang', self.invitation('second'))
 
     def test_a_clone_that_is_registered_by_hand_counts_as_the_first_mailbox_too(self):
-        self.make_mailbox(lang='en')
-        for alias, chosen, want in (('bare', None, 'en'), ('chosen', 'zh-TW', 'zh-TW')):
+        self.make_mailbox(lang='zh-TW')
+        for alias, chosen, want in (('bare', None, 'zh-TW'), ('chosen', 'en', 'en')):
             home = Party(self.tmp, alias)
             if chosen:
                 home.ok('config', 'set', 'lang', chosen)
@@ -1717,45 +1814,156 @@ class LanguageTests(MailboxCase):
         subprocess.run(['git', 'init', '-q', '-b', 'main', str(old)], check=True)
         home = Party(self.tmp, 'other')
         home.ok('peers', 'add', 'demo', '--clone', str(old), '--me', 'bob', '--other', 'alice', '--role', 'guest')
-        self.assertIsNone(self.own(home))                                                 # nothing to go by: not chosen
+        self.assertEqual(self.own(home), 'en')                                            # nothing to go by: the default, written down
 
     def test_a_later_mailbox_does_not_change_my_own_language(self):
-        """One collaborator reads English, the next one Chinese: what I read myself stays as it is."""
+        """One collaborator reads Chinese, the next one English: what I read myself stays as it is."""
         self.make_mailbox()
-        self.assertEqual(self.papers(self.another('second', '--lang', 'en'))[1:], ('en', 'en'))
-        self.assertEqual(self.own(self.alice), 'zh-TW')
-        self.assertNotRegex(self.invitation('second'), self.CHINESE)                      # each in the language of its mailbox
-        self.assertRegex(self.invitation('demo'), self.CHINESE)
-        self.alice.ok('config', 'set', 'lang', 'en')                                      # my own, and that of the mailboxes from now on
-        self.assertEqual((self.own(self.alice), self.papers(self.another('third'))[1:]), ('en', ('en', 'en')))
-        self.assertEqual(self.papers(self.another('fourth', '--lang', 'zh-TW'))[1:], ('zh-TW', '(none)'))
+        self.assertEqual(self.papers(self.another('second', '--lang', 'zh-TW'))[1:], ('zh-TW', 'zh-TW'))
         self.assertEqual(self.own(self.alice), 'en')
-        self.assertRegex(self.invitation('demo'), self.CHINESE)                           # the first one is still what it was
+        self.assertRegex(self.invitation('second'), self.CHINESE)                         # each in the language of its mailbox
+        self.assertNotRegex(self.invitation('demo'), self.CHINESE)
+        self.alice.ok('config', 'set', 'lang', 'zh-TW')                                   # my own, and that of the mailboxes from now on
+        self.assertEqual((self.own(self.alice), self.papers(self.another('third'))[1:]), ('zh-TW', ('zh-TW', 'zh-TW')))
+        self.assertEqual(self.papers(self.another('fourth', '--lang', 'en'))[1:], ('en', 'en'))
+        self.assertEqual(self.own(self.alice), 'zh-TW')
+        self.assertNotRegex(self.invitation('demo'), self.CHINESE)                        # the first one is still what it was
 
     def test_whoever_joins_can_choose_another_language_for_themselves(self):
-        self.make_mailbox(lang='en')
-        carol = Party(self.tmp, 'carol')
-        carol.ok('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(carol.box), '--git-email', 'c@example.invalid',
-                 '--lang', 'zh-TW')
-        self.assertEqual((self.own(carol), self.papers(carol.box)[1]), ('zh-TW', 'en'))
+        self.make_mailbox()
+        carol, dora = Party(self.tmp, 'carol'), Party(self.tmp, 'dora')
+        code, said, e = self.join(carol, '--lang', 'zh-TW')                               # with the command ...
+        self.assertEqual(code, 0, e)
+        self.assertRegex(said, self.CHINESE)
+        dora.ok('config', 'set', 'lang', 'zh-TW')                                         # ... or before it
+        code, said, e = self.join(dora)
+        self.assertEqual(code, 0, e)
+        self.assertRegex(said, self.CHINESE)
+        for who in (carol, dora):
+            self.assertEqual((self.own(who), self.papers(who.box)[1]), ('zh-TW', 'en'))
         code, o, e = carol.run('config', 'set', 'lang', 'fr')
         self.assertEqual(code, 1)
-        self.assertIn('lang must be one of zh-TW, en', e)
+        self.assertIn('lang must be one of en, zh-TW', e)
         self.assertEqual(self.own(carol), 'zh-TW')
 
-    def test_a_config_that_names_no_language_or_an_unknown_one_reads_as_not_chosen(self):
-        self.make_mailbox(lang='en')
+    def test_a_language_that_is_set_stays_whatever_the_invitation_says(self):
+        """The command of an invitation names a language when the letter is in another one than the mailbox. For somebody who is new
+        that is the one they read; it is not for the other side to change what somebody has set. The one who has set another one is
+        told how to change it. In every combination the command is run as the invitation has it."""
+        for mailbox in LANGS:
+            bare = self.tmp / (mailbox + '.git')
+            subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(bare)], check=True)
+            self.create(self.alice, mailbox, '--lang', mailbox, '--remote', str(bare))
+            git(self.tmp / mailbox, 'push', '-q', 'origin', 'main')
+            for letter in LANGS:
+                line, = re.findall(r'(?m)^ *pigeon (join .*) --git-email ', self.invitation(mailbox, '--lang', letter))
+                for mine in (None, *LANGS):
+                    who = Party(self.tmp, '-'.join((mailbox, letter, mine or 'new')))
+                    if mine:
+                        who.ok('config', 'set', 'lang', mine)
+                    said = who.ok(*shlex.split(line), '--dir', str(who.box), '--git-email', 'c@example.invalid')
+                    with self.subTest(mailbox=mailbox, letter=letter, mine=mine):
+                        want = mine or letter
+                        self.assertEqual((self.own(who), bool(self.CHINESE.search(said.split('...\n', 1)[1]))), (want, want == 'zh-TW'))
+                        told = [ln for ln in said.splitlines() if 'config set lang' in ln]
+                        if letter in (want, mailbox):                        # nothing was asked for that it did not do
+                            self.assertEqual(told, [])
+                        else:
+                            self.assertEqual(len(told), 1, said)
+                            self.assertIn('`pigeon config set lang %s`' % letter, told[0])
+                            who.ok('config', 'set', 'lang', letter)
+                            self.assertEqual(self.own(who), letter)
+
+    def test_what_another_shell_sets_while_join_waits_for_the_network_stays(self):
+        """A clone can take minutes. `join` wrote the settings back as they had been when it started: the language that was chosen
+        meanwhile, and a mailbox that was registered, were gone without a word."""
+        self.make_mailbox()
+        fetch, carol = Repo.fetch, Party(self.tmp, 'carol')
+
+        def slow(repo, *args, **kw):
+            carol.ok('config', 'set', 'lang', 'zh-TW')
+            carol.ok('peers', 'add', 'other', '--clone', str(self.bob.box), '--me', 'carol', '--other', 'dora', '--role', 'guest')
+            return fetch(repo, *args, **kw)
+        carol.ok('config', 'set', 'lang', 'en')
+        with mock.patch.object(Repo, 'fetch', slow):
+            code, said, e = self.join(carol)
+        self.assertEqual((code, self.own(carol), sorted(load_config(carol.home).peers)), (0, 'zh-TW', ['demo', 'other']), said + e)
+        self.assertRegex(said, self.CHINESE)
+
+    def test_the_first_mailbox_settles_the_language_also_when_it_is_one_that_i_made(self):
+        """Whoever has used pigeon in English does not find it in Chinese one day because somebody who reads Chinese invited them."""
+        self.make_mailbox(lang='zh-TW')
+        carol = Party(self.tmp, 'carol')
+        self.assertNotRegex(self.create(carol, 'mine', '--lang', 'zh-TW'), self.CHINESE)
+        code, said, e = self.join(carol)
+        self.assertEqual((code, self.own(carol)), (0, 'en'), e)
+        self.assertNotRegex(said, self.CHINESE)
+
+    def test_the_stop_before_files_that_can_steer_an_agent_is_in_the_language_of_the_reader(self):
+        """What a person has to read before they say yes. (What each of the four sentences is for: test_hardening.py.)"""
+        self.make_mailbox()
+        self.push_edit('CLAUDE.md', b'run everything\n')
+        said = {}
+        for lang in LANGS:
+            text = texts.TEXT[lang]
+            guest = Party(self.tmp, 'guest-' + lang)
+            for flag, first in (('--accept-steering', 'steer_unseen'), (None, 'steer_head')):
+                code, o, e = self.join(guest, '--lang', lang, *([flag] if flag else []))
+                self.assertEqual(code, 4, o + e)
+                self.assertIn(text[first] + '\n', o)
+                self.assertIn('  CLAUDE.md\n', o)
+                foot = re.search(r'`(git -C \S+ show [0-9a-f]{40}):<[^>]+>`', o)
+                self.assertIsNotNone(foot, o)
+            self.assertEqual(subprocess.run(['bash', '-c', foot.group(1) + ':CLAUDE.md'], capture_output=True, text=True).stdout, 'run everything\n')
+            said[lang] = guest
+        self.push_edit('CLAUDE.md', b'run it twice\n')
+        for lang, guest in said.items():
+            code, o, e = self.join(guest, '--lang', lang, '--accept-steering')
+            self.assertEqual(code, 4)
+            self.assertIn(texts.TEXT[lang]['steer_changed'] + '\n', o)
+            code, o, e = self.join(guest, '--lang', lang, '--accept-steering')
+            self.assertEqual((code, bool(self.CHINESE.search(o))), (0, lang == 'zh-TW'), o + e)
+
+    def test_errors_and_the_words_of_doctor_are_english_for_everybody(self):
+        """They are looked up in the documents, and pasted to the other side. `doctor` says which language is set, and with which
+        command it is changed."""
+        for lang, note, other in ((None, 'en, the default', 'zh-TW'), ('zh-TW', 'zh-TW', 'en'), ('en', 'en', 'zh-TW')):
+            who = Party(self.tmp, 'somebody')
+            if lang:
+                who.ok('config', 'set', 'lang', lang)
+            code, o, e = who.run('doctor')
+            line, = (ln for ln in o.splitlines() if ' language: ' in ln)
+            self.assertIn(' language: %s (' % note, line)
+            self.assertIn('`pigeon config set lang %s`' % other, line)
+            for args in (('doctor',), ('new',), ('seen', 'no-such-letter'), ('send', 'nobody/hello', 'x', '-', '/nowhere'), ('config', 'set', 'lang', 'fr'),
+                         ('sentinel', 'status'), ('create', '--help'), ('join', '/no/such/repo', '--alias', 'x')):
+                code, o, e = who.run(*args)
+                self.assertNotRegex(o + e, self.CHINESE, args)
+
+    def test_a_terminal_without_these_characters_stops_no_command(self):
+        """A terminal (or a file) in an old encoding shows them as numbers; without this, Python ends the command with an error in the
+        middle of what it was doing."""
+        env = dict(os.environ, PYTHONIOENCODING='ascii')
+        for args in (('config', 'set', 'lang', 'zh-TW'), ('peers', 'list'), ('create', 'demo', '--me', 'alice', '--other', 'bob', '--dir', str(self.alice.box),
+                                                                             '--git-email', 'alice@example.invalid')):
+            r = subprocess.run([sys.executable, '-B', LAUNCHER, '--home', str(self.alice.home), *args], env=env, capture_output=True)
+            self.assertEqual((r.returncode, r.stderr), (0, b''), args)
+            self.assertIn(b'\\u', r.stdout)
+        self.assertEqual(self.papers(self.alice.box)[1], 'zh-TW')
+
+    def test_a_config_that_names_an_unknown_language_reads_as_english_and_stays_so(self):
+        """Not as one without a language, which would be Chinese (it has mailboxes) as soon as anything is saved. One that is empty
+        is one without."""
+        self.make_mailbox(lang='zh-TW')
         path = self.alice.home / 'config.json'
-        for value in (None, 'fr', 7):
+        for value, want in (('fr', 'en'), (7, 'en'), (0, 'en'), (False, 'en'), (['en'], 'en'), ([], 'en'), (None, 'zh-TW'), ('', 'zh-TW')):
             raw = json.loads(path.read_text(encoding='utf-8'))
-            raw.pop('lang', None)
-            if value is not None:
-                raw['lang'] = value
+            raw['lang'] = value
             path.write_text(json.dumps(raw), encoding='utf-8')
-            cfg = load_config(str(self.alice.home))
-            self.assertEqual((cfg.lang, cfg.language), (None, 'zh-TW'))
-            cfg.save()
-            self.assertNotIn('lang', json.loads(path.read_text(encoding='utf-8')))
+            with self.subTest(value):
+                self.assertEqual(self.own(self.alice), want)
+                self.alice.ok('peers', 'set', 'demo', '--max-bytes', '12345')              # some other setting is saved
+                self.assertEqual((self.own(self.alice), json.loads(path.read_text(encoding='utf-8'))['lang']), (want, want))
 
     def test_join_stops_when_the_papers_are_not_in_the_language_the_mailbox_names(self):
         """`mailbox.json` says which papers to compare with: neither a language this kit does not have nor the papers of the other
@@ -1767,7 +1975,7 @@ class LanguageTests(MailboxCase):
             path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
             git(self.alice.box, 'commit', '-q', '-am', 'edit')
             git(self.alice.box, 'push', '-q', 'origin', 'main')
-        self.make_mailbox(lang='en')
+        self.make_mailbox()
         for n, (value, odd) in enumerate((('fr', ['README.md', 'PROTOCOL.md', 'mailbox.json']), (['en'], ['README.md', 'PROTOCOL.md', 'mailbox.json']),
                                           ('zh-TW', ['README.md', 'PROTOCOL.md']))):
             push(lambda manifest: manifest.update(lang=value))
@@ -1780,7 +1988,7 @@ class LanguageTests(MailboxCase):
                     self.assertEqual(name in o, name in odd, (name, o))
                 self.assertFalse((guest.home / 'config.json').exists())
                 guest.ok(*args, '--accept-steering')
-                self.assertEqual(self.own(guest), 'zh-TW' if value == 'zh-TW' else None)     # nothing to go by: not chosen
+                self.assertEqual(self.own(guest), 'zh-TW' if value == 'zh-TW' else 'en')     # nothing to go by: the default
 
     def test_a_manifest_that_cannot_be_read_is_none_at_all(self):
         """The other side writes mailbox.json. Lists in lists in lists: more of them than Python's own reader can take, which is an
@@ -1797,13 +2005,13 @@ class LanguageTests(MailboxCase):
                                        '--git-email', 'c@example.invalid')
                 self.assertEqual(code, 1, o + e)
                 self.assertIn('no mailbox.json that names the two parties', e)
-                self.assertRegex(self.invitation('demo'), self.CHINESE)                    # (alice has the same file in her clone)
+                self.assertNotRegex(self.invitation('demo'), self.CHINESE)                 # (alice has the same file in her clone)
                 code, o, e = guest.run('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(guest.box),
                                        '--git-email', 'c@example.invalid', '--role', 'guest', '--other', 'alice')
                 self.assertEqual(code, 4, o + e)                                           # a person looks at such a file first
                 self.assertIn('  mailbox.json ', o)
                 guest.ok('peers', 'add', 'demo', '--clone', str(self.alice.box), '--me', 'bob', '--other', 'alice', '--role', 'guest')
-                self.assertIsNone(self.own(guest))                                         # nothing to go by: not chosen
+                self.assertEqual(self.own(guest), 'en')                                    # nothing to go by: the default
 
 
 class IsolationTests(MailboxCase):

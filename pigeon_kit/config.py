@@ -37,7 +37,8 @@ BRANCH_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}\Z')
 TRAILER_RE = re.compile(r'^[A-Za-z][A-Za-z0-9-]*: [^\x00-\x1f\x7f]{0,199}[^ \x00-\x1f\x7f]\Z')
 ROLES = ('owner', 'guest')
 NOREPLY_MODES = ('auto', 'yes', 'no')
-LANGS = ('zh-TW', 'en')                    # the first one counts where nothing says which
+LANGS = ('en', 'zh-TW')                    # the first one is the default; see `Config.language`
+UNNAMED_LANG = 'zh-TW'                     # what a mailbox, or a configuration with mailboxes, is in when it names no language
 
 
 def check_branch(name: str) -> None:
@@ -47,12 +48,13 @@ def check_branch(name: str) -> None:
         raise PigeonError('bad branch name %r (English letters, digits, . _ - /; it must start with a letter or a digit)' % name)
 
 
+def usual_home() -> Path:
+    return expand(os.environ.get('XDG_CONFIG_HOME') or '~/.config') / 'pigeon'
+
+
 def pigeon_home(override: Optional[str] = None) -> Path:
     p = override or os.environ.get('PIGEON_HOME')
-    if p:
-        return expand(p)
-    base = os.environ.get('XDG_CONFIG_HOME') or '~/.config'
-    return expand(base) / 'pigeon'
+    return expand(p) if p else usual_home()
 
 
 @dataclasses.dataclass
@@ -156,7 +158,7 @@ class Peer:
 class Config:
     home: Path
     peers: Dict[str, Peer] = dataclasses.field(default_factory=dict)
-    lang: Optional[str] = None                 # this side's own language (None: not chosen yet; see `language`)
+    lang: Optional[str] = None                 # the language of whoever uses this home (None: nothing said it yet; see `language`)
     default_peer: Optional[str] = None
     notify: Dict[str, Any] = dataclasses.field(default_factory=dict)
     sentinel: Dict[str, Any] = dataclasses.field(default_factory=dict)
@@ -169,7 +171,9 @@ class Config:
 
     @property
     def language(self) -> str:
-        """The language of what this side reads (notifications) and of the mailboxes it makes, unless one says otherwise."""
+        """The language pigeon uses with whoever uses this home: the notifications, what a command says about the next step
+        (see texts.py), and the mailboxes they create with the invitations to them, unless `create --lang` says otherwise.
+        `pigeon config set lang` is the place where it is chosen."""
         return self.lang or LANGS[0]
 
     def state_dir(self, alias: str) -> Path:
@@ -418,7 +422,11 @@ def load_config(home: Optional[Path] = None, scope: Optional[str] = None) -> Con
     raw = read_settings(home / 'config.json')
     if raw is None:
         return cfg
-    cfg.lang = raw.get('lang') if raw.get('lang') in LANGS else None
+    # (`join`, `create` and `peers add` write a language down. Settings with mailboxes and without one are older than that.)
+    lang = raw.get('lang')
+    if lang in (None, ''):
+        lang = UNNAMED_LANG if raw.get('peers') else None
+    cfg.lang = lang if lang is None or lang in LANGS else LANGS[0]
     cfg.default_peer = raw.get('default_peer') or None
     cfg.notify = raw.get('notify') if isinstance(raw.get('notify'), dict) else {}
     cfg.sentinel = raw.get('sentinel') if isinstance(raw.get('sentinel'), dict) else {}

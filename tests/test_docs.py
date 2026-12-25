@@ -1,6 +1,6 @@
 """The documents and templates must not drift from the program: every command they mention exists, every link
-points somewhere, the example policy really works and the invitation text renders completely. There is a Chinese and an
-English version of each of them: both are held to the same tests (`Docs`), and to each other (TwoLanguagesTests)."""
+points somewhere, the example policy really works and the invitation text renders completely. There is an English and a
+Chinese version of each of them: both are held to the same tests (`Docs`), and to each other (TwoLanguagesTests)."""
 from __future__ import annotations
 
 import dataclasses
@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import KIT, MailboxCase, git, isolate_git_env, kit_copy, restore_env, run_cli  # noqa: E402
 
-from pigeon_kit import cli, config, gitops, guard, mail, sentinel  # noqa: E402
+from pigeon_kit import cli, config, gitops, guard, mail, sentinel, texts  # noqa: E402
 
 KIT_ADDRESS = 'https://github.com/SungFeng-Huang/pigeon-kit.git'  # where the kit is: every document writes it out, so that there is nothing to look up
 PAGES = 'https://sungfeng-huang.github.io/pigeon-kit/'            # the same repository as a web site: where a link opens a manual, and not its source
@@ -30,7 +30,7 @@ PAGES = 'https://sungfeng-huang.github.io/pigeon-kit/'            # the same rep
 
 class Docs:
     """The documents in one language: where they are, the address of their pages, and the words that the tests look for in them.
-    The English ones are the same files one folder down, in `en/`."""
+    The Chinese ones are the same files one folder down, in `zh-TW/`."""
 
     def __init__(self, lang, folder, html_lang, **words):
         self.lang, self.html_lang = lang, html_lang
@@ -58,7 +58,8 @@ class Docs:
 
 
 ZH = Docs(
-    'zh-TW', '', 'zh-Hant-TW',
+    'zh-TW', 'zh-TW/', 'zh-Hant-TW',
+    own_language=' && pigeon config set lang zh-TW',         # the end of the block that gets the kit, for the one who invites: English needs no word
     # what it takes to get the kit
     where_it_goes='第一行 cd 到哪裡，工具箱和之後的信箱就放在哪裡',
     only_yours='換成另一個只有你能寫入的資料夾',             # who can replace the kit can replace the program that the reader runs
@@ -105,6 +106,8 @@ ZH = Docs(
     ensure_4='`pigeon sentinel ensure` 結束碼 4', exit_1='結束碼 1', no_mailbox=r'還沒(?:有|建)任何信箱',
     exit_codes='結束碼：', three_minutes='連續約 3 分鐘', a_day='最久一天', a_week='最久到 7 天',
     events=('信箱裡有可能影響 session 的檔，但這邊還沒有記錄過看過的基準版本', 'fetch 之後讀不到分支內容'),     # TROUBLESHOOTING.md quotes them
+    said=('這個 repo 裡有檔案可能影響 agent session', '和這一版工具箱會寫的不一樣', '這些檔和這個指令上次給你看的不一樣',           # and these, and
+          '--accept-steering 只對這個指令已經給你看過的檔有效'),                                                    # ONBOARDING.md the first two
     # the pages
     audience=('被邀請的一方', '邀請人'), copy_label='複製：',
     # letters
@@ -112,7 +115,8 @@ ZH = Docs(
     free_text='摘要：第 4 輪完成\n順便說一下，結果出來了，你看看。\n', free_summary='摘要：這次實驗的分數是 82，內部主機 gpu-7 上跑的。\n')
 
 EN = Docs(
-    'en', 'en/', 'en',
+    'en', '', 'en',
+    own_language='',
     where_it_goes='The first line (cd) decides where the kit and all your mailboxes go',
     only_yours='another folder that only you can write to',
     other_place=r'changes? with it|if yours are elsewhere, read those instead|\(written ~/pigeon-kit in these documents\)',
@@ -162,12 +166,14 @@ EN = Docs(
     ensure_4='`pigeon sentinel ensure` ends with exit code 4', exit_1='ends with exit code 1', no_mailbox=r'(?i)no mailbox(?:es)? yet',
     exit_codes='Exit codes:', three_minutes='about 3 minutes in a row', a_day='the last after a day', a_week='for 7 days at most',
     events=('the mailbox has files that can steer a session, but no reviewed baseline is recorded yet', 'the branch could not be read after it'),
+    said=('This repository contains files that can steer an agent session', 'not what this version of the kit writes',
+          'These are not the files that this command showed you last time', '--accept-steering counts only for files that this command has shown you first'),
     audience=('for the one who was invited', 'for the one who invites'), copy_label='Copy: ',
     status=('Summary: round %d %s\n', 'Progress: %d / 10 (%d%%)\nStarted: 2026-12-01 09:00\nExpected end: 2026-12-03 18:30\n', 'is done', 'is running'),
     free_text='Summary: round 4 is done\nBy the way, the results are out, have a look.\n',
     free_summary='Summary: this experiment scored 82, on the internal host gpu-7.\n')
 
-DOCS = (ZH, EN)
+DOCS = (EN, ZH)                                                     # as in config.LANGS
 FILL_IN = ('填入你的資料', 'Your details')                          # the name of the fill-in panel of the pages, which needs a script
 
 GET_KIT = 'git clone -n "$KIT_URL" pigeon-kit && git -C pigeon-kit checkout -q "$KIT_COMMIT^0"'    # the invited: the commit of the invitation
@@ -176,7 +182,7 @@ PLACE = 'cd ~ &&\n'                                                # the one lin
 LINK_IT = (' &&\n'                                                 # what a reader pastes in one go: one chain, so that nothing runs after a failure
            'mkdir -p ~/.local/bin && ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &&\n'
            'export PATH="$HOME/.local/bin:$PATH" && pigeon --version\n')
-INSTALL, INSTALL_LATEST = PLACE + GET_KIT + LINK_IT, PLACE + GET_LATEST + LINK_IT
+INSTALL, INSTALL_LATEST = PLACE + GET_KIT + LINK_IT, PLACE + GET_LATEST + LINK_IT        # (the second one ends with Docs.own_language)
 KEEP_PATH = """echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc"""
 UPDATE_KIT = 'git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "$KIT_COMMIT^0"'
 UPDATE_LATEST = ('git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main')    # not `git pull`: after
@@ -214,9 +220,14 @@ def git_lines(d, needle):
     return found
 
 
-def plain_text(path):
-    """A document as its reader sees it: no tags, no backticks."""
+def plain_text(path, part=None):
+    """A document as its reader sees it: no tags, no backticks. `part`: only the section with this number (Markdown), or only the
+    chapter or the step with this id (a page)."""
     text = path.read_text(encoding='utf-8')
+    if part and path.suffix == '.md':
+        text = text.split('\n## ')[part]
+    elif part:
+        text, = re.findall(r'<(?:li|section) id="%s".*?(?=<li id="|<section )' % part, text, re.S)
     if path.suffix == '.html':
         text = html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'<(style|script)\b.*?</\1>', '', text, flags=re.S)))
     return text.replace('`', '')
@@ -286,7 +297,7 @@ def code_spans(text):
     return spans
 
 
-MANUAL_NAMES = {p.name for p in ZH.manuals}
+MANUAL_NAMES = {p.name for p in EN.manuals}
 FIELDS = {'repo', 'alias', 'project', 'email', 'kitcommit', 'place'}    # what the fill-in panel of the collaborator's page offers
 FIELDS_OWNER = FIELDS - {'kitcommit'} | {'ghuser'}              # the owner has no commit to name, and says whom to invite
 
@@ -572,8 +583,6 @@ class DocLint:
     def test_messages_the_documents_quote_exist_in_the_program(self):
         """The cold readers found three documents quoting messages the program never prints."""
         quoted = [
-            'This repository contains files that can steer an agent session',
-            'not what this version of the kit writes',
             'waiting for another pigeon operation on this mailbox',
             'removed a lock that an earlier run left behind',
             'git pull failed',
@@ -797,10 +806,11 @@ class DocLint:
                     self.assertIn(chapter, [''] + (manual_page(file).ids if file.name in MANUAL_NAMES else []))
                 self.assertNotRegex(text, r'\]\([^):]*\.html')                    # a link to the source of the page
                 self.assertEqual(re.findall(r'[\w.-]+\.github\.io[\w./-]*', text.replace(PAGES, '')), [])
-        for name, manuals in (('README.md', MANUAL_NAMES), ('PLAYBOOK.md', MANUAL_NAMES), ('ONBOARDING.md', {'MANUAL.html'}),
-                              ('templates/INVITE.md', {'MANUAL.html'})):
-            self.assertEqual({m for m in MANUAL_NAMES if pages + m in linked(name)}, set(manuals), name)
-            self.assertNotIn('.html', self.D.read(name).replace(pages + 'MANUAL.html', '').replace(pages + 'MANUAL-owner.html', ''), name)
+        guest, both = {pages + 'MANUAL.html'}, {pages + m for m in MANUAL_NAMES}
+        for name, manuals in (('README.md', both), ('PLAYBOOK.md', both | {twin(self.D, 'MANUAL.html')}),     # (for a guest who reads the other
+                              ('ONBOARDING.md', guest), ('templates/INVITE.md', guest)):                      # language)
+            self.assertEqual({x for x in linked(name) if x.endswith('.html')}, manuals, name)
+            self.assertNotIn('.html', re.sub('|'.join(map(re.escape, manuals)), '', self.D.read(name)), name)
         for name, other in (('MANUAL.html', 'MANUAL-owner.html'), ('MANUAL-owner.html', 'MANUAL.html')):
             self.assertIn(pages + other, linked(name))
             self.assertNotIn(other, re.sub(r'<a\b.*?</a>', '', self.D.read(name), flags=re.S), '%s names the other manual without a link' % name)
@@ -867,8 +877,8 @@ class DocLint:
         blocks = pasted_blocks(self.D)
         for name in FOR_THE_INVITED + FOR_THE_INVITER:
             with self.subTest(name):                  # and one block around it, plus one line for the terminals opened later
-                self.assertEqual([with_variables(b.strip() + '\n') for b in blocks[name] if 'git clone' in b],
-                                 [INSTALL if name in FOR_THE_INVITED else INSTALL_LATEST])
+                self.assertEqual([with_variables(b.strip()) for b in blocks[name] if 'git clone' in b],
+                                 [INSTALL.strip() if name in FOR_THE_INVITED else INSTALL_LATEST.strip() + self.D.own_language])
                 self.assertEqual([b.strip() for b in blocks[name] if '.bashrc' in b], [KEEP_PATH])
                 before = re.split(r'git clone (?:-n )?(?:https|\{\{)', plain_text(self.D.root / name))[0]      # said before the block is pasted, not after
                 self.assertIn(self.D.where_it_goes, before)
@@ -880,11 +890,11 @@ class DocLint:
 
 
 class DocLintTests(DocLint, unittest.TestCase):
-    D = ZH
-
-
-class EnglishDocLintTests(DocLint, unittest.TestCase):
     D = EN
+
+
+class ChineseDocLintTests(DocLint, unittest.TestCase):
+    D = ZH
 
 
 class GetTheKitTests(unittest.TestCase):
@@ -992,6 +1002,26 @@ class GetTheKitTests(unittest.TestCase):
                 self.assertIn('every file is exactly commit %s' % newest, run('~/.local/bin/pigeon verify'))
                 self.assertTrue((home / 'pigeon-kit' / name).is_file())
 
+    def test_the_block_of_a_language_makes_pigeon_speak_it(self):
+        """Whoever pastes the block of the Chinese documents is spoken to in Chinese from the next line on; English is what
+        pigeon speaks when nobody says anything."""
+        with kit_copy(self.tmp, name='source') as source:
+            bare = self.tmp / 'pigeon-kit.git'
+            subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
+        for d in DOCS:
+            home, settings = self.tmp / ('home-' + d.lang), self.tmp / ('settings-' + d.lang)
+            home.mkdir()
+            env = shell_env(home, KIT_URL=bare.as_uri(), PIGEON_HOME=str(settings))
+            r = subprocess.run(['bash', '-c', INSTALL_LATEST.strip() + d.own_language], env=env, capture_output=True, text=True, cwd=str(self.tmp))
+            with self.subTest(d.lang):
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                said = r.stdout.splitlines()
+                self.assertTrue(said[0].startswith('pigeon-kit '))
+                readme = home / 'pigeon-kit' / d.root.relative_to(KIT) / 'README.md'
+                self.assertTrue(readme.is_file())
+                self.assertEqual(said[1:], [texts.text(d.lang, 'lang_set', docs=readme)] if d.own_language else [])
+                self.assertEqual(config.load_config(str(settings)).language, d.lang)
+
     def test_one_place_is_chosen_and_everything_that_grows_goes_there(self):
         """A home folder can be small. The reader changes the first line of the block and nothing else: the kit is there, the
         command works, and the first mailbox goes next to the kit. All that is left at home is the link to the command
@@ -1024,10 +1054,10 @@ class GetTheKitTests(unittest.TestCase):
         only when that worked, and then the mailboxes move. Whichever step fails, there is a `pigeon` that works. The copy is the
         same kit (its commit, and where it came from: no address and no commit to look up), the mailbox that was there goes on
         working (the settings know it by its old path), and the next one is made in the new place."""
-        blocks = [b for b in pasted_blocks(ZH)['TROUBLESHOOTING.md'] if ZH.new_folder in b]
+        blocks = [b for b in pasted_blocks(EN)['TROUBLESHOOTING.md'] if EN.new_folder in b]
         self.assertEqual([('cp -R ~/pigeon-kit/. ' in b, 'mv ~/pigeon .' in b) for b in blocks], [(True, False), (False, True)])
         home, disk, box, letter, settings = (self.tmp / name for name in ('home', 'a big disk', 'box.git', 'letter.md', 'settings'))
-        copy, move = (b.replace(ZH.new_folder, "'%s'" % disk) for b in blocks)
+        copy, move = (b.replace(EN.new_folder, "'%s'" % disk) for b in blocks)
         with kit_copy(self.tmp, name='source') as source:
             commit, bare = git(source, 'rev-parse', 'HEAD').strip(), self.tmp / 'kit.git'
             subprocess.run(['git', 'clone', '-q', '--bare', str(source), str(bare)], check=True)
@@ -1052,7 +1082,7 @@ class GetTheKitTests(unittest.TestCase):
         run(INSTALL)
         run('pigeon create before --project hello --remote "$BOX"' + create + 'git -C ~/pigeon/before push -q -u origin main\n')
         something_in_the_way('pigeon-kit', copy)
-        back = re.search(r'`(ln -sf ~/pigeon-kit/\S+ \S+)`', ZH.read('TROUBLESHOOTING.md'))
+        back = re.search(r'`(ln -sf ~/pigeon-kit/\S+ \S+)`', EN.read('TROUBLESHOOTING.md'))
         run('ln -sf /nowhere/bin/pigeon ~/.local/bin/pigeon && pigeon --version', works=False)     # as on a disk that runs no programs
         run(back.group(1) + ' && pigeon verify && pigeon new before')
         self.assertIn('ok: every file is exactly commit %s ' % commit, run(copy))
@@ -1429,7 +1459,7 @@ def guest_links(d):
 
 def owner_links(d):
     return (twin(d, 'MANUAL-owner.html'), d.pages + 'MANUAL.html', 'https://github.com/settings/emails', 'https://github.com/new',
-            d.pages + 'MANUAL.html', twin(d, 'MANUAL.html'), d.pages + 'MANUAL.html',
+            *(d.pages + 'MANUAL.html', twin(d, 'MANUAL.html')) * 2,                      # for a guest who reads either language
             *(d.pages + x + '.html' for x in ('PLAYBOOK', 'COORDINATOR', 'MANUAL', 'ONBOARDING', 'AGENT', 'PROTOCOL', 'SECURITY',
                                               'TROUBLESHOOTING', 'REFERENCE')),
             d.pages + 'MANUAL-owner.html')
@@ -1437,7 +1467,7 @@ def owner_links(d):
 
 class GuestManualTests(ManualChecks, unittest.TestCase):
     """MANUAL.html: the manual of the collaborator, the one who is invited."""
-    D, PATH, AUDIENCE, OUTSIDE = ZH, ZH.manual, ZH.audience[0], guest_links(ZH)
+    D, PATH, AUDIENCE, OUTSIDE = EN, EN.manual, EN.audience[0], guest_links(EN)
     FIELD_SET = FIELDS
     SECTIONS = ('overview', 'quickstart', 'daily', 'rules', 'agent', 'trouble', 'reference')
     STEPS = tuple('stop-%d' % n for n in range(1, 6))
@@ -1448,15 +1478,15 @@ class GuestManualTests(ManualChecks, unittest.TestCase):
     MIN_CARDS = 13
 
 
-class EnglishGuestManualTests(GuestManualTests):
-    D, PATH, AUDIENCE, OUTSIDE = EN, EN.manual, EN.audience[0], guest_links(EN)
+class ChineseGuestManualTests(GuestManualTests):
+    D, PATH, AUDIENCE, OUTSIDE = ZH, ZH.manual, ZH.audience[0], guest_links(ZH)
 
 
 class OwnerManualTests(ManualChecks, unittest.TestCase):
     """MANUAL-owner.html: the manual of the one who invites. It has a field of its own (the other side's GitHub account),
     links to GitHub's page for a new repository and to the other side's manual, and a table of the sentinel's events to keep
     honest."""
-    D, PATH, AUDIENCE, OUTSIDE = ZH, ZH.manual_owner, ZH.audience[1], owner_links(ZH)
+    D, PATH, AUDIENCE, OUTSIDE = EN, EN.manual_owner, EN.audience[1], owner_links(EN)
     FIELD_SET = FIELDS_OWNER
     SECTIONS = ('overview', 'setup', 'new', 'daily', 'rules', 'multi', 'trouble', 'reference')
     STEPS = tuple('new-%d' % n for n in range(1, 8))
@@ -1470,8 +1500,8 @@ class OwnerManualTests(ManualChecks, unittest.TestCase):
         """The events the page teaches the inviter to handle are the ones the sentinel can raise, no more and no fewer,
         and the two spans of days the rows speak of are the ones the program really uses (the thresholds themselves
         are in PLAYBOOK.md, which is tested for them)."""
-        from pigeon_kit.sentinel_rules import Settings, TEXT
-        kinds = {k for k in TEXT['en'] if k.isupper()}                      # NEW, STALE, ...: the other keys are lower case
+        from pigeon_kit.sentinel_rules import Settings
+        kinds = {k for k in texts.TEXT['en'] if k.isupper()}                      # NEW, STALE, ...: the other keys are lower case
         variants = {'CHANGED_NOBASE'}                                       # a second wording of CHANGED (no baseline was ever
         self.assertLessEqual(variants, kinds)                               # reviewed, so there is no file to name), not an event
         kinds -= variants
@@ -1500,14 +1530,14 @@ class OwnerManualTests(ManualChecks, unittest.TestCase):
         self.assertIn(cards[0], [shape(line) for line in self.D.read('PLAYBOOK.md').splitlines()])
 
 
-class EnglishOwnerManualTests(OwnerManualTests):
-    D, PATH, AUDIENCE, OUTSIDE = EN, EN.manual_owner, EN.audience[1], owner_links(EN)
+class ChineseOwnerManualTests(OwnerManualTests):
+    D, PATH, AUDIENCE, OUTSIDE = ZH, ZH.manual_owner, ZH.audience[1], owner_links(ZH)
 
 
 class OwnerRouteTests(unittest.TestCase):
     """What running the inviter's whole route literally found wrong, kept right: each test ties a sentence of the pages
     to the thing the sentence is about (a card that is run, an exit code)."""
-    D = ZH
+    D = EN
 
     @classmethod
     def setUpClass(cls):
@@ -1582,8 +1612,8 @@ class OwnerRouteTests(unittest.TestCase):
         self.assertIn('scoped', helps[0])
 
 
-class EnglishOwnerRouteTests(OwnerRouteTests):
-    D = EN
+class ChineseOwnerRouteTests(OwnerRouteTests):
+    D = ZH
 
 
 class ManualsTogetherTests(unittest.TestCase):
@@ -1655,25 +1685,34 @@ class TwoLanguagesTests(unittest.TestCase):
                       ('[/絕對路徑/附件 …]', '[/absolute/path/attachment …]'), ('名稱: 文字', 'Name: text'), ('使用者:密碼@主機', 'user:password@host'),
                       ('建議做法', 'what to do'), ('[附件的絕對路徑…]', '[absolute paths of attachments…]'), ('專案/', 'project/'))
     # what one of the two has in code and the other says without any
-    ONLY_HERE = {'README.md': {'--lang'},                       # the English command has it in it, the Chinese text says when to add it
-                 'PLAYBOOK.md': {'Summary: 第 N 輪開始／執行中／完成／失敗', 'Summary: round N started', '… is running', '… is done', '… failed'},
-                 'TROUBLESHOOTING.md': set(EN.events)}         # (the Chinese one quotes the Chinese notification, which is no code)
+    ONLY_HERE = {'PLAYBOOK.md': {'Summary: 第 N 輪開始／執行中／完成／失敗', 'Summary: round N started', '… is running', '… is done', '… failed'}}
+
+    @staticmethod
+    def said(code):
+        """What the program says to the reader of this language, or a part of it, by the name that it has in both (texts.TEXT)."""
+        part = code.strip().rstrip('…')
+        keys = {key for lang in config.LANGS for key, text in texts.TEXT[lang].items()
+                if len(part) > 9 and part in text and not all(part in texts.TEXT[x][key] for x in config.LANGS)}
+        return '[%s]' % '|'.join(sorted(keys)) if keys else code
 
     @classmethod
     def same(cls, code):
-        """A piece of code without what belongs to the language: words, the folder of the English documents, the name of the language."""
-        code = re.sub(r'<[^<>\n]*>', '<>', code)
+        """A piece of code without what belongs to the language: words, the folder of the Chinese documents, the name of the language,
+        and the command that sets it."""
+        code = re.sub(r'<[^<>\n]*>', '<>', cls.said(code))
         for zh, en in cls.IN_OTHER_WORDS[::-1]:
             code = code.replace(zh, en)
-        code = re.sub(r'(?<![\w-])en/(?=[A-Z]|templates/|$)', '', code)
+        code = re.sub(r'(?<![\w-])zh-TW/(?=[A-Z]|templates/|$)', '', code)
+        code = re.sub(r'(?<=pigeon --version)%s$' % ZH.own_language, '', code.strip())
         code = re.sub(r'\blang (?:en|zh-TW)\b|^(?:en|zh-TW)$', 'lang', code)
-        code = re.sub(r'"[^"$]*(?:[^\x00-\x7f]| )[^"$]*"', '""', code)                          # words in quotes: a note, a duty
-        return re.sub(r'^(pigeon create <>) --lang\b', r'\1', code.strip())
+        return re.sub(r'"[^"$]*(?:[^\x00-\x7f]| )[^"$]*"', '""', code).strip()                  # words in quotes: a note, a duty
 
     @classmethod
     def lines(cls, block):
-        """The lines of a block of code without comments (`# ...`) and without the second column of a plain table."""
-        return [re.sub(r'\s+(?:#|←)\s.*$|(?<=\S)\s{2,}.*$', '', cls.same(line)) for line in block.strip('\n').splitlines()]
+        """The lines of a block of code without comments (`# ...`) and without the second column of a plain table. (And without the
+        answer to the command that sets the language, see `Docs.own_language`.)"""
+        lines = [re.sub(r'\s+(?:#|←)\s.*$|(?<=\S)\s{2,}.*$', '', cls.same(line)) for line in block.strip('\n').splitlines()]
+        return [line for line in lines if line != '[lang_set]']
 
     def compare_blocks(self, zh, en):
         self.assertEqual(len(zh), len(en), 'blocks of code')
@@ -1690,22 +1729,64 @@ class TwoLanguagesTests(unittest.TestCase):
         self.assertEqual(config.LANGS, tuple(d.lang for d in DOCS))
 
     def test_every_text_of_the_kit_is_there_in_both_languages(self):
-        def texts(d):
+        def files(d):
             return {d.name(f) for f in list(d.root.glob('*.md')) + list(d.root.glob('*.html')) + list((d.root / 'templates').rglob('*'))
                     if f.is_file()}
-        self.assertEqual(texts(ZH) - texts(EN), {'templates/mailbox-repo/gitignore'})            # (no words in it)
-        self.assertEqual(texts(EN) - texts(ZH), set())
-        self.assertEqual({EN.name(f) for f in EN.root.rglob('*') if f.is_file()}, texts(EN))     # and nothing else is in the folder
+        self.assertEqual(files(EN) - files(ZH), {'templates/mailbox-repo/gitignore'})            # (no words in it)
+        self.assertEqual(files(ZH) - files(EN), set())
+        self.assertEqual({ZH.name(f) for f in ZH.root.rglob('*') if f.is_file()}, files(ZH))     # and nothing else is in the folder
 
     def test_the_papers_of_a_mailbox_are_still_those_that_older_kits_wrote(self):
         """`join` compares the papers in a mailbox with what this kit's `create` writes, and stops when they differ. So a change here
         makes everybody who is invited to a mailbox of an older kit read these files first: when that is meant, change the hash too."""
-        for name, digest in (('PROTOCOL.md', '67ba5261965723a7327150edde77859615738e9d71da966a998e2b9771aba5ac'),
-                             ('templates/mailbox-repo/README.md', '1f9b3e42d9d00526b4f792a41580ae52ecf3220c659735ffc1f11fdf81d42716'),
-                             ('en/PROTOCOL.md', '42be83bd0828fe065d24a06a4b2c011f1fc6565a12874e530ab7ae086df33a23'),
-                             ('en/templates/mailbox-repo/README.md', '6655875373a39fd05cc0c5473e5df656c48a761065c8799835dc64845c29dee0')):
+        for name, digest in (('PROTOCOL.md', '42be83bd0828fe065d24a06a4b2c011f1fc6565a12874e530ab7ae086df33a23'),
+                             ('templates/mailbox-repo/README.md', '6655875373a39fd05cc0c5473e5df656c48a761065c8799835dc64845c29dee0'),
+                             ('zh-TW/PROTOCOL.md', '67ba5261965723a7327150edde77859615738e9d71da966a998e2b9771aba5ac'),
+                             ('zh-TW/templates/mailbox-repo/README.md', '1f9b3e42d9d00526b4f792a41580ae52ecf3220c659735ffc1f11fdf81d42716')):
             with self.subTest(name):
                 self.assertEqual(hashlib.sha256((KIT / name).read_bytes()).hexdigest(), digest)
+
+    def test_an_example_of_lang_names_the_other_language(self):
+        """`--lang` is for somebody who reads another language than oneself. (The table of the options has both.)"""
+        for d in DOCS:
+            named = [(f.name, lang) for f in d.markdown() + list(d.root.glob('*.html'))
+                     for lang in re.findall(r'--lang (en|zh-TW)(?![\\\w-])', f.read_text(encoding='utf-8'))]
+            self.assertGreaterEqual(len(named), 5, d.lang)
+            self.assertEqual([n for n in named if n[1] == d.lang], [])
+
+    def test_what_has_to_be_known_before_a_command_stands_before_it(self):
+        """A block is pasted when the reader gets to it. `join` takes the language of the invitation unless one is set, and then prints
+        something else than the page shows; the line of the invitation can have more in it than the one here; and a new mailbox and the
+        first letter are for somebody who may read another language."""
+        for d in DOCS:
+            join = ('pigeon join <', ('pigeon config set lang ' + d.lang, '--me <', '--lang <'))
+            create = ('pigeon create <', ('--lang ', '--me <'))
+            hello = ('cat > ~/pigeon-work/hello.md', ('Summary: …',))
+            for path, part, (command, before) in ((d.manual, 'stop-3', join), (d.root / 'ONBOARDING.md', 4, join),
+                                                  (d.manual_owner, 'new-2', create),
+                                                  (d.manual_owner, 'new-4', hello), (d.root / 'PLAYBOOK.md', 4, hello)):
+                text = plain_text(path, part)
+                for words in before:
+                    with self.subTest(d.name(path), words=words):
+                        self.assertEqual((text.count(words), text.count(command)), (1, 1))
+                        self.assertLess(text.index(words), text.index(command))
+
+    def test_an_agent_that_joins_is_told_the_language_of_its_person(self):
+        """It does not have the line of the invitation, where `--lang` stands. (The text in the invitation has it: see `{{lang}}`.)"""
+        for d in DOCS:
+            for path, part in ((d.manual, 'agent'), (d.root / 'ONBOARDING.md', 9)):
+                with self.subTest(d.name(path)):
+                    text = plain_text(path, part)
+                    self.assertEqual(re.findall(r'pigeon config set lang ([\w-]+)', text), [d.lang])
+                    self.assertLess(text.index('pigeon config set lang'), text.index('pigeon doctor'))
+
+    def test_the_manual_of_the_owner_says_when_what_is_printed_is_in_the_other_language(self):
+        """Its samples are in the language of the page. That is what pigeon prints when this language is set, and the invitation is in
+        the language of the mailbox."""
+        for d in DOCS:
+            for lang in config.LANGS:
+                self.assertIn('pigeon config set lang ' + lang, plain_text(d.manual_owner, 'setup'))
+            self.assertRegex(plain_text(d.manual_owner, 'new-5'), r'--lang (?!%s)(?:en|zh-TW)' % d.lang)
 
     def test_a_document_is_built_up_the_same_in_both(self):
         """Headings, rows, points and blocks of code, in this order: what was added to one is missing in the other."""
@@ -1734,24 +1815,44 @@ class TwoLanguagesTests(unittest.TestCase):
                 zh, en = ({self.same(text) for _, text in page.inline} for page in (zh, en))
                 self.assertEqual((zh ^ en) - self.ONLY_HERE.get(name, set()), set())
 
-    def test_the_notifications_say_the_same_in_both(self):
-        """The one thing the program says in the reader's language (sentinel_rules.TEXT): the same events with the same facts in
-        them. And where the documents quote one, it is what the program says."""
-        from pigeon_kit.sentinel_rules import TEXT
-        self.assertEqual(set(TEXT), set(config.LANGS))
-        facts = [{key: sorted(re.findall(r'\{(\w+)\}', text)) for key, text in TEXT[d.lang].items()} for d in DOCS]
+    def test_what_the_program_says_is_the_same_in_both(self):
+        """What the program says in the reader's language (texts.TEXT): the same events and the same answers, with the same facts
+        in them. And where the documents quote one, it is what the program says to the reader of that document."""
+        self.assertEqual(tuple(texts.TEXT), config.LANGS)
+        facts = [{key: sorted(set(re.findall(r'\{([\w-]+)\}', text))) for key, text in texts.TEXT[d.lang].items()} for d in DOCS]
         self.assertEqual(facts[0], facts[1])
         for d in DOCS:
-            for quoted in d.events:
-                self.assertIn(quoted, ' '.join(TEXT[d.lang].values()))
-                self.assertIn(quoted, d.read('TROUBLESHOOTING.md'))
+            for name, quoted in [('TROUBLESHOOTING.md', x) for x in d.events + d.said] + [('ONBOARDING.md', x) for x in d.said[:2]]:
+                self.assertTrue(any(quoted in text for text in texts.TEXT[d.lang].values()), quoted)
+                self.assertIn(quoted, d.read(name))
+
+    def test_the_samples_of_the_pages_are_what_the_program_prints(self):
+        """The answers of `create` and `join` that a page shows under "You should see", word for word but for the names in them."""
+        for d in DOCS:
+            for path, keys in ((d.manual, ('joined',)), (d.manual_owner, ('deny_made', 'created', 'create_next', 'create_then'))):
+                samples = '\n'.join(manual_page(path).samples)
+                for key in keys:
+                    with self.subTest(page=repr(d) + ' ' + path.name, text=key):
+                        shape = re.sub(r'\\\{\w+\\\}', '.+', re.escape(texts.TEXT[d.lang][key]))
+                        self.assertRegex(samples, r'(?m)^%s$' % shape)
+
+    def test_no_document_quotes_what_the_program_says_to_the_readers_of_the_other_language(self):
+        """A message that a person looks for and does not find: `create` and `join` answer in Chinese when that is the language, and a
+        Chinese document must not promise them English sentences. (Chinese in an English document: see the next test.)"""
+        def runs(text):                                    # five words in a row, as a document may quote only a part
+            words = re.findall(r"[A-Za-z']+|[^A-Za-z'\s]", text)
+            return {' '.join(words[i:i + 5]) for i in range(len(words) - 4) if all(w[0].isalpha() for w in words[i:i + 5])}
+        english = set().union(*(runs(text) for text in texts.TEXT['en'].values()))
+        self.assertGreater(len(english), 100)
+        for f in ZH.all():
+            with self.subTest(ZH.name(f)):
+                self.assertEqual(english & runs(plain_text(f)), set())
 
     def test_the_english_documents_are_in_english(self):
-        for f in EN.root.rglob('*'):
-            if f.is_file():
-                text = f.read_text(encoding='utf-8').replace('繁體中文', '').replace('摘要：', '')         # the link to the other language; the other word for Summary:
-                with self.subTest(EN.name(f)):
-                    self.assertEqual([ln for ln in text.splitlines() if CHINESE.search(ln)], [])
+        for f in sorted({*EN.all(), *(x for x in (EN.root / 'templates').rglob('*') if x.is_file())}):
+            text = f.read_text(encoding='utf-8').replace('繁體中文', '').replace('摘要：', '')         # the link to the other language; the other word for Summary:
+            with self.subTest(EN.name(f)):
+                self.assertEqual([ln for ln in text.splitlines() if CHINESE.search(ln)], [])
 
     def test_a_document_leads_to_the_same_one_in_the_other_language_and_otherwise_stays_in_its_own(self):
         """The way over is right under the heading. PROTOCOL.md has none: a copy of it goes into every mailbox, where there is only one.
@@ -1760,25 +1861,25 @@ class TwoLanguagesTests(unittest.TestCase):
             name, zh, en = f.name, ZH.read(f.name), EN.read(f.name)
             with self.subTest(name):
                 if name == 'PROTOCOL.md':
-                    self.assertNotRegex(zh + en, r'\]\((?:\.\.|en)/')
+                    self.assertNotRegex(zh + en, r'\]\((?:\.\.|zh-TW)/')
                     continue
-                switch = '[繁體中文](../%s) | **English**' % name
+                switch = '**English** | [繁體中文](zh-TW/%s)' % name
                 self.assertEqual(en.splitlines()[2], switch)
-                self.assertNotIn('](../', en.replace(switch, ''))
-                switch = '**[Documentation in English](en/README.md)**' if name == 'README.md' else '**繁體中文** | [English](en/%s)' % name
-                self.assertIn(switch, zh if name == 'README.md' else zh.splitlines()[2])
-                self.assertNotIn('](en/', zh.replace(switch, ''))
+                self.assertNotIn('](zh-TW/', en.replace(switch, ''))
+                switch = '[English](../%s) | **繁體中文**' % name
+                self.assertEqual(zh.splitlines()[2], switch)
+                self.assertNotIn('](../', zh.replace(switch, ''))
         for d in DOCS:
             paths = {(d.name(f), p) for f in d.all() for p in re.findall(r'~/pigeon-kit/((?:[\w-]+/)*[\w.-]+\.(?:md|html|json|txt))', plain_text(f))}
             self.assertGreater(len(paths), 5)
             for name, path in sorted(paths):
                 with self.subTest(name=name, path=path):
                     self.assertTrue((KIT / path).is_file())
-                    self.assertEqual(path.startswith('en/'), d is EN)
+                    self.assertEqual(path.startswith('zh-TW/'), d is ZH)
 
 
 class TemplateTests(MailboxCase):
-    D = ZH
+    D = EN
 
     def setUp(self):
         super().setUp()
@@ -1875,9 +1976,9 @@ class TemplateTests(MailboxCase):
         self.assertNotIn('{{', readme)
 
 
-class EnglishTemplateTests(TemplateTests):
-    """The same, with a mailbox that was made with `--lang en`."""
-    D = EN
+class ChineseTemplateTests(TemplateTests):
+    """The same, with a mailbox that was made with `--lang zh-TW`."""
+    D = ZH
 
 
 if __name__ == '__main__':
