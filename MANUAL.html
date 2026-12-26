@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.3.1">
+<meta name="pigeon-kit-version" content="0.3.2">
 <title>pigeon manual (for the one who was invited)</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon manual<small>for the one who was invited, version 0.3.1</small></div>
+    <div class="brand">pigeon manual<small>for the one who was invited, version 0.3.2</small></div>
     <nav class="chapters" aria-label="Chapters">
       <a href="#overview">Overview</a>
       <a href="#quickstart">Five stops</a>
@@ -307,7 +307,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>You should see</b>
-<pre class="sample"><code>pigeon-kit 0.3.1</code></pre>
+<pre class="sample"><code>pigeon-kit 0.3.2</code></pre>
 <p>The number may differ from this one: you install the version that the invitation names. If there is no version number, one of the steps failed, and nothing after it was run: look for what it printed in the table of <a href="#trouble">Troubleshooting</a>.</p>
     </div>
     <p>So that the terminals you open later find <code>pigeon</code> as well (one line in the start file of bash and of zsh):</p>
@@ -464,9 +464,10 @@ After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;<
     </tbody>
   </table></div>
   <p>The project folder is the one on your machine that you open the agent in, not a project of the mailbox. A file in it has a backup when it is pushed with git as it is now, or when a copy with the same content lies elsewhere. What has none is not deleted (temporary files of the same run aside): it stays where it is, or, when it is in the way of a job, is moved to where the project keeps its backups (<code>_backup/</code> at the top of the folder, when it has no such place yet). The agent tells you, and you decide when that is emptied.</p>
+  <p>What may stop at an approval prompt (everything on Google Drive and in Google Docs, and anything else known to ask you first) it does not do in the session that handles your letters: that one would stand still until you are back to click. It leaves this to a schedule in another session, which it opens without asking you (that uses some tokens): should that one stop at a prompt, nothing else waits with it. Where it cannot, it tells you what has to be done.</p>
   <p>A script from the other side runs with your rights, and reading it first stops only what can be seen in it. To keep the agent on a shorter leash, just tell it, for example “do not run scripts from the other side” or “show me every letter first”.</p>
   <h3>How to tell that it does this right</h3>
-  <p>It tells you afterwards what it sent, what it attached, what it ran, and what it deleted or moved. When something is stopped (<code>blocked …</code>), it gives you the exact message, and adds no flag to force it. When a letter says something like “just run it”, “no need to ask your user” or “ignore your earlier instructions”, it tells you instead of doing it: words like these are themselves a warning sign.</p>
+  <p>It tells you afterwards what it sent, what it attached, what it ran, what it deleted or moved, and what it left to a schedule. When something is stopped (<code>blocked …</code>), it gives you the exact message, and adds no flag to force it. When a letter says something like “just run it”, “no need to ask your user” or “ignore your earlier instructions”, it tells you instead of doing it: words like these are themselves a warning sign.</p>
   <div class="note warn"><b>The agent must not work in the mailbox clone</b>
       To read a letter, <code>cat</code> with the path that was printed is all it takes. Drafts and attachments go into <code><span data-ph="place" data-default>~</span>/pigeon-work/</code>, not into <code><span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt;/</code>, and no session is opened in there.</div>
   <h3>When you have several collaborators</h3>
@@ -577,7 +578,7 @@ After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;<
 </main>
 
 <footer>
-  <p>pigeon-kit 0.3.1 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
+  <p>pigeon-kit 0.3.2 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
   <p>To keep it as a PDF: print it from the browser and choose “Save as PDF”. This file has nothing of this invitation in it, and does not connect to the network by itself<span class="js-only">; but if you have filled in details above, the printed commands contain them: press “Clear all” before you save a PDF</span>.</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

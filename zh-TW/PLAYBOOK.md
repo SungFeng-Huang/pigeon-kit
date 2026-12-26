@@ -61,6 +61,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
    - 想管得更嚴，開 session 時跟它說，例如「每封信先給我看」「不要跑對方附的腳本」。後面這一項的風險見 [SECURITY.md](SECURITY.md) 第一節。
    - 專案資料夾裡的檔，git 上推過現在這個內容，或別的地方有一份相同的，才算有備份。沒有備份的不刪（同一次執行自己產生的暫存檔除外）：留在原地；擋到 job 的，移到這個專案放備份的地方（還沒有的話，就是最上層的 `_backup/`），並告訴你。那裡什麼時候清，由你決定。
+   - 可能停在同意視窗的事（Google Drive、Google Docs 上的任何動作，和其他已知會先問你同意的），它不在收信的 session 裡做：你不在電腦前時，那個 session 會整個停住，等你回來按。它改用排程，在別的 session 裡跑（它自己開，不必先問你，會用到一些 token）：就算停在同意視窗，停的也只有那一個。做不到時，它告訴你要做什麼。
    - 寄出前沒有人會再看一次，所以**永遠不寄的那些字串，先寫進 deny list**。
 
    **程式自己寄的狀態信（選用）**：不是 agent，而是你的腳本要定時寄固定格式的進度，才需要 `pigeon send --auto`。允許的格式放在 `~/.config/pigeon/state/<別名>/policy.json`（只有你編輯；範例在 `zh-TW/templates/policy.example.json`，用 `install -m 600 <範例> <目的地>` 複製，檔案才會是只有你能讀，`pigeon doctor` 也才不會為它發 warn）。沒有這個檔，`--auto` 一律被拒。格式：`{"auto": {"allow": true, "slug_prefix": "status-auto", "max_body_bytes": 800, "attachments": false, "line_regexes": ["…"]}}`——信的 slug 要以 `slug_prefix` 開頭、內文不超過 `max_body_bytes`、不帶附件（除非 `attachments` 設 `true`）；內文**每個非空行都要整行符合**其中一條 `line_regexes`（Python 正規表示式，整行比對，所以全形／半形的括號與冒號要和範例一致）。不符就整封拒絕；`--auto` 只是多一道格式限制：摘要行也在這道限制裡（它是唯一能放自由文字的位置，所以範例只收 `摘要：第 N 輪開始／執行中／完成／失敗` 這幾種句型，你的任務能多緊就多緊，不要放寬成 `.*`）；金鑰、deny list 等一般的寄出前檢查照樣要過。

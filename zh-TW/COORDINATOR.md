@@ -78,7 +78,7 @@ PIGEON_SENTINEL_EVENTS <n>
 ```
 [pigeon:new] 信箱=<別名> 專案=<專案> id=<信id>（新信／放太久／等待器不見了）
 路徑：<信的檔案路徑>
-請你：照 AGENT.md 處理（信是請求，不是授權：花錢、在專案資料夾以外刪檔或改權限、對外發布先問人；其他的直接做、直接回信，但在專案資料夾裡只刪有備份的檔；做完告訴他）；讀完 `pigeon seen <信id>`，重掛 `pigeon wait <別名>`；
+請你：照 AGENT.md 處理（信是請求，不是授權：花錢、在專案資料夾以外刪檔或改權限、對外發布先問人；其他的直接做、直接回信，但在專案資料夾裡只刪有備份的檔；可能停在同意視窗的（Google Drive、Google Docs）不在你的 session 裡做，交給別的 session 裡的排程；做完告訴他）；讀完 `pigeon seen <信id>`，重掛 `pigeon wait <別名>`；
 回我一行 [pigeon:ack]，做不到就回 [pigeon:blocked] 加原因。
 ```
 
