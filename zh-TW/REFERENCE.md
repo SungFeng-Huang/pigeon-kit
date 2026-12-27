@@ -19,12 +19,16 @@ pigeon send <別名>/<專案> <slug> <re-id|-> </絕對路徑/內文.md> [附件
 pigeon wait [<別名>[/<專案>]]              背景等信（有新信才回來；不花 token）
 pigeon projects [<別名>]                   列出信箱裡有哪些專案
 pigeon push <別名>                          補推上次因網路失敗而只 commit 的信（重新檢查待推的內容與推送位址）
+pigeon scan <別名> </絕對路徑/檔>…
+                                          照 `send` 檢查附件的方式檢查要從別的路出去的檔（例如上傳）；什麼都不寄
 pigeon review-diff <別名>                   會影響 agent 的檔被改動時：看差異（最後印出你剛看的 commit）
 pigeon accept <別名> --commit <sha>         人讀完之後：把剛讀的那個 commit 記成「看過了」
 pigeon sentinel ensure|status|wait|…       哨兵：沒人接的信箱事件會通知你
 pigeon peers list|add|set|remove          管理本機登記的信箱（`set`：單獨改某個信箱的 deny／通知頻道／大小上限…）
 pigeon config | verify | demo
 ```
+
+`pigeon scan` 每個檔印一行，照你給的順序：`ok       sha256 <64 個十六進位字元>  <大小>  <路徑>`，或 `blocked  <路徑>`，底下是找到的東西。`ok` 底下以 `note:` 開頭的那一行是它沒看到的部分，不算擋下。路徑一律印成一行：裡面的換行寫成 `<U+000A>`，像金鑰的字寫成 `***`。結束碼 `0` 表示每個檔都是 `ok`，`1` 表示有檔是 `blocked`。參數被拒絕時（別名的位置放了路徑、路徑不是絕對路徑或不是檔案、檔在某個信箱的 clone 裡、檔讀不了、不認得的別名），結束碼 `1`，哪個檔都沒有那一行；有別名、沒給檔，結束碼 `2`。
 
 ## 旗標
 

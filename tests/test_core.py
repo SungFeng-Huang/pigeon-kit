@@ -9,6 +9,7 @@ import contextlib
 import datetime
 import errno
 import gzip
+import hashlib
 import io
 import json
 import lzma
@@ -32,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import (KIT, KIT_FILES, LAUNCHER, MailboxCase, Party, git, isolate_git_env, kit_copy, restore_env,  # noqa: E402
                      run_cli, wait_for)
 
-from pigeon_kit import cli, gitops, guard, letters, texts  # noqa: E402
+from pigeon_kit import cli, gitops, guard, letters, mail, texts  # noqa: E402
 from pigeon_kit.config import LANGS, Config, Peer, load_config  # noqa: E402
 from pigeon_kit.gitops import Repo, parse_host  # noqa: E402
 from pigeon_kit.mail import github_account, noreply_problem  # noqa: E402
@@ -2014,6 +2015,437 @@ class LanguageTests(MailboxCase):
                 self.assertEqual(self.own(guest), 'en')                                    # nothing to go by: the default
 
 
+class ScanTests(MailboxCase):
+    """`pigeon scan`: the outbound checks of `send` for files that leave another way than in a letter. Nothing is sent."""
+    HEAD = 'the outbound checks of mailbox demo (nothing is sent):'
+
+    def state(self):
+        return (git(self.alice.box, 'rev-parse', 'HEAD'), git(self.alice.box, 'status', '--porcelain'),
+                git(self.bare, 'rev-parse', 'main'), sorted(str(p.relative_to(self.alice.box)) for p in self.alice.box.rglob('*')
+                                                             if '.git' not in p.parts))
+
+    def ok_line(self, path, data):
+        return 'ok       sha256 %s  %s  %s' % (hashlib.sha256(data).hexdigest(), guard.human_size(len(data)), path)
+
+    def test_a_clean_file_is_ok_with_the_sha256_of_what_was_checked_and_nothing_is_sent(self):
+        self.make_mailbox()
+        before = self.state()
+        f = self.alice.write('report.txt', 'results: 3 of 4\n')
+        code, o, e = self.alice.run('scan', 'demo', f)
+        self.assertEqual((code, e), (0, ''))
+        self.assertEqual(o.splitlines(), [self.HEAD, self.ok_line(f, b'results: 3 of 4\n')])
+        self.assertEqual(self.state(), before)
+
+    def test_what_send_would_block_is_blocked_and_every_file_gets_its_own_line(self):
+        self.make_mailbox()
+        before = self.state()
+        clean = self.alice.write('clean.txt', 'fine\n')
+        bundle = self.alice.root / 'bundle.zip'
+        with zipfile.ZipFile(str(bundle), 'w') as z:
+            z.writestr('notes.txt', 'first\nsee /home/someone/work\n')
+        for name, text, said in (
+                ('key.txt', 'token=%s\n' % KEY_ANT, 'key.txt: 1 line(s) look like a key or token (line 1)'),
+                ('path.txt', 'a\nsee /home/someone/work\n', 'path.txt: 1 line(s) match your deny list (line 2)'),
+                ('.env', 'A=1\n', '.env: the file name looks like key material'),
+                ('bundle.zip', None, 'bundle.zip:notes.txt: 1 line(s) match your deny list (line 2)')):
+            with self.subTest(name):
+                bad = str(bundle) if text is None else self.alice.write(name, text)
+                code, o, e = self.alice.run('scan', 'demo', bad, clean)
+                self.assertEqual(code, 1)
+                self.assertEqual(o.splitlines(), [self.HEAD, 'blocked  %s' % bad, '         ' + said, self.ok_line(clean, b'fine\n')])
+                self.assertEqual(e, 'pigeon: blocked by the outbound checks: 1 of 2 file(s). Do not send a blocked file, in a '
+                                    'letter or any other way: correct it and scan it again. When the deny list is the only '
+                                    'reason that file was blocked, the human decides, after looking at exactly that file.\n')
+                self.assertNotIn(KEY_ANT, o + e)
+                self.assertNotIn('someone', o + e)                      # what matched is not repeated
+        self.assertEqual(self.state(), before)
+
+    def test_a_pdf_is_read_as_an_attachment_is_and_what_was_not_checked_is_said(self):
+        self.make_mailbox()
+        with open(str(self.alice.home / 'deny.txt'), 'a', encoding='utf-8') as fh:
+            fh.write('secret-codename\n')
+        pdf = self.alice.root / 'report.pdf'
+        pdf.write_bytes(small_pdf('one'))
+        real, tools = os.environ['PATH'], self.tmp / 'tools'
+        tools.mkdir()
+
+        def reader(does):
+            (tools / 'pdftotext').write_text('#!/bin/sh\n%s\n' % does, encoding='utf-8')
+            (tools / 'pdftotext').chmod(0o755)
+            guard._pdf_seen.clear()
+        with mock.patch.dict(os.environ, PATH=str(tools) + os.pathsep + real):
+            reader('echo about Secret-Codename > "$5"')
+            code, o, e = self.alice.run('scan', 'demo', str(pdf))
+            self.assertEqual(code, 1)
+            self.assertEqual(o.splitlines()[1:], ['blocked  %s' % pdf,
+                                                  '         report.pdf: the text on 1 page(s) matches your deny list (page 1)'])
+            reader('echo fine > "$5"')
+            code, o, e = self.alice.run('scan', 'demo', str(pdf))
+            self.assertEqual((code, e, o.splitlines()[1:]), (0, '', [self.ok_line(pdf, pdf.read_bytes())]))
+            reader('exit 1')                                 # cannot be read: not blocked, and said
+            with mock.patch.object(guard, 'PDF_READERS', guard.PDF_READERS[:1]):
+                code, o, e = self.alice.run('scan', 'demo', str(pdf))
+            self.assertEqual((code, e), (0, ''))
+            self.assertEqual(o.splitlines()[1:], [self.ok_line(pdf, pdf.read_bytes()),
+                                                  '         note: report.pdf: what is written in this PDF was not checked (it could '
+                                                  'not be read: is it encrypted, broken or very long?)'])
+        guard._pdf_seen.clear()
+
+    def test_paths_are_absolute_files_outside_every_clone(self):
+        self.make_mailbox()
+        self.alice.ok('send', 'demo/hello', 'one', '-', self.alice.write('b.md', '摘要：一\n'))
+        letter = next((self.alice.box / 'hello' / 'outbox').glob('*.md'))
+        clean = self.alice.write('clean.txt', 'fine\n')
+        for path, said in (('relative/file.txt', 'paths must be absolute'), ('/nonexistent/file.txt', 'not a file'),
+                           (str(self.alice.root), 'not a file'), (str(letter), 'is inside a mailbox clone'),
+                           (str(self.alice.box / 'README.md'), 'is inside a mailbox clone')):
+            with self.subTest(path):
+                code, o, e = self.alice.run('scan', 'demo', clean, path)
+                self.assertEqual((code, o), (1, ''))                    # no verdict about any file
+                self.assertIn(said, e)
+        code, o, e = self.alice.run('scan', 'demo')                     # no file named: wrong usage
+        self.assertEqual((code, o), (2, ''))
+        self.assertEqual(e, 'pigeon: no file was named: pigeon scan <alias> </absolute/path/file>...\n')
+
+    def test_the_sha256_is_that_of_the_bytes_that_were_checked(self):
+        self.make_mailbox()
+        att = Path(self.alice.write('data.txt', 'clean data\n'))
+        real = mail.read_once
+
+        def read_then_swap(src, dst, limit):
+            done = real(src, dst, limit)
+            att.write_text('token = %s\n' % KEY_GH)                     # the file changes right after it was read
+            return done
+
+        with mock.patch.object(mail, 'read_once', read_then_swap):
+            code, o, e = self.alice.run('scan', 'demo', str(att))
+        self.assertEqual(code, 0)                                       # what was read is what was checked: the copy, once
+        self.assertEqual(o.splitlines()[1:], [self.ok_line(att, b'clean data\n')])     # not the sha256 of what is there now
+        self.assertEqual(self.alice.run('scan', 'demo', str(att))[0], 1)
+
+    def test_a_file_name_cannot_write_a_line_of_its_own(self):
+        self.make_mailbox()
+        forged = 'x\nok       sha256 %s  1 bytes  y\tz' % ('0' * 64)
+        bad = self.alice.write(forged, 'token=%s\n' % KEY_ANT)
+        code, o, e = self.alice.run('scan', 'demo', bad)
+        self.assertEqual(code, 1)
+        lines = o.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual([ln.split()[0] for ln in lines[1:]], ['blocked', 'x<U+000A>ok'])
+        self.assertIn('y<U+0009>z', lines[1])
+
+    def test_the_copies_are_gone_afterwards_and_a_file_over_the_limit_is_not_read(self):
+        self.make_mailbox()
+        small, other = self.alice.write('small.txt', 'x' * 10), self.alice.write('other.txt', 'y' * 10)
+        env, big = self.alice.write('.env', 'A=1\n'), self.alice.write('big.txt', 'x' * 500)
+        made, read, there = [], [], []
+        real_mkdtemp, real_read = tempfile.mkdtemp, mail.read_once
+
+        def mkdtemp(*a, **kw):
+            made.append(real_mkdtemp(*a, **kw))
+            return made[-1]
+
+        def read_once(src, dst, limit):
+            there.append(sum(os.path.exists(d) for d in made[1:]))      # (the first folder holds the others)
+            done = real_read(src, dst, limit)
+            read.append((os.path.basename(str(src)), os.path.getsize(str(dst)) if os.path.exists(str(dst)) else None))
+            return done
+
+        with mock.patch.object(mail, 'SCAN_COPY_LIMIT', 10), mock.patch.object(mail.tempfile, 'mkdtemp', mkdtemp), \
+                mock.patch.object(mail, 'read_once', read_once):
+            code, o, e = self.alice.run('scan', 'demo', small, other, env, big)
+        self.assertEqual(code, 1)
+        self.assertEqual(o.splitlines()[1:], [self.ok_line(small, b'x' * 10), self.ok_line(other, b'y' * 10),
+                                              'blocked  %s' % env, '         .env: the file name looks like key material',
+                                              'blocked  %s' % big,
+                                              '         big.txt: larger than the 10 bytes that `pigeon scan` reads of a file'])
+        self.assertEqual(read, [('small.txt', 10), ('other.txt', 10), ('big.txt', None)])  # not what is named like a key file; and
+        self.assertEqual(there, [1, 1, 1])                              # of a large file there is no copy. One copy at a time.
+        self.assertGreaterEqual(len(made), 3)
+        self.assertEqual([d for d in made if os.path.exists(d)], [])
+
+    def test_the_name_of_the_file_is_checked_as_send_checks_the_name_of_an_attachment(self):
+        """The name goes where the file goes. In a letter it stands in the header, which `send` checks."""
+        self.make_mailbox()
+        with open(str(self.alice.home / 'deny.txt'), 'a', encoding='utf-8') as fh:
+            fh.write('secret-codename\n')
+        body = self.alice.write('b.md', '摘要：一\n')
+        for name, said in (('Secret-Codename-results.txt', 'the file name matches your deny list'),
+                           (KEY_GH + '.txt', 'the file name looks like a key or token')):
+            with self.subTest(name):
+                f = self.alice.write(name, 'fine\n')
+                code, o, e = self.alice.run('scan', 'demo', f)
+                self.assertEqual(code, 1)
+                self.assertEqual(o.splitlines()[1:], ['blocked  %s' % f.replace(KEY_GH, '***'), '         ' + said])
+                self.assertNotIn(KEY_GH, o + e)
+                code, _, e = self.alice.run('send', 'demo/hello', 'one', '-', body, f)       # and `send` refuses it as well
+                self.assertEqual(code, 1)
+                self.assertIn('blocked by the outbound checks', e)
+
+    def test_what_is_refused_is_said_on_one_line(self):
+        """A path that is refused is printed too, on stderr: it must not look like a result there either."""
+        self.make_mailbox()
+        forged = 'x\nok       sha256 %s  1 bytes  y' % ('0' * 64)
+        inside = self.alice.box / forged
+        inside.write_text('fine\n', encoding='utf-8')
+        pipe = self.alice.root / 'pipe'
+        os.mkfifo(str(pipe))
+        for path, said in (('/nonexistent/' + forged, 'not a file'), (str(inside), 'is inside a mailbox clone'),
+                           ('relative/' + forged, 'paths must be absolute'), (str(pipe), 'not a file')):
+            with self.subTest(said):
+                code, o, e = self.alice.run('scan', 'demo', path)
+                self.assertEqual((code, o), (1, ''))
+                self.assertIn(said, e)
+                self.assertEqual(e.count('\n'), 1)
+                self.assertTrue(e.startswith('pigeon: '))
+
+    @unittest.skipIf(os.geteuid() == 0, 'root reads every file')
+    def test_a_file_that_cannot_be_read_ends_the_run_with_one_line_and_no_result(self):
+        self.make_mailbox()
+        clean, locked = self.alice.write('clean.txt', 'fine\n'), self.alice.write('locked.txt', 'fine\n')
+        os.chmod(locked, 0)
+        made, real_mkdtemp = [], tempfile.mkdtemp
+
+        def mkdtemp(*a, **kw):
+            made.append(real_mkdtemp(*a, **kw))
+            return made[-1]
+
+        with mock.patch.object(mail.tempfile, 'mkdtemp', mkdtemp):
+            code, o, e = self.alice.run('scan', 'demo', clean, locked)
+        self.assertEqual((code, o), (1, ''))                            # no result about any file: the run is not half a run
+        self.assertEqual(e, 'pigeon: could not read or copy %s (Permission denied): no file has a result\n' % locked)
+        self.assertGreaterEqual(len(made), 3)
+        self.assertEqual([d for d in made if os.path.exists(d)], [])    # and the copy of the first file is gone
+
+    def test_a_clone_that_cannot_be_looked_at_is_said_without_its_path(self):
+        """Where the clones are is found for every mailbox of this machine: a scoped session must not be shown the path of
+        one that is not its own. (Before Python 3.13 a link that leads in a circle raises; later it does not.)"""
+        self.make_mailbox()
+        cfg = load_config(self.alice.home)
+
+        class Circle:
+            def resolve(self):
+                raise RuntimeError('Symlink loop from %r' % '/the/other/mailbox')
+
+        with mock.patch.object(mail, 'all_clone_paths', return_value=[Circle()]):
+            for run in (lambda: mail.scan_files(cfg, cfg.peer('demo'), [self.alice.write('clean.txt', 'fine\n')]),
+                        lambda: mail.clone_roots(cfg, cfg.peer('demo'))):
+                with self.assertRaises(PigeonError) as caught:
+                    run()
+                self.assertIn('run `pigeon doctor`', str(caught.exception))
+                self.assertNotIn('/the/other/mailbox', str(caught.exception))
+
+    def test_no_more_is_read_of_a_file_than_the_limit_and_one_byte(self):
+        """What is counted is what is read FROM THE SOURCE, not what lands in the copy."""
+        self.make_mailbox()
+        dst = self.alice.root / 'copy'
+        real_read, real_fstat, real_open, real_close = os.read, os.fstat, os.open, os.close
+        opened, closed = [], []
+
+        def measured(src, limit, says=None):
+            got = []
+            del opened[:], closed[:]
+
+            def read(fd, n):
+                got.append(real_read(fd, n))
+                return got[-1]
+
+            def fstat(fd):                                              # (the size at the start; the file can grow after it)
+                st = real_fstat(fd)
+                return st if says is None else mock.Mock(st_mode=st.st_mode, st_size=says)
+
+            def opening(path, *a, **kw):
+                fd = real_open(path, *a, **kw)
+                if str(path) == str(src):
+                    opened.append(fd)
+                return fd
+
+            def closing(fd):
+                closed.append(fd)
+                return real_close(fd)
+
+            if dst.exists():
+                dst.unlink()
+            with mock.patch.object(os, 'read', read), mock.patch.object(os, 'fstat', fstat), \
+                    mock.patch.object(os, 'open', opening), mock.patch.object(os, 'close', closing):
+                size, digest = mail.read_once(src, dst, limit)
+            self.assertEqual(len(opened), 1)                            # the file is opened once, and closed again
+            self.assertEqual(closed, opened)
+            return size, digest, sum(len(x) for x in got), (dst.stat().st_size if dst.exists() else None)
+
+        big = self.alice.write('big.bin', 'x' * 5000)
+        self.assertEqual(measured(big, 10), (5000, '', 0, None))        # its size says it: nothing is read, there is no copy
+        self.assertEqual(measured(big, 10, says=5), (11, '', 11, 11))   # it grew after that: eleven bytes, and no sha256
+        fits = self.alice.write('fits.bin', 'y' * 10)
+        self.assertEqual(measured(fits, 10), (10, hashlib.sha256(b'y' * 10).hexdigest(), 10, 10))
+        self.assertEqual(measured(fits, 10, says=0), (10, hashlib.sha256(b'y' * 10).hexdigest(), 10, 10))
+        pipe = self.alice.root / 'pipe'                                 # what is no file is not read, and is closed too
+        os.mkfifo(str(pipe))
+        with self.assertRaises(PigeonError):
+            measured(str(pipe), 10)
+        self.assertEqual((len(opened), closed), (1, opened))
+        turned = self.alice.root / 'x\nok'                              # (what was a file when it was looked at, and is a pipe now)
+        os.mkfifo(str(turned))
+        with self.assertRaises(PigeonError) as caught:
+            mail.read_once(str(turned), dst, 10)
+        self.assertEqual(str(caught.exception), 'not a file: %s' % str(turned).replace('\n', '<U+000A>'))
+
+    def test_the_file_that_is_opened_is_the_one_that_was_looked_at_for_the_clones(self):
+        """A link is followed ONCE: where it leads when the clones are looked at is what is read."""
+        self.make_mailbox()
+        self.alice.ok('send', 'demo/hello', 'one', '-', self.alice.write('b.md', '摘要：一\n'))
+        letter = next((self.alice.box / 'hello' / 'outbox').glob('*.md'))
+        clean = Path(self.alice.write('clean.txt', 'fine\n'))
+        link = self.alice.root / 'link.txt'
+        link.symlink_to(clean)
+        real = mail.in_a_clone
+
+        def look_then_turn(rf, clones):
+            found = real(rf, clones)
+            link.unlink()
+            link.symlink_to(letter)                                     # the link turns right after it was looked at
+            return found
+
+        with mock.patch.object(mail, 'in_a_clone', look_then_turn):
+            code, o, e = self.alice.run('scan', 'demo', str(link))
+        self.assertEqual((code, e), (0, ''))
+        self.assertEqual(o.splitlines()[1:], [self.ok_line(link, b'fine\n')])      # not the letter in the clone
+        code, o, e = self.alice.run('scan', 'demo', str(link))          # and a link into a clone is refused as the file is
+        self.assertEqual((code, o), (1, ''))
+        self.assertIn('is inside a mailbox clone', e)
+
+    def test_a_link_that_cannot_be_followed_is_said_on_one_line(self):
+        """(Before Python 3.13 a link that leads in a circle raises; it can come to be one after it was seen to be a file.)"""
+        self.make_mailbox()
+        forged = self.alice.write('x\nok       sha256 %s  1 bytes  y' % ('0' * 64), 'fine\n')
+        real = Path.resolve
+
+        def resolve(self, *a, **kw):
+            if self.name.startswith('x\n'):
+                raise RuntimeError('Symlink loop from %r' % str(self))
+            return real(self, *a, **kw)
+
+        with mock.patch.object(Path, 'resolve', resolve):
+            code, o, e = self.alice.run('scan', 'demo', self.alice.write('clean.txt', 'fine\n'), forged)
+        self.assertEqual((code, o), (1, ''))
+        self.assertTrue(e.startswith('pigeon: could not read '), e)
+        self.assertIn('no file has a result', e)
+        self.assertEqual(e.count('\n'), 1)
+
+    def test_a_name_with_a_line_break_in_it_is_a_key_file_name_too(self):
+        self.make_mailbox()
+        for name in ('notes\ncert.pem', '.env\nlocal', 'id_rsa\n.bak', 'a\nb\nstore.P12'):
+            with self.subTest(name):
+                self.assertTrue(guard.KEYFILE_NAME_RE.match(name))
+                f = self.alice.write(name, 'fine\n')
+                code, o, e = self.alice.run('scan', 'demo', f)
+                self.assertEqual(code, 1)
+                lines = o.splitlines()
+                self.assertEqual(len(lines), 3)
+                self.assertTrue(lines[1].startswith('blocked  '))
+                self.assertTrue(lines[2].endswith(': the file name looks like key material'))
+        for name in ('notes\ncert.pem.txt', 'env\n.txt', 'pem'):
+            self.assertFalse(guard.KEYFILE_NAME_RE.match(name), name)
+        member = self.alice.root / 'bundle.zip'                         # the same rule reads the names in an archive
+        with zipfile.ZipFile(str(member), 'w') as z:
+            z.writestr('docs/notes\ncert.pem', 'fine\n')
+        code, o, e = self.alice.run('scan', 'demo', str(member))
+        self.assertEqual(code, 1)
+        self.assertIn('looks like key material', o)
+
+    def test_no_room_for_a_copy_is_said_on_one_line_with_no_result(self):
+        """The copy has the name of the file: the path of the copy is not printed as it is."""
+        self.make_mailbox()
+        forged = self.alice.write('x\nok       sha256 %s  1 bytes  y' % ('0' * 64), 'fine\n')
+        made, real_mkdtemp = [], tempfile.mkdtemp
+
+        def mkdtemp(*a, **kw):
+            made.append(real_mkdtemp(*a, **kw))
+            return made[-1]
+
+        def full(src, dst, limit):
+            raise OSError(errno.ENOSPC, 'No space left on device', str(dst))
+
+        with mock.patch.object(mail, 'read_once', full), mock.patch.object(mail.tempfile, 'mkdtemp', mkdtemp):
+            code, o, e = self.alice.run('scan', 'demo', forged, self.alice.write('clean.txt', 'fine\n'))
+        self.assertEqual((code, o), (1, ''))
+        self.assertEqual(e, 'pigeon: no room for a copy of %s in %s: make room there, then run the same command again\n'
+                         % (forged.replace('\n', '<U+000A>'), os.path.dirname(made[0])))
+        self.assertEqual([d for d in made if os.path.exists(d)], [])
+
+        def no_folder(*a, **kw):
+            raise OSError(errno.EACCES, 'Permission denied', '/tmp/x\nok')
+
+        with mock.patch.object(mail.tempfile, 'mkdtemp', no_folder):
+            code, o, e = self.alice.run('scan', 'demo', forged)
+        self.assertEqual((code, o), (1, ''))
+        self.assertEqual(e, 'pigeon: no folder for the copies could be made (Permission denied): no file has a result\n')
+
+    def test_one_line_keeps_what_is_only_a_space_and_shows_what_is_more(self):
+        """A message with nothing in it but text and spaces of any width is printed as it is."""
+        from pigeon_kit.util import one_line
+        for kept in ('docs\u3000set/cert.pem', 'a\u00a0b c', '報告　最終版.pdf', 'plain text, 3 line(s)'):
+            self.assertEqual(one_line(kept), kept)
+        for text, shown in (('a\nb', 'a<U+000A>b'), ('a\r\nb', 'a<U+000A>b'), ('a\rb', 'a<U+000D>b'), ('a\tb', 'a<U+0009>b'),
+                            ('a\x1b[2Jb', 'a<U+001B>[2Jb'), ('a\u2028b', 'a<U+2028>b'), ('a\u2029b', 'a<U+2029>b'),
+                            ('a\u202eb', 'a<U+202E>b'), ('a\u200bb', 'a<U+200B>b'), ('x %s y' % KEY_GH, 'x *** y')):
+            self.assertEqual(one_line(text), shown)
+        self.make_mailbox()
+        wide = self.alice.write('報告\u3000最終\u00a0版.txt', 'fine\n')
+        code, o, e = self.alice.run('scan', 'demo', wide)
+        self.assertEqual((code, e), (0, ''))
+        self.assertEqual(o.splitlines()[1:], [self.ok_line(wide, b'fine\n')])     # the path as it is
+
+    def test_what_became_a_pipe_after_it_was_seen_to_be_a_file_ends_the_run_with_one_line(self):
+        self.make_mailbox()
+        clean = self.alice.write('clean.txt', 'fine\n')
+        pipe = self.alice.root / 'x\nok'
+        os.mkfifo(str(pipe))
+        made, real_mkdtemp, real_isfile = [], tempfile.mkdtemp, os.path.isfile
+
+        def mkdtemp(*a, **kw):
+            made.append(real_mkdtemp(*a, **kw))
+            return made[-1]
+
+        def isfile(path):                                               # (it was a file when this looked)
+            return True if str(path) == str(pipe) else real_isfile(path)
+
+        with mock.patch.object(os.path, 'isfile', isfile), mock.patch.object(mail.tempfile, 'mkdtemp', mkdtemp):
+            code, o, e = self.alice.run('scan', 'demo', clean, str(pipe))
+        self.assertEqual((code, o), (1, ''))
+        self.assertEqual(e, 'pigeon: not a file: %s\n' % str(pipe).replace('\n', '<U+000A>'))
+        self.assertGreaterEqual(len(made), 3)
+        self.assertEqual([d for d in made if os.path.exists(d)], [])
+
+    def test_a_copy_that_cannot_be_looked_at_ends_the_run_with_one_line_too(self):
+        self.make_mailbox()
+        clean, second = self.alice.write('clean.txt', 'fine\n'), self.alice.write('x\nok.txt', 'fine\n')
+        real, made, real_mkdtemp = guard.scan_file, [], tempfile.mkdtemp
+
+        def mkdtemp(*a, **kw):
+            made.append(real_mkdtemp(*a, **kw))
+            return made[-1]
+
+        def scan_file(path, deny, max_bytes):
+            if os.path.basename(path) != 'clean.txt':
+                raise OSError(errno.EIO, 'Input/output\nerror', path)
+            return real(path, deny, max_bytes)
+
+        with mock.patch.object(mail, 'scan_file', scan_file), mock.patch.object(mail.tempfile, 'mkdtemp', mkdtemp):
+            code, o, e = self.alice.run('scan', 'demo', clean, second)
+        self.assertEqual((code, o), (1, ''))                            # the first file was looked at: nothing is said of it
+        self.assertEqual(e, 'pigeon: could not read or copy %s (Input/output<U+000A>error): no file has a result\n'
+                         % second.replace('\n', '<U+000A>'))
+        self.assertEqual([d for d in made if os.path.exists(d)], [])
+
+    def test_the_deny_list_must_exist(self):
+        self.make_mailbox()
+        (self.alice.home / 'deny.txt').unlink()
+        code, o, e = self.alice.run('scan', 'demo', self.alice.write('clean.txt', 'fine\n'))
+        self.assertEqual((code, o), (1, ''))
+        self.assertIn('deny list not found', e)
+
+
 class IsolationTests(MailboxCase):
     """Several collaborations on one machine: what one cannot see of, or do to, another."""
 
@@ -2226,6 +2658,33 @@ class IsolationTests(MailboxCase):
                                   str(self.tmp / 'bob' / 'box-work' / 'README.md'))
         self.assertEqual(code, 1)
         self.assertIn('inside a mailbox clone', e)
+
+    def test_scan_checks_against_the_lists_of_the_mailbox_that_is_named(self):
+        self.make_two()
+        self.bob.ok('new')
+        (self.bob.home / 'deny.txt').write_text('globalword\n', encoding='utf-8')
+        own = self.bob.root / 'work-deny.txt'
+        own.write_text('peerword\n', encoding='utf-8')
+        self.bob.ok('peers', 'set', 'work', '--deny', str(own))
+        peer, glob = self.bob.write('p.txt', 'about peerword\n'), self.bob.write('g.txt', 'about globalword\n')
+        for files in ((peer, glob), (peer,)):                                   # no mailbox named: nothing is checked
+            code, o, e = self.bob.run('scan', *files)
+            self.assertEqual((code, o), (1, ''))
+            self.assertEqual(e, 'pigeon: the first argument is the mailbox whose deny list applies, the files come after it: '
+                                'pigeon scan <alias> </absolute/path/file>...\n')
+        self.assertEqual(self.bob.run('scan', 'work', peer)[0], 1)              # the list of that mailbox applies
+        self.assertEqual(self.bob.run('scan', 'demo', peer)[0], 0)              # ... and only with that mailbox
+        self.assertEqual(self.bob.run('scan', 'demo', glob)[0], 1)              # the general list applies with every mailbox
+        code, o, e = self.bob.run('--scope', 'work', 'scan', 'work', peer)      # a scoped session has one mailbox
+        self.assertEqual(code, 1)
+        self.assertEqual(o.splitlines()[0], 'the outbound checks of mailbox work (nothing is sent):')
+        code, o, e = self.bob.run('--scope', 'work', 'scan', 'demo', peer)
+        self.assertEqual((code, o), (1, ''))
+        self.assertEqual(e, "pigeon: unknown peer 'demo'; configured peers: work\n")
+        letter = next((self.bob.box / 'hello' / 'outbox').glob('*.md'))         # a file of the other collaboration
+        code, o, e = self.bob.run('--scope', 'work', 'scan', 'work', str(letter))
+        self.assertEqual((code, o), (1, ''))
+        self.assertIn('is inside a mailbox clone', e)
 
 
 # What git prints when a `git pull` loses a race with another fetch of the same clone (copied from real runs).

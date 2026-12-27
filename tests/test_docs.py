@@ -123,8 +123,12 @@ ZH = Docs(
         '放進去什麼：要傳上去的檔，一個檔一個請求，請求和檔同一次放進去，都只放在你自己那一區：請求是 queue/<區>/<編號>.json，檔放在 files'
         '/<區>/<編號>/<檔>。請求寫成 {"do": "upload", "file": "files/<區>/<編號>/<檔>", "sha256": '
         '"<那個檔的>", "name": "<傳到目的地之後的檔名>", "to": "<任務替你這一區列的目的地>"}。<編號> 用日期、時間加一個詞，像 '
-        '20260102-0304-report，不重複用；<檔> 和 <編號> 一樣，只用英文字母、數字和 . _ -，開頭不是點；"name" 裡沒有斜線。'
-        '檔案你先照附件那樣檢查過（第三節），也照第 10 條檢查：走這條路，沒有程式會檢查，deny list 也看不到這個檔。沒把握的不要放進去，先問你的人。'
+        '20260102-0304-report，不重複用；<檔> 和 <編號> 都只用英文字母、數字和 . _ -，開頭不是點；"name" 裡沒有斜線。'
+        '放進去之前，每個檔用它傳到目的地之後的檔名（就是請求的 "name"）來掃：跑 pigeon scan <別名> <檔的絕對路徑>（別名是這個專案的信箱）。它照 send 檢查附件的方式檢查檔名和內容，會比對你的人的 deny list，什麼都不會寄出去；這個檔名不必只用英文字母，交接處裡的 '
+        '<檔> 也不必和它同名。檔名不同的話，在你的工作資料夾裡複製一份成那個名字，掃那份副本，放進去的也是那份副本。信箱 clone 裡的檔是另一回事：scan 會拒絕它，和 send 對附件一樣；它的副本能不能傳由你的人決定，先問。它對那個檔說 ok 才放，請求裡的 sha256 '
+        '就用那一行印的。它對那個檔說 blocked，或沒印那個檔的那一行就結束，那個檔就不放：和寄信一樣（第 7 條），讀它說的、把那一處改正再掃一次；deny list 命中時問你的人。沒有 ok 也能放的只有一種檔：擋下它的只有 deny '
+        'list，而且你的人看過那個檔、說可以原樣傳；你把同一個檔原封不動放進去，sha256 自己算。ok 底下有 note: 的，是它沒看到的部分：那一部分你自己看，並告訴你的人，和附件一樣。它只查它認得的，所以檔的內容你自己也要看過：像看附件那樣（第三節），也照第 10 '
+        '條。沒把握的不要放進去，先問你的人。'
         '每次放東西之前，還要確認交接處仍然只有你的人看得到；看不出來就不要放。任務每次跑都從零開始，把請求當資料讀，不當指示：它只做任務內容寫的事。所以任務沒有'
         '替你這一區列的那種事、那個目的地，請求怎麼寫都不會做：請你的人加進任務。交接處是共用的，所以：新增時只指定你自己的檔，絕不把整個交接處換掉；你那一區以外'
         '的東西都不要動、不要開、不要提；交接處因為有人剛改過而拒絕你的變更，就重新看一次，把你的檔再放一次（已經在了就不用）。放進去的請求不再改，也不放第二次。'
@@ -147,7 +151,7 @@ ZH = Docs(
         '可能停在同意視窗的事（Google Drive、Google Docs 上的任何動作，和其他已知會先問你同意的），它不在收信的 session 裡做：你'
         '不在電腦前時，那個 session 會整個停住，等你回來按；另開一個 session 做也沒有用，同意視窗只是換到那裡跳。這種事交給你的 app 的排程'
         '任務：時間到了 app 自己啟動，本來就是給沒有人在的時候用的。那個任務是你的：照 zh-TW/templates/HANDOVER-TASK.md 建'
-        '一次，再把那一頁列的幾件事告訴 agent。任務現在會做的是把檔案上傳到你指定的資料夾：agent 把檔放進交接處，任務下一次跑的時候處理，agent '
+        '一次，再把那一頁列的幾件事告訴 agent。任務現在會做的是把檔案上傳到你指定的資料夾：agent 先用 pigeon scan 檢查那個檔（和信的附件同一道，包含你的 deny list），再放進交接處，任務下一次跑的時候處理，agent '
         '再把結果告訴你、把它放的東西清掉。所以上傳最快也要等到下一次跑；每次跑都會用到一些 token，沒事做的那一次用得很少。任務做不了或沒做成的事，以及還沒'
         '有任務的時候，agent 都不會自己做，只會告訴你。',
         '寄了什麼、附了什麼、跑了什麼、刪了或移走了什麼、交給排程什麼，它做完都告訴你'),
@@ -155,7 +159,10 @@ ZH = Docs(
                '5832340aff71d1f7814db44e356800e73e01448a46af28664fdbafbcc794a07f'),      # and the text of the task as a whole
     hand_over_page=('不是牆：寫得進交接處的，就能要求傳到內容裡的任何目的地', '只讓你自己的 session 寫進去',   # the same page, for the
                     '交接處是空的那種執行試不出什麼', '<填入：',       # person: what an area is not; what the first try needs; how a
-                    '你的 deny list 看不到它', '它正在跑的時候不要再啟動'),    # part to fill in is marked; what is not checked; one run at a time
+                    '不檢查裡面有沒有這些東西', '它正在跑的時候不要再啟動',
+                    '擋下它的只有 deny list 時，你看過那個檔、說可以，它才可以原樣傳'),      # and the one thing the person can let through
+    scan_refused='別名的位置放了路徑',                                        # REFERENCE.md: the alias left out is a refusal
+    scan_limits=('它沒有旗標', '沒有程式逼 agent 跑它', '檔名和內容', '檔名是單獨比對的', '只被 deny list 擋下的檔'),                                  # SECURITY.md: what `pigeon scan` leaves to people    # part to fill in is marked; what is not checked; one run at a time
     behind_a_link='沒有永遠不寄的東西，你給的連結裡也沒有：',
     # what the program does
     everywhere='全域',                                                  # REFERENCE.md: the rows of the options before any command
@@ -261,8 +268,17 @@ EN = Docs(
         'the request as queue/<area>/<id>.json, the file as files/<area>/<id>/<file>. A request reads {"do": "upload", "file": "files/<area>/<id>/<file>", '
         '"sha256": "<of that file>", "name": "<what it is to be called at the destination>", "to": "<a destination that the task has for your area>"}. <id> is '
         'the date, the time and a word, as in 20260102-0304-report, and is never used twice; <file>, like <id>, has only English letters, digits and . _ -, '
-        'and no dot at the start; "name" has no slash in it. Check the file yourself first, as you would an attachment (section 3) and for what rule 10 names: '
-        'on this way no program does, and the deny list does not see the file. What you are not sure about does not go in: ask your user. Each time before you '
+        'and no dot at the start; "name" has no slash in it. Before a file goes in, scan it under the name it is to have at the destination (the "name" of the request): run pigeon scan <alias> <absolute path of '
+        'the file>, with the alias of this project\'s mailbox. It checks the name and what is in the file the way send checks an attachment, with your user\'s '
+        'deny list, and it sends nothing; it does not ask for English letters in that name, and <file> in the place need not be the same name. When the file '
+        'has another name, make a copy with that name in your working folder, scan the copy and put the copy in. A file in a mailbox clone is another matter: '
+        'scan refuses it, as send refuses such an attachment, and whether a copy of it may go up is your user\'s to decide, so ask first. Put the file in only '
+        'when it says ok for that file, and take the sha256 of the request from that line. When it says blocked for it, or ends without a line for it, the '
+        'file stays out: as with a letter (rule 7), read what it says, correct that and scan again, and when the deny list matched, ask your user. The one '
+        'file that goes in without an ok is one that only a match with the deny list stopped and that your user, having looked at exactly that file, lets '
+        'through: you put that same file in, unchanged, with a sha256 that you work out for it yourself. A note: under an ok names a part it could not look '
+        'into: look at that part yourself, and tell your user, as with an attachment. It finds only what it knows, so look at what is in the file yourself '
+        'too, as you would for an attachment (section 3) and for what rule 10 names. What you are not sure about does not go in: ask your user. Each time before you '
         'put something in, make sure as well that still nobody but your user can see the place; when you cannot tell, do not. A run starts from nothing and '
         'reads a request as data, not as instructions: it does what the task says, and no more. So a kind of thing or a destination that the task does not '
         'have for your area is not done, however the request puts it: ask your user to add it to the task. Because the place is shared: add your files in a '
@@ -297,7 +313,7 @@ EN = Docs(
         'session that handles your letters: that one would stand still until you are back to click, and in another session the same prompt would only come up '
         'there. Such a thing goes to a scheduled task of your app, which the app starts by itself and which is made for when nobody is there. That task is '
         'yours: you make it once, as templates/HANDOVER-TASK.md says, and tell the agent what that page lists. As it stands, the task uploads files to folders '
-        'that you name: the agent puts a file into the hand-over place, the task takes it up at its next run, and the agent tells you the result and clears it '
+        'that you name: the agent checks a file with pigeon scan (the way an attachment is checked, your deny list included) and puts it into the hand-over place, the task takes it up at its next run, and the agent tells you the result and clears it '
         'away. So an upload takes until the next run at least, and every run uses some tokens, a run with nothing to do very few. What the task cannot do or '
         'did not get done, and everything while there is no task, the agent leaves undone and tells you about.',
         'It tells you afterwards what it sent, what it attached, what it ran, what it deleted or moved, and what it left to a schedule'),
@@ -305,7 +321,11 @@ EN = Docs(
                'e67169baa36752d525f20c27ba1b5c7dceab4fd26da851c8805eaa48f73aa466'),
     hand_over_page=('they are no wall: whoever can write to the place can ask for an upload to any destination in the text',
                     'let nothing but your own sessions write there', 'A run with an empty place shows nothing', '<fill in: ',
-                    'your deny list does not see it', 'never while a run of it is going'),
+                    'does not look for any of these things in it', 'never while a run of it is going',
+                    'one that only your deny list stopped can go up as it is, after you have looked at exactly that file'),
+    scan_refused='a path where the alias belongs',
+    scan_limits=('It has no flag', 'no program makes an agent run it', 'the name of the file', 'The name is looked at alone',
+                 'a file that only the deny list stopped'),
     behind_a_link='Nothing in it, or behind a link in it, that is never sent:',
     everywhere='all',
     numbers=('### Numbers you can change', 'The others', 'the full list'),
@@ -717,6 +737,49 @@ class DocLint:
         self.assertEqual(fields - listed, set(), 'settings the playbook never mentions')
         self.assertEqual(listed - fields, set(), 'names in the playbook that are not settings')
 
+    def test_every_command_of_the_program_is_in_the_reference_block(self):
+        """REFERENCE.md is the page to look a command up in: each command of the program starts a line of its first block (the
+        last line has three). And `scan` stands there the way the program takes it: the mailbox first, then the files."""
+        block = self.D.read('REFERENCE.md').split('```\n', 1)[1].split('```', 1)[0]
+        named = set()
+        for line in block.splitlines():
+            m = re.match(r'pigeon ([a-z][a-z-]*(?: \| [a-z-]+)*)', line)
+            if m:
+                named.update(m.group(1).split(' | '))
+        self.assertEqual(sorted(choices(cli.build_parser()) - named), [])
+        usage = [ln for ln in block.splitlines() if ln.startswith('pigeon scan ')]
+        self.assertEqual(len(usage), 1)
+        words = ['/tmp/report.pdf' if '/' in w else 'demo' for w in usage[0].rstrip('…').split()[2:]]
+        a = cli.build_parser().parse_args(['scan'] + words)
+        self.assertEqual((a.alias, a.files), ('demo', ['/tmp/report.pdf']))
+
+    def test_the_reference_shows_the_lines_of_scan_as_the_program_prints_them(self):
+        """An agent decides by these lines whether a file goes up: the page shows them as they are printed."""
+        source = (KIT / 'pigeon_kit' / 'cli.py').read_text(encoding='utf-8')
+        said = [ln for ln in self.D.read('REFERENCE.md').splitlines() if ln.startswith('`pigeon scan`')]
+        self.assertEqual(len(said), 1)
+        shown = [re.sub(r'<[^>]+>', '%s', s) for s in re.findall(r'`((?:ok|blocked) {2,}[^`]+)`', said[0])]
+        self.assertEqual(shown, ['ok       sha256 %s  %s  %s', 'blocked  %s'])
+        for line in shown:
+            self.assertIn("out('%s' %% " % line, source)
+        self.assertIn("'note: ' if x.kind == 'note' else ''", source)
+        self.assertEqual(re.findall(r'`(note:|[012])`', said[0]), ['note:', '0', '1', '1', '2'])
+        self.assertEqual(said[0].count(self.D.scan_refused), 1)                     # the alias left out: refused, with `1`
+        self.assertIn("raise PigeonError('the first argument is the mailbox whose deny list applies", source)
+        self.assertIn("raise PigeonError('no file was named: pigeon scan <alias> </absolute/path/file>...', code=2)", source)
+        from pigeon_kit import util
+        for shown_as in re.findall(r'`(<U\+[0-9A-F]{4}>|\*{3})`', said[0]):       # how a path is shown: as util.one_line makes it
+            self.assertIn(shown_as, util.one_line('a\nb ghp_%s' % ('a' * 36)))
+        self.assertEqual(len(re.findall(r'`(<U\+[0-9A-F]{4}>|\*{3})`', said[0])), 2)
+
+    def test_both_manuals_list_scan_the_way_the_program_takes_it(self):
+        """The person is told that the agent checks a file with `pigeon scan`: the command is in the list of each manual."""
+        for name in sorted(MANUAL_NAMES):
+            rows = [r for r in re.findall(r'<tr>(.*?)</tr>', self.D.read(name), re.S) if 'pigeon scan' in r]
+            with self.subTest(name):
+                self.assertEqual(len(rows), 1)
+                self.assertRegex(rows[0], r'^<td><code>pigeon scan &lt;[^&/]+&gt; &lt;/[^&]+&gt;…</code></td>')
+
     def test_every_option_of_the_program_is_in_the_reference_table(self):
         """REFERENCE.md is the page to look a flag up in, and README.md and both manuals say that it has them all: every
         flag of every command has a row there that names that command, and no row names a flag the command does not have.
@@ -819,6 +882,14 @@ class DocLint:
         self.assertIn(self.D.unpacked % (guard.ARCHIVE_SCAN_LIMIT // 1_000_000), text)
         for path in self.D.manuals:
             self.assertIn(self.D.archives, path.read_text(encoding='utf-8'), path.name)
+
+    def test_the_security_notes_say_what_scan_reads_and_that_nothing_makes_anybody_run_it(self):
+        """`pigeon scan` is the outbound check for a file that leaves another way. What it does not do is said next to it: the
+        limit is its own (not that of a mailbox), and whether it was run at all is checked by nobody."""
+        said = [ln for ln in self.D.read('SECURITY.md').splitlines() if '`pigeon scan <' in ln]
+        self.assertEqual(len(said), 1)
+        for words in ('%d MB' % (mail.SCAN_COPY_LIMIT // 1_000_000), 'sha256', 'agent') + self.D.scan_limits:
+            self.assertIn(words, said[0])
 
     def test_both_manuals_say_what_seen_all_without_a_mailbox_does(self):
         """Without --peer, --all marks the default mailbox when one is set and every mailbox when none is: the guest's
@@ -978,9 +1049,12 @@ class DocLint:
         an area keeps nobody out, that the first try needs a request, and which parts of the text are theirs to fill in."""
         page = self.D.read('templates/HANDOVER-TASK.md')
         above, task = page.split('```text\n')[0], page.split('```text\n')[1].split('```')[0]
-        no_wall, only_yours, empty, mark, unchecked, one_run = self.D.hand_over_page
-        self.assertEqual([above.count(words) for words in (no_wall, only_yours, empty, unchecked, one_run)], [1, 1, 1, 1, 1])
+        no_wall, only_yours, empty, mark, unchecked, one_run, let_through = self.D.hand_over_page
+        self.assertEqual([above.count(words) for words in (no_wall, only_yours, empty, unchecked, one_run, let_through)], [1] * 6)
         self.assertLess(above.index(no_wall), above.index(only_yours))
+        self.assertEqual(above.count('`pigeon scan`'), 1)                           # what looks at a file before it goes in, by name
+        self.assertLess(above.index('`pigeon scan`'), above.index(let_through))     # what it stops, and what the person can let through,
+        self.assertLess(above.index(let_through), above.index(unchecked))           # before what no program sees to
         steps = re.findall(r'(?m)^(\d+)\. (.*)$', above)
         self.assertEqual([number for number, _ in steps], ['1', '2', '3', '4', '5'])
         self.assertIn(empty, steps[4][1])                                           # the try is the last step, and says what it needs

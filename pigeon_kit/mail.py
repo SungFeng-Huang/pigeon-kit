@@ -2,23 +2,26 @@
 from __future__ import annotations
 
 import datetime
+import errno
 import filecmp
+import hashlib
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 from .config import (Config, PROJECT_RE, Peer, TRAILER_RE, all_clone_paths, inside_mailbox_clone, project_name_problem,
                      state_path_problem)
 from .gitops import Commit, DIFF_LIMIT, PushBlocked, Repo
-from .guard import (Finding, KEYFILE_NAME_RE, check_summary, load_deny, scan_bytes, scan_file, size_finding)
+from .guard import (Finding, KEYFILE_NAME_RE, check_summary, human_size, load_deny, scan_bytes, scan_file, size_finding)
 from .letters import (LETTER_ID_RE, SLUG_RE, format_letter, make_id, parse_tree, steering_files)
-from .util import (PLAIN_SERVER_RE, PigeonError, address_key, append_text_nofollow, check_plain_path, copy_new,
-                   ensure_plain_dir, for_shell, is_abs, odd_character, on_github, parse_offset, read_bounded, read_id_set,
+from .util import (PLAIN_SERVER_RE, PigeonError, address_key, append_text_nofollow, check_plain_path, copy_new, create_new,
+                   ensure_plain_dir, for_shell, is_abs, odd_character, on_github, one_line, parse_offset, read_bounded, read_id_set,
                    read_json, redact_text, redact_url, shown, write_new, write_text_atomic)
 
 NOREPLY_SUFFIX = '@users.noreply.github.com'
@@ -390,7 +393,7 @@ def _content_problems(cfg: Config, peer: Peer, repo: Repo, commits: List[Commit]
     try:
         for c in commits:
             for f in scan_bytes('the commit message', c.message.encode('utf-8', 'replace'), deny):
-                (soft if f.kind == 'deny' else hard).append('commit %s, %s' % (c.sha[:7], f.msg))
+                (soft if f.kind == 'deny' else hard).append('commit %s, %s' % (c.sha[:7], one_line(f.msg)))
             for _status, path, _mode in c.changes:
                 name = path.rsplit('/', 1)[-1]
                 dest = Path(tempfile.mkdtemp(dir=str(stage))) / name            # the real name: the checks look at it
@@ -398,8 +401,8 @@ def _content_problems(cfg: Config, peer: Peer, repo: Repo, commits: List[Commit]
                     found = [size_finding(name, peer.max_bytes + 1, peer.max_bytes)]
                 else:
                     found = [f for f in scan_file(str(dest), deny, peer.max_bytes) if f.kind != 'note']   # said by `send`
-                for f in found:
-                    (soft if f.kind == 'deny' else hard).append('commit %s, %s' % (c.sha[:7], f.msg))
+                for f in found:                 # (one line each: a name in an archive is the other side's, or anybody's)
+                    (soft if f.kind == 'deny' else hard).append('commit %s, %s' % (c.sha[:7], one_line(f.msg)))
     finally:
         shutil.rmtree(str(stage), ignore_errors=True)
     return hard, soft
@@ -507,6 +510,122 @@ def report_stay(ex: Optional[BaseException], message: str) -> None:
         print(message, file=sys.stderr)
 
 
+def clone_roots(cfg: Config, peer: Peer) -> List[Path]:
+    """Where the mailbox clones of this machine are, those of the other collaborations included."""
+    try:
+        return [c.resolve() for c in all_clone_paths(cfg.home)] + [peer.clone.resolve()]
+    except (OSError, RuntimeError):                                 # (a link that leads in a circle; no path of another mailbox is shown)
+        raise PigeonError('cannot tell where the mailbox clones of this machine are (a link that leads in a circle?): '
+                          'run `pigeon doctor`') from None
+
+
+def in_a_clone(rf: Path, clones: List[Path]) -> bool:
+    """What lies inside a mailbox clone belongs to a collaboration (the other side's letters and attachments, our own
+    history). A letter to one collaborator must never carry files out of another one's clone, and nothing else must.
+    `rf`: the path with its links followed."""
+    return any(rf == c or c in rf.parents for c in clones) or inside_mailbox_clone(rf)
+
+
+SCAN_COPY_LIMIT = 500_000_000      # bytes of one file that `pigeon scan` reads
+
+
+class Scanned(NamedTuple):
+    path: str
+    sha256: str                    # of the bytes that were checked; '' when the file was not read as a whole
+    size: int
+    findings: List[Finding]
+
+
+def read_once(src: str, dst: Path, limit: int) -> Tuple[int, str]:
+    """Copy the regular file `src` to the new file `dst` through ONE open descriptor, reading `limit` + 1 bytes at most: (how
+    many bytes, their sha256). More than `limit`: the file is larger than that, and there is no sha256; when its size says so
+    at the start, nothing is read and `dst` is not made. A file that grows while it is read fills no disk, and what is hashed
+    is what is copied."""
+    fd = os.open(src, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))    # (a pipe: no waiting)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise PigeonError('not a file: %s' % one_line(src))
+        if st.st_size > limit:
+            return st.st_size, ''
+        h, n = hashlib.sha256(), 0
+        with os.fdopen(create_new(dst), 'wb') as fout:
+            while n <= limit:
+                chunk = os.read(fd, min(1 << 20, limit + 1 - n))
+                if not chunk:
+                    break
+                fout.write(chunk)
+                h.update(chunk)
+                n += len(chunk)
+        return n, (h.hexdigest() if n <= limit else '')
+    finally:
+        os.close(fd)
+
+
+def scan_files(cfg: Config, peer: Peer, paths: List[str]) -> List[Scanned]:
+    """What `send` checks in an attachment, for files that leave another way than in a letter (an upload, a shared folder):
+    a name that looks like key material, and in the name and in the file the secret formats and the deny lists that apply to
+    this mailbox, archives, Office files and PDF files looked into. Nothing is sent and nothing is written to the mailbox.
+
+    As in `send`, what is checked is one copy: every file is read ONCE, into a private folder, and the sha256 that is
+    returned is that of the copy. A file with that sha256 is the file that was checked, whatever happens to the source
+    afterwards."""
+    real: Dict[str, Path] = {}                                    # each path with its links followed, ONCE: what is looked at
+    for f in paths:                                                # for the clones is what is opened
+        if not is_abs(f):
+            raise PigeonError('paths must be absolute (start with /): %s' % one_line(f))
+        if not os.path.isfile(f):
+            raise PigeonError('not a file: %s' % one_line(f))
+        try:
+            real[f] = Path(f).resolve()
+        except (OSError, RuntimeError):
+            raise PigeonError('could not read %s (a link that leads in a circle?): no file has a result' % one_line(f)) from None
+    clones = clone_roots(cfg, peer)
+    for f in paths:
+        if in_a_clone(real[f], clones):
+            raise PigeonError('blocked: %s is inside a mailbox clone. Files there belong to a collaboration; whether this '
+                              'one may go anywhere else is for the human to decide.' % one_line(f))
+    deny = load_deny(cfg.deny_paths(peer))
+    results: List[Scanned] = []
+    try:
+        stage = Path(tempfile.mkdtemp(prefix='pigeon-scan-'))     # private (0700): nobody else can change what is in it
+    except OSError as e:
+        raise PigeonError('no folder for the copies could be made (%s): no file has a result'
+                          % one_line(e.strerror or e)) from None
+    try:
+        for f in paths:
+            name = os.path.basename(f)
+            if KEYFILE_NAME_RE.match(name):                         # (not read: the name says enough)
+                results.append(Scanned(f, '', 0, [Finding('name', '%s: the file name looks like key material' % name)]))
+                continue
+            try:
+                folder = Path(tempfile.mkdtemp(dir=str(stage)))
+                copy = folder / name                                # the real name: the checks look at it
+                size, digest = read_once(str(real[f]), copy, SCAN_COPY_LIMIT)
+                if size > SCAN_COPY_LIMIT:
+                    found = [Finding('size', '%s: larger than the %s that `pigeon scan` reads of a file'
+                                     % (name, human_size(SCAN_COPY_LIMIT)))]
+                else:
+                    # The name goes along to where the file goes: `send` checks it as part of the letter's header.
+                    found = [Finding(x.kind, 'the file name ' + ('matches your deny list' if x.kind == 'deny' else
+                                                                 'looks like a key or token'))
+                             for x in scan_bytes('the file name', name.encode('utf-8', 'surrogateescape'), deny)]
+                    found += scan_file(str(copy), deny, SCAN_COPY_LIMIT)
+            except OSError as e:
+                if e.errno in (errno.ENOSPC, errno.EDQUOT):         # (said here: main() would print the name as it is)
+                    raise PigeonError('no room for a copy of %s in %s: make room there, then run the same command again'
+                                      % (one_line(f), one_line(stage.parent))) from None
+                raise PigeonError('could not read or copy %s (%s): no file has a result'
+                                  % (one_line(f), one_line(e.strerror or e))) from None
+            results.append(Scanned(f, digest, size, found))
+            shutil.rmtree(str(folder), ignore_errors=True)          # one copy at a time: many big files need room for one
+    finally:
+        shutil.rmtree(str(stage), ignore_errors=True)
+        if os.path.lexists(str(stage)):
+            print('pigeon: the copies in %s could not be removed: remove that folder' % one_line(stage), file=sys.stderr)
+    return results
+
+
 def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optional[str], body_path: str,
                 attach_paths: List[str], *, new_project: bool = False, auto: bool = False,
                 allow_no_summary: bool = False, allow_internal: bool = False, allow_clone_path: bool = False,
@@ -538,12 +657,9 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
         if not os.path.isfile(f):
             raise PigeonError('not a file: %s' % f)
     if not allow_clone_path:
-        # What lies inside a mailbox clone belongs to a collaboration (the other side's letters and attachments, our
-        # own history). A letter to one collaborator must never carry files out of another one's clone.
-        clones = [c.resolve() for c in all_clone_paths(cfg.home)] + [peer.clone.resolve()]
+        clones = clone_roots(cfg, peer)
         for f in [body_path] + attach_paths:
-            rf = Path(f).resolve()
-            if any(rf == c or c in rf.parents for c in clones) or inside_mailbox_clone(rf):
+            if in_a_clone(Path(f).resolve(), clones):
                 raise PigeonError('blocked: %s is inside a mailbox clone. Files there belong to a collaboration, and a '
                                   'letter to one collaborator must not carry them to another. Only if the human '
                                   'decided that this exact file may go to this collaborator: pass --allow-clone-path '
@@ -611,14 +727,14 @@ def send_letter(cfg: Config, peer: Peer, project: str, slug: str, re_id: Optiona
         hard = [x for x in findings if x.kind not in ('deny', 'note')]
         soft = [x for x in findings if x.kind == 'deny']
         if hard or (soft and not allow_internal):
-            msg = 'blocked by the outbound checks:\n  ' + '\n  '.join(x.msg for x in hard + soft)
+            msg = 'blocked by the outbound checks:\n  ' + '\n  '.join(one_line(x.msg) for x in hard + soft)
             if soft and not hard:
                 msg += ('\nMask these, or -- only after the human has looked at exactly this file and agreed -- '
                         'rerun with --allow-internal (or PIGEON_ALLOW_INTERNAL=1).')
             raise PigeonError(msg)
         for x in findings:
             if x.kind == 'note':
-                print('note: ' + x.msg, file=sys.stderr)
+                print('note: ' + one_line(x.msg), file=sys.stderr)
         letter_copy = stage / '.letter-bytes'            # the exact bytes that were checked, to compare with what git stores
         write_new(letter_copy, letter_bytes)
 

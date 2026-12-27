@@ -31,14 +31,15 @@ from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, UNNAMED_L
                      pigeon_home, project_name_problem)
 from .config import state_path_problem as clones_state_problem
 from .gitops import Repo, by_its_server, parse_host, rewritten
-from .guard import pdf_readers
+from .guard import human_size, pdf_readers
 from .letters import odd_letter_files, parse_tree, steering_files, unusable_folders
 from .mail import (accept_baseline, fetch_problem_note, github_account, identity_problem, is_seen, letter_file, mark_seen,
-                   noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, send_letter,
+                   noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, scan_files,
+                   send_letter,
                    split_id, steering_changes, unpushed_problem, unread_letters)
 from .texts import text
 from .util import (PigeonError, SHORT_NAME_RE, SSH_SCHEMES, address_key, append_text_nofollow, check_plain_path, expand,
-                   for_shell, is_ssh_address, odd_character, on_github, parse_offset, read_id_set, read_json, redact_text,
+                   for_shell, is_ssh_address, odd_character, on_github, one_line, parse_offset, read_id_set, read_json, redact_text,
                    redact_url, repo_url_problem, shown, take_apart, url_may_hold_secret, visible,
                    write_json, write_text_atomic)
 
@@ -1168,6 +1169,33 @@ def cmd_send(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_scan(a: argparse.Namespace) -> int:
+    cfg = cfg_of(a)
+    if not ALIAS_RE.match(a.alias):                # (a path where the mailbox belongs: no file is checked against a guess)
+        raise PigeonError('the first argument is the mailbox whose deny list applies, the files come after it: '
+                          'pigeon scan <alias> </absolute/path/file>...')
+    if not a.files:
+        raise PigeonError('no file was named: pigeon scan <alias> </absolute/path/file>...', code=2)
+    peer = cfg.one_peer(a.alias)
+    results = scan_files(cfg, peer, a.files)
+    out('the outbound checks of mailbox %s (nothing is sent):' % one_line(peer.alias))
+    blocked = 0
+    for r in results:
+        stopped = any(x.kind != 'note' for x in r.findings)
+        blocked += stopped
+        if stopped:
+            out('blocked  %s' % one_line(r.path))
+        else:
+            out('ok       sha256 %s  %s  %s' % (r.sha256, human_size(r.size), one_line(r.path)))
+        for x in r.findings:
+            out('         %s%s' % ('note: ' if x.kind == 'note' else '', one_line(x.msg)))
+    if blocked:
+        raise PigeonError('blocked by the outbound checks: %d of %d file(s). Do not send a blocked file, in a letter or '
+                          'any other way: correct it and scan it again. When the deny list is the only reason that file '
+                          'was blocked, the human decides, after looking at exactly that file.' % (blocked, len(results)))
+    return 0
+
+
 def cmd_push(a: argparse.Namespace) -> int:
     cfg = cfg_of(a)
     allow_internal = a.allow_internal or os.environ.get('PIGEON_ALLOW_INTERNAL') == '1'
@@ -1747,6 +1775,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help='accept files that lie inside a mailbox clone, which normally belong to another collaboration '
                          '(the human decides; a scoped session is refused)')
     se.set_defaults(fn=cmd_send)
+    sc = sp.add_parser('scan', help='check files that leave another way the way `send` checks an attachment; sends nothing')
+    sc.add_argument('alias', help='the mailbox whose deny list applies')
+    sc.add_argument('files', nargs='*', help='absolute paths')
+    sc.set_defaults(fn=cmd_scan)
     pu = sp.add_parser('push', help='push letters that were committed but not pushed')
     pu.add_argument('target', nargs='?')
     pu.add_argument('--allow-internal', action='store_true',

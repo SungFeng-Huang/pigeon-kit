@@ -14,7 +14,7 @@ For you, the person. An agent that handles your letters does nothing in its own 
 
 - **The hand-over place** is where the sessions and the task meet: both can read and write there, and only you can see it. If you use Claude, it is a private artifact; a file there can have about 4 MB.
 - **An area** is the name under which one project of one collaborator hands things over. The task serves only the areas that its text lists, and each of them only to the destinations listed under it. Areas keep order between your sessions; they are no wall: whoever can write to the place can ask for an upload to any destination in the text. So let nothing but your own sessions write there.
-- **A destination** is a folder that you chose, with a short name. Who can see that folder is your decision; you write it into the text, and the task uploads only as long as it is still so. What goes up this way does not pass the checks of `pigeon send`: your deny list does not see it, only the agent looks at the file first.
+- **A destination** is a folder that you chose, with a short name. Who can see that folder is your decision; you write it into the text, and the task uploads only as long as it is still so. What goes up this way is not sent by `pigeon send`: the agent checks the file first the way an attachment is checked, with `pigeon scan` (the name of the file, keys, your deny list, the text in PDF and Office files), and looks at it itself. A file that the check stops stays out; one that only your deny list stopped can go up as it is, after you have looked at exactly that file and said so. No program makes the agent do any of this: the task compares the sha256 of a file and does not look for any of these things in it.
 
 ## Setting it up
 

@@ -89,6 +89,16 @@ def visible(text: str) -> str:
     return ''.join(c if c in '\n\t ' or unicodedata.category(c)[0] not in 'CZ' else '<U+%04X>' % ord(c) for c in text)
 
 
+def one_line(text: Any) -> str:
+    """Text for ONE line of output, whatever is in it: a file name with a line break in it starts no line of its own, and a
+    token of a known key format in it is masked (a file can be NAMED like a key). What is no space but ends a line, moves the
+    cursor or reorders what is shown becomes <U+XXXX>, a tab too; a space of any width stays (file names have them, and a
+    space changes nothing that a plain one could not)."""
+    text = KEY_MASK_RE.sub('***', str(text)).replace('\r\n', '\n')
+    return ''.join(c if unicodedata.category(c) == 'Zs' or unicodedata.category(c)[0] not in 'CZ' else '<U+%04X>' % ord(c)
+                   for c in text)
+
+
 def odd_character(text: str) -> Optional[Tuple[int, str]]:
     """(position from 1, character) of the first character of `text` that is not plain visible text: a control, format
     or separator character other than a space (a line break, a tab, a bidi override, a zero-width space ...). None: there

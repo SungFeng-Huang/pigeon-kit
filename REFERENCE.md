@@ -19,12 +19,16 @@ pigeon send <alias>/<project> <slug> <re-id|-> </absolute/path/body.md> [attachm
 pigeon wait [<alias>[/<project>]]         wait for mail in the background (returns when there is some; no tokens)
 pigeon projects [<alias>]                 list the projects of a mailbox
 pigeon push <alias>                       push a letter that was only committed because the network failed (checks the content and the push address again)
+pigeon scan <alias> </absolute/path/file>…
+                                          check files that leave another way (an upload) the way `send` checks an attachment; sends nothing
 pigeon review-diff <alias>                when a file that can influence an agent was changed: show the difference (and the commit you looked at)
 pigeon accept <alias> --commit <sha>      after a person has read it: record exactly that commit as read
 pigeon sentinel ensure|status|wait|…      the sentinel: tells you about mail that nobody picks up
 pigeon peers list|add|set|remove          the mailboxes this machine knows (`set`: the deny list, notification channel, size limit… of one of them)
 pigeon config | verify | demo
 ```
+
+`pigeon scan` prints one line for each file, in the order given: `ok       sha256 <64 hex digits>  <size>  <path>`, or `blocked  <path>` with what was found under it. A line under an `ok` that starts with `note:` names what could not be looked into, and does not block. A path is shown on one line: a line break in it is written `<U+000A>`, and what looks like a key in it `***`. It ends with `0` when every file is `ok` and with `1` when one is `blocked`. When an argument is refused (a path where the alias belongs, a path that is not absolute or not a file, a file inside a mailbox clone, a file that cannot be read, an alias it does not know), it ends with `1` and no file has a line; with an alias and no file, with `2`.
 
 ## Flags
 

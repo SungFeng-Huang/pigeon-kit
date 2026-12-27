@@ -1536,6 +1536,59 @@ class EveryWaitingCommitTests(Case):
         self.hand_commit(self.alice.box, 'hello/files/only.txt', 'x\n', message='alice: 20260101-1200_x')
         self.assert_nothing_goes_out('does not add exactly one letter')
 
+    def test_a_name_in_an_archive_writes_no_line_of_its_own_in_what_send_and_push_say(self):
+        """The names in an archive are whoever made it's: a line break in one starts no line, a key in one is not printed."""
+        import zipfile
+        self.make_mailbox()
+        lid = '20260101-1200_x'
+        box = self.alice.box
+        bundle = self.alice.root / 'bundle.zip'
+        with zipfile.ZipFile(str(bundle), 'w') as z:
+            z.writestr('docs/notes\ncert.pem', 'fine\n')
+            z.writestr('a\nb/%s.txt' % KEY_GH, 'token = %s\n' % KEY_GH)
+            z.writestr('docs\u3000set/id_rsa\u00a0old', 'fine\n')     # spaces of another width: a name as it is
+        said = ['  bundle.zip: contains docs/notes<U+000A>cert.pem, which looks like key material']
+        wide = 'bundle.zip: contains docs\u3000set/id_rsa\u00a0old, which looks like key material'
+        code, o, e = self.alice.run('send', 'demo/hello', 'one', '-', self.letter(self.alice), str(bundle))
+        self.assertEqual(code, 1)
+        lines = e.splitlines()
+        self.assertEqual(lines[:2], ['pigeon: blocked by the outbound checks:'] + said)
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(lines[2].startswith('  bundle.zip:a<U+000A>b/***.txt: '), lines[2])
+        self.assertEqual(lines[3], '  ' + wide)
+        self.assertNotIn(KEY_GH, e)
+        (box / 'hello' / 'outbox').mkdir(parents=True, exist_ok=True)   # and the same archive in a commit that waits
+        (box / 'hello' / 'files').mkdir(parents=True, exist_ok=True)
+        (box / 'hello' / 'outbox' / ('%s.md' % lid)).write_text('摘要：x\n', encoding='utf-8')
+        shutil.copy(str(bundle), str(box / 'hello' / 'files' / 'bundle.zip'))
+        git(box, 'add', '-f', 'hello/outbox/%s.md' % lid, 'hello/files/bundle.zip')
+        git(box, 'commit', '-q', '-m', 'alice: ' + lid)
+        code, o, e = self.alice.run('push')
+        self.assertEqual(code, 1)
+        self.assertIn('hold what the outbound checks refuse', e)
+        found = [ln for ln in e.splitlines() if ln.startswith('  commit ')]
+        self.assertEqual(len(found), 3)
+        self.assertTrue(found[2].endswith(', ' + wide), found[2])
+        self.assertTrue(found[0].endswith(', bundle.zip: contains docs/notes<U+000A>cert.pem, which looks like key material'), found[0])
+        self.assertIn(', bundle.zip:a<U+000A>b/***.txt: ', found[1])
+        self.assertNotIn(KEY_GH, e)
+        self.assertNotIn('\ncert.pem', e)
+
+    def test_a_name_in_an_archive_writes_no_line_of_its_own_in_a_note_of_send(self):
+        import zipfile
+        self.make_mailbox()
+        inner, outer = self.alice.root / 'inner.zip', self.alice.root / 'outer.zip'
+        with zipfile.ZipFile(str(inner), 'w') as z:
+            z.writestr('a.txt', 'fine\n')
+        with zipfile.ZipFile(str(outer), 'w') as z:
+            z.write(str(inner), 'in\nner.zip')
+        code, o, e = self.alice.run('send', 'demo/hello', 'one', '-', self.letter(self.alice), str(outer))
+        self.assertEqual(code, 0, e)
+        notes = [ln for ln in e.splitlines() if 'was not checked' in ln]
+        self.assertEqual(len(notes), 1, e)
+        self.assertTrue(notes[0].startswith('note: outer.zip: what is in in<U+000A>ner.zip'), notes[0])
+        self.assertNotIn('\nner.zip', e)
+
     def test_a_commit_that_imitates_pigeons_message_is_checked_again_for_secrets(self):
         self.make_mailbox()
         lid = '20260101-1200_x'

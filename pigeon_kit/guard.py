@@ -15,6 +15,9 @@ What is checked (all before anything is written to the repository):
 What is checked is what is sent: `pigeon send` copies each file once into a private folder, checks that copy and sends
 that copy (see mail.send_letter), so a file that changes between the check and the send cannot slip through.
 
+`pigeon scan` checks files that leave another way (an upload) the way an attachment is checked, their names included, and
+sends nothing: it prints the sha256 of the copy it checked (see mail.scan_files). Nothing makes anybody run it.
+
 The checks reduce accidents; they cannot recognise every secret or every company-internal fact. The human
 decides what gets sent; see SECURITY.md.
 """
@@ -44,7 +47,8 @@ from .util import KEY_PATTERNS, PigeonError
 # at with the same ones).
 KEY_RE = re.compile('|'.join('(?:%s)' % p for p in KEY_PATTERNS).encode())
 KEYFILE_NAME_RE = re.compile(r'^(?:\.env.*|.*\.pem|id_rsa.*|id_ed25519.*|id_ecdsa.*|.*\.p12|.*\.pfx)$',
-                             re.IGNORECASE)   # not case sensitive: ID_RSA and cert.PEM are key files too
+                             re.IGNORECASE | re.DOTALL)   # not case sensitive: ID_RSA and cert.PEM are key files too; and a
+#                                                          name can have a line break in it (a member of an archive, a file on disk)
 
 
 def human_size(n: int) -> str:
