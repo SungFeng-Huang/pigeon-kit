@@ -19,7 +19,7 @@
 
 ### 有人邀請你
 
-照邀請信做，約 10 分鐘：每一步要貼的指令都在信裡。也有[網頁版說明書](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html)。
+照邀請信做，約 10 分鐘：每一步要貼的指令都在信裡。邀請信是對方直接傳給你的一段文字，或對方傳來那一句結尾的連結開出來的 `INVITE.md`（要先接受 GitHub 的邀請，連結才開得了）。可以照著做的連結裡有 `/blob/`，後面接著 40 個字（只有數字和 a 到 f）；那個位置是別的東西（例如 `/blob/main/`）就先問對方。細節在 [ONBOARDING.md](ONBOARDING.md)。也有[網頁版說明書](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html)。
 
 ### 你要邀請別人
 
@@ -41,9 +41,9 @@
    ```
 
 2. **建信箱**：`pigeon create <別名> --other <對方的 GitHub 帳號> --project <專案> --remote git@github.com:<你的帳號>/<repo 名>.git --git-email "<你的 noreply 位址>"`
-3. **在 GitHub 開那個 repo**（private、空的），照上一步印出的 `git … push` 把信箱推上去，再把對方加成協作者。
+3. **在 GitHub 開那個 repo**（private、空的），再照上一步印出的 `git … push` 把信箱推上去。
 4. **寄第一封 hello**：`pigeon send <別名>/<專案> hello - </絕對路徑/hello.md>`，內文第一行寫 `摘要：…`。
-5. **發邀請**：`pigeon invite <別名>` 印出一封寫好的邀請信（工具箱的網址與 commit 已經填好），整段傳給對方。
+5. **邀請對方**：把對方加成這個 repo 的協作者，再把第 2 步最後印的那一句傳給他。那一句的結尾是邀請信的連結：信箱第一個 commit 裡的 `INVITE.md`，`pigeon create` 寫好的（工具箱的網址與 commit 已經填好）。第 2 步的最後一行說信箱裡沒有放 `INVITE.md` 的話，`pigeon invite <別名>` 印出邀請信，由你傳給對方；它印了 `warning:` 就先處理完再傳。
 
 第 1 步最後的 `pigeon config set lang zh-TW` 讓 pigeon 用中文，信箱的說明檔和邀請信也是中文。只有對方讀英文的話，在第 2 步加上 `--lang en`。
 

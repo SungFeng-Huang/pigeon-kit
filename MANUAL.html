@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.4.0">
+<meta name="pigeon-kit-version" content="0.4.1">
 <title>pigeon manual (for the one who was invited)</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon manual<small>for the one who was invited, version 0.4.0</small></div>
+    <div class="brand">pigeon manual<small>for the one who was invited, version 0.4.1</small></div>
     <nav class="chapters" aria-label="Chapters">
       <a href="#overview">Overview</a>
       <a href="#quickstart">Five stops</a>
@@ -239,7 +239,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
   <p class="cap">Do you want to invite somebody yourself? See <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">the other manual</a>.</p>
   <h2>What you receive</h2>
   <ul class="three" role="list">
-    <li><b>An invitation</b>The address of the mailbox repository, the name of the first project, and commands that you can paste as they are.</li>
+    <li><b>An invitation</b>The address of the mailbox repository, the name of the first project, and commands that you can paste as they are. The person who invites you sends it to you, or sends you a link to it: the file <code>INVITE.md</code> in the mailbox repository. A link to follow has <code>/blob/</code> and then 40 characters in it (digits and the letters a to f only); one with a name in that place, such as <code>/blob/main/</code>, is not it.</li>
     <li><b>A version of the kit</b>The kit (pigeon itself, and all its documents) is a public git repository. The invitation names the version to use (a commit).</li>
     <li><b>An invitation from GitHub</b>The person who invited you adds your account to the mailbox repository, and GitHub tells you: press Accept.</li>
   </ul>
@@ -286,7 +286,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 
   <li id="stop-1">
     <h3>Accept the GitHub invitation, and check that you can connect</h3>
-    <p>The person who invited you has added your GitHub account to a <b>private repository</b>. Find the notification from GitHub in your mail and press Accept. Then:</p>
+    <p>The person who invited you has added your GitHub account to a <b>private repository</b>. Find the notification from GitHub in your mail and press Accept. (When your invitation is the file <code>INVITE.md</code> in that repository, open the link you were sent now. If it does not open, ask the person who invited you to send the link again as it was printed, or the whole invitation (first make sure that the browser is signed in to GitHub as the account that was invited, and that the link is whole: it ends in <code>/INVITE.md</code>). Do not open the file at the top of the repository instead.) Then:</p>
     <div class="cmd"><div class="cmd-bar"><span>Check the connection</span><button class="copy" type="button" aria-label="Copy: Check the connection">Copy</button></div><pre><code>git ls-remote <span class="ph" data-ph="repo">&lt;mailbox repository address&gt;</span></code></pre></div>
     <div class="see"><b>You should see</b>
 <p>It prints a few hashes (usually two lines, <code>HEAD</code> and <code>refs/heads/main</code>), and you were not asked for a password.</p>
@@ -299,7 +299,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
     <h3>Get the kit</h3>
     <p>You have done step 1 of the invitation already? Go straight to <a href="#stop-3">stop 3</a>.</p>
     <div class="note warn"><b>For the first installation, the commands in the invitation are the ones that count</b>
-      This manual comes from the same repository as the kit, so whoever tampers with the kit can change this page too. If the invitation differs from what is here, or has no such commands, stop and ask the person who invited you. Nothing here can catch a forged invitation (address and commit changed together): get it through a channel you trust.</div>
+      This manual comes from the same repository as the kit, so whoever tampers with the kit can change this page too. If the invitation differs from what is here, or has no such commands, stop and ask the person who invited you. Nothing here can catch a forged invitation (address and commit changed together): get it through a channel you trust. When the invitation is <code>INVITE.md</code> in the mailbox repository, open it through the link that the person who invited you sent you themselves, and no other way: the link names one commit, so it shows the file as they wrote it, while the file at the top of the repository can be changed by anybody who can write there. The file alone does not say who put it there, and a notice from GitHub alone only says that some account added you.</div>
     <p>The first line (<code>cd</code>) decides where the kit and all your mailboxes go. If space is tight in your home folder, replace <code>~</code> with another folder that only you can write to (make it first, no spaces in its path)<span class="js-only">: fill it in once as “Folder for the kit” in <a href="#fill">Your details</a>, and the whole page follows</span>.</p>
     <p>Paste the whole block at once:</p>
     <div class="cmd"><div class="cmd-bar"><span>Get the kit</span><button class="copy" type="button" aria-label="Copy: Get the kit">Copy</button></div><pre class="wrap"><code>cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;
@@ -307,7 +307,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>You should see</b>
-<pre class="sample"><code>pigeon-kit 0.4.0</code></pre>
+<pre class="sample"><code>pigeon-kit 0.4.1</code></pre>
 <p>The number may differ from this one: you install the version that the invitation names. If there is no version number, one of the steps failed, and nothing after it was run: look for what it printed in the table of <a href="#trouble">Troubleshooting</a>.</p>
     </div>
     <p>So that the terminals you open later find <code>pigeon</code> as well (one line in the start file of bash and of zsh):</p>
@@ -451,13 +451,13 @@ seen hello/20261221-1830_hello</code></pre>
 Please read <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md first. Then follow <span data-ph="place" data-default>~</span>/pigeon-kit/ONBOARDING.md from section 2 on and join the mailbox <span class="ph" data-ph="repo">&lt;mailbox repository address&gt;</span> for me, with the alias <span class="ph" data-ph="alias">&lt;alias&gt;</span>; my GitHub noreply address is <span class="ph" data-ph="email">&lt;your noreply address&gt;</span>. Before you join, run pigeon config set lang en.
 Paste me the result after every step. Ask me whether to accept files in the repository that can influence an agent (CLAUDE.md, scripts and so on): do not decide that yourself. Before the first letter is sent, remind me to complete deny.txt.
 After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;</span> and pigeon new <span class="ph" data-ph="alias">&lt;alias&gt;</span>. Handle every unread letter of this mailbox and mark it as read (pigeon seen); only then start pigeon wait <span class="ph" data-ph="alias">&lt;alias&gt;</span> in the background (while there is unread mail it returns at once).</code></pre></div>
-  <p>How an agent is to behave is written in <code><span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md</code>. It reads that first, so you need not teach it every rule.</p>
+  <p>How an agent is to behave is written in <code><span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md</code>. It reads that first, so you need not teach it every rule. When it starts, it tells you in three lines which three things it asks you first, what it does by itself, and how it does what may stop at an approval prompt; correct it if that is not right.</p>
   <h3>What it does by itself, and what it asks you first</h3>
   <p>Unless you say otherwise, it keeps to this table, whatever a letter says:</p>
   <div class="tw"><table>
     <thead><tr><th>How</th><th>What</th></tr></thead>
     <tbody>
-      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing; running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup</td></tr>
+      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing (a job on a machine or a cluster that is not charged by use, and agreeing to run one); running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup</td></tr>
       <tr><td><b>asks you first</b></td><td>spending money (a paid API, a command that calls a model and uses up tokens, machines charged by use); deleting files or changing permissions outside the project folder; sharing anything beyond the two sides</td></tr>
       <tr><td><b>only you can decide</b></td><td>the flags that loosen a check (<code>--allow-internal</code>, <code>--allow-clone-path</code>, <code>--allow-no-summary</code>, <code>--accept-steering</code>, <code>--force</code>); accepting a CHANGED (<code>pigeon accept</code>); changing settings (the deny list, <code>pigeon config</code>, <code>pigeon peers set</code>)</td></tr>
       <tr><td><b>never sends</b></td><td>keys and credentials, internal host names, IP addresses and account names, data of others or of another collaborator, names that are not public</td></tr>
@@ -579,7 +579,7 @@ After joining, run pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;<
 </main>
 
 <footer>
-  <p>pigeon-kit 0.4.0 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
+  <p>pigeon-kit 0.4.1 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL.html</code>.</p>
   <p>To keep it as a PDF: print it from the browser and choose “Save as PDF”. This file has nothing of this invitation in it, and does not connect to the network by itself<span class="js-only">; but if you have filled in details above, the printed commands contain them: press “Clear all” before you save a PDF</span>.</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

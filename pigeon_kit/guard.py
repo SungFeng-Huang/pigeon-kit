@@ -103,14 +103,14 @@ def load_deny(paths: Any) -> Optional[Pattern[str]]:
                 continue
             try:
                 re.compile(ln)
-            except re.error as e:
+            except (re.error, OverflowError, RecursionError) as e:
                 raise PigeonError('%s line %d is not a valid regular expression: %s' % (path, n, e))
             pats.append(ln)
     if not pats:
         return None
     try:
         return re.compile('|'.join('(?:%s)' % p for p in pats), re.IGNORECASE)
-    except re.error as e:
+    except (re.error, OverflowError, RecursionError) as e:
         raise PigeonError('the deny list patterns cannot be combined (%s). A flag such as (?i) belongs in none of '
                           'them: matching is case-insensitive anyway.' % e)
 

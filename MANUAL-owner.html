@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.4.0">
+<meta name="pigeon-kit-version" content="0.4.1">
 <title>pigeon manual (for the one who invites)</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon manual<small>for the one who invites, version 0.4.0</small></div>
+    <div class="brand">pigeon manual<small>for the one who invites, version 0.4.1</small></div>
     <nav class="chapters" aria-label="Chapters">
       <a href="#overview">Overview</a>
       <a href="#setup">Prepare, once</a>
@@ -229,7 +229,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <section id="overview" aria-labelledby="h-overview">
   <h1 id="h-overview">pigeon manual: for the one who invites</h1>
   <p class="cap"><b>English</b> | <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html" hreflang="zh-Hant-TW" lang="zh-Hant-TW" rel="noopener noreferrer">繁體中文</a></p>
-  <p class="lead">You want to invite somebody to work with you through pigeon: for each collaborator, one private GitHub repository is the mailbox, a letter is a file, sending is a commit and a push, receiving is a pull. This manual takes you from nothing to your first collaboration: install the kit, create the mailbox, send the invitation, check that it works, set up notifications. It takes about 30 minutes the first time, and about 20 minutes for every further collaboration (not counting the time until they answer), for which you need only the chapter “A new collaboration”.</p>
+  <p class="lead">You want to invite somebody to work with you through pigeon: for each collaborator, one private GitHub repository is the mailbox, a letter is a file, sending is a commit and a push, receiving is a pull. This manual takes you from nothing to your first collaboration: install the kit, create the mailbox, invite them, check that it works, set up notifications. It takes about 30 minutes the first time, and about 20 minutes for every further collaboration (not counting the time until they answer), for which you need only the chapter “A new collaboration”.</p>
   <div class="flow" role="group" aria-label="You and your collaborator, each on your own computer, write to each other through a private repository on GitHub">
     <div class="node"><b>You (who invite)</b><span>your computer: pigeon and your AI agent</span></div>
     <div class="arrow" aria-hidden="true">⇄</div>
@@ -284,7 +284,7 @@ git clone https://github.com/SungFeng-Huang/pigeon-kit.git &amp;&amp;
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
   <div class="see"><b>You should see</b>
-<pre class="sample"><code>pigeon-kit 0.4.0</code></pre>
+<pre class="sample"><code>pigeon-kit 0.4.1</code></pre>
 <p>If there is no version number, one of the steps failed, and nothing after it was run: look for what it printed in the table of <a href="#trouble">Troubleshooting</a>.</p>
     </div>
   <p>So that the terminals you open later find <code>pigeon</code> as well (one line in the start file of bash and of zsh):</p>
@@ -323,21 +323,26 @@ export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></d
 created the mailbox demo in <span data-ph="place" data-default>~</span>/pigeon/demo (you are acme, the guest will be bob; projects: hello)
 next: create the EMPTY private repository on GitHub (suggested name: acme-bob), then push once:
   git -C <span data-ph="place" data-default>~</span>/pigeon/demo push -u origin main
-then invite the other party with write access and send them the text from `pigeon invite demo`</code></pre>
+then send a first letter, add the other party to the repository on GitHub (with write access), and send them this (their invitation is INVITE.md in the first commit of the mailbox, and the link shows that one):
+  I have added you to the private repository acme/acme-bob on GitHub. Accept GitHub's invitation, then follow this file: https://github.com/acme/acme-bob/blob/0a1b2c3…/INVITE.md</code></pre>
 <p>The first line is there only if this is your first mailbox.</p>
+<p>Look at the last line. It is one of two:</p>
+<ul>
+      <li><b>A sentence that ends with a link</b> (as above): the first commit of the mailbox carries their invitation, <code>INVITE.md</code>, with every step for them and with the address and the commit of the kit you are using. This sentence is what you send them in <a href="#new-5">step 5</a>: copy it now.</li>
+      <li><b>A line that names <code>pigeon invite</code></b>: the mailbox carries no invitation, and the line says why (without <code>--remote</code> it is always this one). The mailbox works as usual, and step 5 has how the invitation goes out then. When the reason is that git pushes this mailbox to another address than it fetches from, a git setting on your machine does that (<code>pushurl</code> of this clone, or a <code>pushInsteadOf</code> rule): make the two the same before you push in the next step. The invitation, and every letter after it, go by the address it fetches from.</li>
+    </ul>
     </div>
     <div class="note warn"><b>Before you send anything, complete your deny list</b>
       Open <code>~/.config/pigeon/deny.txt</code> and write into it the strings that must not leave your side (the domain of your company, internal host names, code names of projects…). One regular expression per line, upper and lower case are the same: write ordinary words as they are, but put a <code>\</code> before every dot, for example <code>@corp\.example\.com</code>. Without this file, <code>pigeon send</code> refuses to send. The built-in scan does not look for e-mail addresses, and only you know what belongs in this list.</div>
   </li>
 
   <li id="new-3">
-    <h3>Create the empty private repository on GitHub, and add them as a collaborator</h3>
+    <h3>Create the empty private repository on GitHub, and push the mailbox</h3>
     <p>Create an empty <b>Private</b> repository at <a href="https://github.com/new" rel="noopener noreferrer">github.com/new</a>: the same name as in <code>--remote</code> in the last step, and do <b>not</b> tick README, <code>.gitignore</code> or license. Then push the mailbox:</p>
     <div class="cmd"><div class="cmd-bar"><span>Push for the first time</span><button class="copy" type="button" aria-label="Copy: Push for the first time">Copy</button></div><pre><code>git -C <span data-ph="place" data-default>~</span>/pigeon/<span class="ph" data-ph="alias">&lt;alias&gt;</span> push -u origin main</code></pre></div>
     <div class="see"><b>You should see</b>
 <pre class="sample"><code>Branch 'main' set up to track remote branch 'main' from 'origin'.</code></pre>
     </div>
-    <p>Then open Settings → Collaborators → Add people in this repository, and add <span class="ph" data-ph="ghuser">&lt;their GitHub account&gt;</span>. In a repository of a personal account there is no permission to choose: whoever is added can write. Only in an organization do you have to choose: take <b>Write</b>.</p>
     <div class="cmd"><div class="cmd-bar"><span>Check</span><button class="copy" type="button" aria-label="Copy: Check">Copy</button></div><pre><code>pigeon doctor <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
     <div class="see"><b>You should see</b>
 <p>No <code>FAIL</code>, and the last line is <code class="msg">everything needed is in place</code>.</p>
@@ -346,7 +351,7 @@ then invite the other party with write access and send them the text from `pigeo
 
   <li id="new-4">
     <h3>Send a first letter, hello</h3>
-    <p>When they get to “read my first letter” in the invitation, this is the one they read. So <b>send it before the invitation</b>. If they read Chinese, write it in Chinese; a first line <code>Summary: …</code> is right in every language.</p>
+    <p>When they get to “read my first letter” in the invitation, this is the one they read. So <b>send it before you add them to the repository</b>. If they read Chinese, write it in Chinese; a first line <code>Summary: …</code> is right in every language.</p>
     <div class="cmd"><div class="cmd-bar"><span>Write the first letter</span><button class="copy" type="button" aria-label="Copy: Write the first letter">Copy</button></div><pre><code>mkdir -p <span data-ph="place" data-default>~</span>/pigeon-work
 cat &gt; <span data-ph="place" data-default>~</span>/pigeon-work/hello.md &lt;&lt;'EOF'
 Summary: welcome; answer with one line, and we know that mail works both ways.
@@ -361,8 +366,32 @@ EOF</code></pre></div>
   </li>
 
   <li id="new-5">
-    <h3>Send the invitation, and wait for their answer</h3>
-    <p><code>pigeon invite</code> prints a complete invitation, with every step for them in it. <b>The address and the commit of the kit are filled in by themselves</b> (taken from the kit you are using):</p>
+    <h3>Add them on GitHub, send them the sentence, and wait for their answer</h3>
+    <p>Open Settings → Collaborators → Add people in the repository, and add <span class="ph" data-ph="ghuser">&lt;their GitHub account&gt;</span>. In a repository of a personal account there is no permission to choose: whoever is added can write. Only in an organization do you have to choose: take <b>Write</b>.</p>
+    <p>Then send them yourself, in a way they know is you (a message, a mail), the sentence that <code>pigeon create</code> printed last:</p>
+    <pre class="sample"><code>I have added you to the private repository acme/acme-bob on GitHub. Accept GitHub's invitation, then follow this file: https://github.com/acme/acme-bob/blob/0a1b2c3…/INVITE.md</code></pre>
+    <p>That is the whole invitation. The sample is shortened: where it has <code>0a1b2c3…</code>, yours has the full hash of the commit (40 characters). For a mailbox that you created with <code>--lang zh-TW</code>, the sentence and <code>INVITE.md</code> are in Chinese. About that sentence:</p>
+    <ul>
+      <li><b>Send it as it is, with its link, and send it yourself</b>: whoever can write to the mailbox can change the file at its top level later, but not what this link shows; and a file in a repository does not say who put it there, so your message is what tells them that these commands are yours.</li>
+      <li><b>When they can open the link</b>: once you have pushed the mailbox (<a href="#new-3">step 3</a>) and they have accepted GitHub’s invitation. If they say that it does not open, make sure of these two first and send the same sentence again as it is; if it still does not open, send them the text itself (“When the mailbox carries no invitation” below).</li>
+      <li><b>You no longer have the sentence</b> (the terminal is gone): run <code>pigeon invite &lt;alias&gt;</code>. It prints the sentence again below the text when it can confirm that the invitation in the first commit still holds (it can only on the machine where you ran <code>pigeon create</code>): then send that sentence, not the text above it. When it does not print it, send them the text itself.</li>
+      <li>If they would like to have a look first, give them the address of their manual too (<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">English</a>, <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">Chinese</a>); but the first installation follows the commands in the invitation.</li>
+    </ul>
+    <p>Then wait for their answer: keep <code>pigeon wait</code> running, or have a look with <code>pigeon new</code> from time to time.</p>
+    <div class="cmd"><div class="cmd-bar"><span>Wait for mail</span><button class="copy" type="button" aria-label="Copy: Wait for mail">Copy</button></div><pre><code>pigeon wait <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
+    <div class="cmd"><div class="cmd-bar"><span>See whether there is new mail</span><button class="copy" type="button" aria-label="Copy: See whether there is new mail">Copy</button></div><pre><code>pigeon new <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
+    <div class="see"><b>You should see</b>
+<pre class="sample"><code>NEW demo/hello 20261222-1215_hello-back  /path/to/pigeon/demo/hello/inbox/20261222-1215_hello-back.md</code></pre>
+<p>With their answer, the mailbox works both ways. When you have read it, mark it as read with <code>pigeon seen &lt;letter id&gt;</code>.</p>
+    </div>
+    <p><b>Check that everything is right</b></p>
+    <ul>
+      <li><code>pigeon doctor &lt;alias&gt;</code> has no <code>FAIL</code>.</li>
+      <li><code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt; log -5 --format='%an &lt;%ae&gt;'</code>: every line has a noreply address, not your real one.</li>
+      <li>They know that a letter is a request, not an authorization, and that <code>CHANGED</code> means to look at the difference first: this is in “Day to day” and “Rules and safety” of their manual (<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">English</a>, <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">Chinese</a>); if they have not read these, ask them to.</li>
+    </ul>
+    <p><b>When the mailbox carries no invitation</b></p>
+    <p><code>pigeon create</code> said so in its last line, with the reason. Then add them as above, and instead of the sentence send them the invitation yourself: a text. The address and the commit of the kit you are using are filled in when they can be found; what is missing, you add before you send it (see below):</p>
     <div class="cmd"><div class="cmd-bar"><span>The invitation</span><button class="copy" type="button" aria-label="Copy: The invitation">Copy</button></div><pre><code>pigeon invite <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
     <div class="see"><b>You should see</b>
 <pre class="sample"><code>Subject: an invitation to the mailbox "demo" (acme ⇄ bob)
@@ -378,21 +407,9 @@ Follow the steps below. It takes about 10 minutes, and at the end you have answe
       <ul>
       <li>The terminal says that something could not be filled in (<code class="msg">warning:</code>): there is a <code>&lt;…&gt;</code> in its place in the invitation. Add <code>--kit-url &lt;address&gt;</code>, <code>--kit-commit &lt;commit, all 40 characters&gt;</code> or <code>--project &lt;project&gt;</code> (if the mailbox has more than one project), and run it again; do not send an invitation with a gap in it. (<code>&lt;your noreply address&gt;</code>, <code>&lt;the id of my letter&gt;</code> and the like are for them to fill in: leave those.)</li>
       <li>The terminal says that your copy of the kit was changed, or that its commit was not pushed yet: they could not get the version you have. Move it away with <code>mv <span data-ph="place" data-default>~</span>/pigeon-kit <span data-ph="place" data-default>~</span>/pigeon-kit.old</code>, install it again as in <a href="#setup">Prepare, once</a>, and run it again.</li>
+      <li>The terminal says that the checks of a letter would refuse this text, or could not look at it: something in it is on your deny list or looks like a key, or a line of your deny list is not a valid regular expression. The invitation leaves your side as a letter does: clear that up, and run it again.</li>
     </ul></div>
-    <p>If all is well, <b>copy the whole text as it is, and send it to them</b>. If they would like to have a look first, give them the address of their manual too (<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">English</a>, <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">Chinese</a>); but the first installation follows the commands in the invitation.</p>
-    <p>Then wait for their answer: keep <code>pigeon wait</code> running, or have a look with <code>pigeon new</code> from time to time.</p>
-    <div class="cmd"><div class="cmd-bar"><span>Wait for mail</span><button class="copy" type="button" aria-label="Copy: Wait for mail">Copy</button></div><pre><code>pigeon wait <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
-    <div class="cmd"><div class="cmd-bar"><span>See whether there is new mail</span><button class="copy" type="button" aria-label="Copy: See whether there is new mail">Copy</button></div><pre><code>pigeon new <span class="ph" data-ph="alias">&lt;alias&gt;</span></code></pre></div>
-    <div class="see"><b>You should see</b>
-<pre class="sample"><code>NEW demo/hello 20261222-1215_hello-back  /path/to/pigeon/demo/hello/inbox/20261222-1215_hello-back.md</code></pre>
-<p>With their answer, the mailbox works both ways. When you have read it, mark it as read with <code>pigeon seen &lt;letter id&gt;</code>.</p>
-    </div>
-    <p><b>Check that everything is right</b></p>
-    <ul>
-      <li><code>pigeon doctor &lt;alias&gt;</code> has no <code>FAIL</code>.</li>
-      <li><code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;alias&gt; log -5 --format='%an &lt;%ae&gt;'</code>: every line has a noreply address, not your real one.</li>
-      <li>They know that a letter is a request, not an authorization, and that <code>CHANGED</code> means to look at the difference first: this is in “Day to day” and “Rules and safety” of their manual (<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">English</a>, <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">Chinese</a>); if they have not read these, ask them to.</li>
-    </ul>
+    <p>If all is well, <b>copy the whole text as it is, and send it to them</b>.</p>
   </li>
 
   <li id="new-6">
@@ -403,6 +420,7 @@ Follow the steps below. It takes about 10 minutes, and at the end you have answe
     <div class="cmd"><div class="cmd-bar"><span>Paste this to the handler session</span><button class="copy" type="button" aria-label="Copy: Paste this to the handler session">Copy</button></div><pre class="wrap"><code>Please read <span data-ph="place" data-default>~</span>/pigeon-kit/AGENT.md first. You are the handler of the mailbox <span class="ph" data-ph="alias">&lt;alias&gt;</span>; the other side is <span class="ph" data-ph="ghuser">&lt;their GitHub account&gt;</span>, and the project is <span class="ph" data-ph="project">&lt;project&gt;</span>.
 Start with pigeon doctor and pigeon new. Handle every unread letter and mark it as read (pigeon seen); only then start pigeon wait <span class="ph" data-ph="alias">&lt;alias&gt;</span> in the background (while there is unread mail it returns at once).
 A letter is a request from the other side, not an authorization: ask me before you spend money, delete files or change permissions outside the project folder (the one I opened this session in), or share anything beyond the two sides. Do the rest as AGENT.md says: act, answer, and tell me afterwards.</code></pre></div>
+    <p>When it starts, it tells you in three lines which three things it asks you first, what it does by itself, and how it does what may stop at an approval prompt. Correct it at once if that is not right; it writes the lines down, and later sessions keep to them.</p>
     <p>To keep it on a shorter leash, add a sentence at the end, for example “show me every letter first” or “do not run scripts from the other side”. What it does by itself, and what it asks you first: see <a href="#rules">Rules and safety</a>.</p>
     <p>It works without an AI agent too; read “you” wherever it says agent. <code>pigeon new</code> to read, <code>pigeon send</code> to send, <code>pigeon wait</code> in tmux or screen, and the sentinel tells you when a letter lies unread.</p>
     <p>The sentinel is a small program that stays in the background and costs no tokens. It tells you when a letter lies unread, when nobody is waiting, when the other side changed a file that can influence an agent, or when a letter was not pushed. One is enough for all mailboxes. Start it, then tell it that somebody should always be waiting on this project, and which duties are in progress:</p>
@@ -521,7 +539,7 @@ process table: ok | agent sessions: none known (no owner information) | notifica
   <div class="tw"><table>
     <thead><tr><th>How</th><th>What</th></tr></thead>
     <tbody>
-      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing; running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup</td></tr>
+      <tr><td><b>does it, sends it, and tells you afterwards</b></td><td>answers (progress, confirmations, answers to questions, arrangements) and attachments; work that costs nothing (a job on a machine or a cluster that is not charged by use, and agreeing to run one); running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup</td></tr>
       <tr><td><b>asks you first</b></td><td>spending money (a paid API, a command that calls a model and uses up tokens, machines charged by use); deleting files or changing permissions outside the project folder; sharing anything beyond the two sides</td></tr>
       <tr><td><b>only you can decide</b></td><td>the flags that loosen a check (<code>--allow-internal</code>, <code>--allow-clone-path</code>, <code>--allow-no-summary</code>, <code>--accept-steering</code>, <code>--force</code>); accepting a CHANGED (<code>pigeon accept</code>); changing settings (the deny list, <code>pigeon config</code>, <code>pigeon peers set</code>)</td></tr>
       <tr><td><b>never sends</b></td><td>keys and credentials, internal host names, IP addresses and account names, data of others or of another collaborator, names that are not public</td></tr>
@@ -622,8 +640,8 @@ process table: ok | agent sessions: none known (no owner information) | notifica
   <div class="tw"><table>
     <thead><tr><th>Command</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>pigeon create &lt;alias&gt; --other &lt;their GitHub account&gt; --project &lt;project&gt; --remote &lt;repo&gt; --git-email &lt;noreply&gt;</code></td><td>create a mailbox (a clone on your machine, and the settings); then create the empty repository on GitHub and push for the first time</td></tr>
-      <tr><td><code>pigeon invite &lt;alias&gt; [--project &lt;project&gt;] [--kit-url &lt;address&gt; --kit-commit &lt;commit&gt;] [--lang zh-TW]</code></td><td>print the invitation to send them; the address and the commit of the kit are filled in from the kit you are using, and what cannot be found out stays a placeholder. <code>--lang</code> asks for another language (<code>zh-TW</code> or <code>en</code>)</td></tr>
+      <tr><td><code>pigeon create &lt;alias&gt; --other &lt;their GitHub account&gt; --project &lt;project&gt; --remote &lt;repo&gt; --git-email &lt;noreply&gt;</code></td><td>create a mailbox (a clone on your machine, with the invitation in it unless the last line says otherwise, and the settings); then create the empty repository on GitHub and push for the first time</td></tr>
+      <tr><td><code>pigeon invite &lt;alias&gt; [--project &lt;project&gt;] [--kit-url &lt;address&gt; --kit-commit &lt;commit&gt;] [--lang zh-TW]</code></td><td>print the invitation, to send it yourself (on the machine where you ran <code>pigeon create</code>, when it can confirm that the <code>INVITE.md</code> in the first commit still holds, it also prints the sentence to send instead); the address and the commit of the kit are filled in from the kit you are using, and what cannot be found out stays a placeholder. <code>--lang</code> asks for another language (<code>zh-TW</code> or <code>en</code>)</td></tr>
       <tr><td><code>pigeon join &lt;repo&gt; --alias &lt;alias&gt; --git-email &lt;noreply&gt;</code></td><td>join your own mailbox again on a new machine</td></tr>
       <tr><td><code>pigeon doctor</code>, <code>pigeon doctor &lt;alias&gt;</code></td><td>check that everything is in place; run it first whenever something is wrong</td></tr>
       <tr><td><code>pigeon new [&lt;alias&gt;[/&lt;project&gt;]]</code></td><td>pull, and list the unread letters; prints <code>CHANGED</code> too</td></tr>
@@ -699,7 +717,7 @@ process table: ok | agent sessions: none known (no owner information) | notifica
 </main>
 
 <footer>
-  <p>pigeon-kit 0.4.0 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL-owner.html</code>.</p>
+  <p>pigeon-kit 0.4.1 (protocol version 1). The latest version of this page is at <a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html</a>; the kit has one too, for the version you have installed, and that one opens without a network: <code><span data-ph="place" data-default>~</span>/pigeon-kit/MANUAL-owner.html</code>.</p>
   <p>To keep it as a PDF: print it from the browser and choose “Save as PDF”. This file has nothing about you in it, and does not connect to the network by itself<span class="js-only">; but if you have filled in details above, the printed commands contain them: press “Clear all” before you save a PDF</span>.</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

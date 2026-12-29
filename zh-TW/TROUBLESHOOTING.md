@@ -14,6 +14,7 @@
 | 症狀 | 可能原因 → 處置 |
 |---|---|
 | `git clone failed. The invitation must be accepted…` ／ `Repository not found` | 還沒接受 GitHub 邀請；網址或帳號寫錯；你的 SSH key 屬於**另一個** GitHub 帳號。`ssh -T git@github.com` 會印出它認為你是誰，要和被邀請的帳號相同。`git said:` 裡有 `unable to write` 的話，是磁碟滿了。 |
+| 對方傳來的那一句裡，`INVITE.md` 的連結打不開（GitHub 說找不到這一頁） | 還沒接受 GitHub 的邀請；瀏覽器登入的是另一個 GitHub 帳號，不是被邀請的那個；連結在傳的過程中少了一截（它的結尾是 `/INVITE.md`，前面是 `/blob/` 加 40 個字）；或邀請你的人還沒把信箱推上去。前三項自己查。還是打不開，就請邀請你的人把連結原樣再傳一次，或改傳整封邀請信。不要改開 repo 最上層的那個 `INVITE.md`：能寫入 repo 的人都改得了它。 |
 | `Permission denied (publickey)`，或 `git ls-remote`、clone 要你輸入密碼、卡住 | SSH key 沒設好（照 GitHub 官方文件，搜尋「Connecting to GitHub with SSH」）或沒載入（`ssh-add -l`），或用了 https 網址又沒有 credential helper。先解決這個，`pigeon` 在背景的指令（`wait`、哨兵）不會問密碼，只會一直失敗。 |
 | `pigeon doctor`：`remote … NOT reachable without a password prompt` | 同上；訊息尾巴會帶 git 的原始錯誤。 |
 | 第一次連 GitHub 出現 `Are you sure you want to continue connecting`，或背景指令（`wait`、哨兵）一直 `Host key verification failed` | ssh 在確認對面真的是 GitHub：到 GitHub 官方文件核對指紋，一致才回 `yes`。背景程式不能回答這個問題，所以從沒接受過的主機要先在前景連一次（`git ls-remote <repo 網址>`）。 |
@@ -62,7 +63,7 @@
 | 結束碼 1、`blocked: git would store … differently from the bytes that were checked` | `.gitattributes`、`core.autocrlf` 之類的轉換規則，會讓 git 存進去的位元組和掃描過的不同（例如把 CRLF 換成 LF）。信沒有寫出去、暫存區已還原。`git -C <clone> check-attr -a -- <路徑>` 看是哪條規則；附件可以先包成 `.tar.gz` 再寄，或請人調整規則。 |
 | 結束碼 1、`blocked: the commit holds … differently from the bytes that were checked` | 信寫好之後，git 實際 commit 進去的內容和寄出前檢查過的位元組不一樣：通常是這個 clone 的 hook（`.git/hooks/pre-commit` 之類）或 filter 在 commit 的當下改了檔。訊息最後是 `The commit was taken back and nothing was sent`：commit 已經收回、信沒有寄出、暫存區已還原（hook 自己加進 commit 的檔會留在資料夾裡，沒被追蹤；看一眼裡面有什麼再刪）。看 `.git/hooks/` 與 `git -C <clone> config --get-regexp filter`，拿掉會改內容的那個再寄。同一條訊息也會出現在 commit 的**訊息**被 hook 改過（多了不該有的行）、hook 多做了別的 commit，或 hook 加進去的檔沒過寄出前檢查的時候。 |
 | 結束碼 1、`The commit could NOT be taken back` | 上一列的情形，但 pigeon 沒辦法把 commit 退回去（例如 hook 讓分支被鎖住、`.git` 不能寫）：commit 和信的檔案**留在 clone 裡**，沒有寄出。之後的 `pigeon push` 會把它當成待推的 commit 重新檢查，過不了的（例如裡面有金鑰）不推；過得了的也不要直接推，先照下面退回去，再寄一次。訊息裡有 git 的原話與一行退回的指令：`git -C <clone> reset -q <前一個 commit>`（commit 退掉、檔案留在資料夾裡），再用 `git -C <clone> status --short` 找出那些檔、刪掉；hook 或 filter 修好之前不要再寄。訊息開頭若是 `The commit was taken back`，commit 已經退掉了，只是那些檔還留在暫存區，做法一樣。 |
-| 結束碼 1、`blocked: this clone fetches from … but pushes to …`／`pigeon doctor` 的 `FAIL [別名] this clone fetches from …` | 這個 clone 抓取與推送用的是不同的 repo（`remote.origin.pushurl`、`pushInsteadOf` 設到了別處）。pigeon 檢查的是「抓取那邊還沒有的 commit」，推到另一個 repo 的東西就不是它檢查過的。一個信箱只有一個 repo：兩邊用同一個位址（協定不同沒關係，https 抓、ssh 推算同一個）：`git -C <clone> remote set-url origin <位址>`，再 `git -C <clone> config --unset-all remote.origin.pushurl`。同一個 repo 因主機別名不同被誤判時，也請兩邊設成同一個位址（只有 GitHub 會把大小寫、`.git`、https／ssh 當成同一個 repo；別的主機，使用者、連接埠、路徑的大小寫都要一模一樣）。`git could not tell where a push of this clone goes`：git 沒說推送位址是什麼，pigeon 就當它不是同一個 repo，不推；`git -C <clone> remote -v` 看設定。 |
+| 結束碼 1、`blocked: this clone fetches from … but pushes to …`／`pigeon doctor` 的 `FAIL [別名] this clone fetches from …` | 這個 clone 抓取與推送用的是不同的 repo（`remote.origin.pushurl`、`pushInsteadOf` 設到了別處）。pigeon 檢查的是「抓取那邊還沒有的 commit」，推到另一個 repo 的東西就不是它檢查過的。一個信箱只有一個 repo：兩邊用同一個位址（協定不同沒關係，https 抓、ssh 推算同一個）：`git -C <clone> remote set-url origin <位址>`，再 `git -C <clone> config --unset-all remote.origin.pushurl`。留的通常是抓取的那個位址：對方在那裡。是 `pushInsteadOf` 規則造成的話，規則在你的 git 設定裡：`git config --show-origin --get-regexp 'insteadof$'` 會列出在哪個檔，到那裡拿掉它，或改到不再涵蓋這個位址。同一個 repo 因主機別名不同被誤判時，也請兩邊設成同一個位址（只有 GitHub 會把大小寫、`.git`、https／ssh 當成同一個 repo；別的主機，使用者、連接埠、路徑的大小寫都要一模一樣）。`git could not tell where a push of this clone goes`：git 沒說推送位址是什麼，pigeon 就當它不是同一個 repo，不推；`git -C <clone> remote -v` 看設定。 |
 | `bad trailer '…'` ／ `blocked by the outbound checks` 裡有 `the commit message` | `--trailer` 是加在 pigeon 每個 commit 訊息最後的一行，格式 `名稱: 文字`（名稱是英數與 `-`，冒號後一個空格，文字 200 字內，最後不能是空格；不能有換行、tab 或看不見的字元）。commit 訊息會跟信一起被對方看到，所以也過寄出前檢查：裡面有金鑰格式或 deny list 的字，`send` 就拒絕。改掉：`pigeon peers set <別名> --trailer '<名稱: 文字>'`（`--trailer ''` 是不加）。 |
 | 結束碼 1、`more than the 200 commits that pigeon looks at one by one wait to be pushed` | 等著推的 commit 多到不是正常寄信會有的量，pigeon 不逐一檢查。`git -C <clone> log -p --cc refs/remotes/origin/<分支>..HEAD` 自己看（`--stat` 看不到內容；`--cc` 讓 merge commit 也顯示內容），確定了用你自己的 git 推。 |
 | `… lists more than … bytes of file names` | 對方往信箱推了數量大得不正常的檔案（正常的信箱只有幾百個檔）。pigeon 不把這麼長的清單讀進記憶體，所以停下來；用訊息裡印的 `git ls-tree -r --name-only <ref> \| head` 看是什麼，向對方問清楚。 |
@@ -127,7 +128,7 @@ pigeon push <別名>
 ## 六、其他
 
 - **想從頭來過**：`pigeon peers remove <別名>`（只從設定移除），確定不要了再自己刪 `~/pigeon/<別名>` 與 `~/.config/pigeon/state/<別名>`，然後重新 `pigeon join`。
-- **換電腦**：在新機器重新安裝工具箱、`pigeon join`；**寄信之前，先把舊機器的 `~/.config/pigeon/deny.txt` 拷過來**（`join` 建的只是範本）；替某個信箱另外掛過 deny 檔的，那個檔也拷過來，用 `pigeon peers set <別名> --deny <檔案路徑>` 再掛一次。通知也要重新設。已讀紀錄也不會跟著走，會把舊信再列成未讀一次，用 `pigeon seen --all --peer <別名>` 一次標完。
+- **換電腦**：在新機器重新安裝工具箱（有人邀請你的話，先問他現在該用哪個 commit：邀請信上的是第一次安裝用的）、`pigeon join`；**寄信之前，先把舊機器的 `~/.config/pigeon/deny.txt` 拷過來**（`join` 建的只是範本）；替某個信箱另外掛過 deny 檔的，那個檔也拷過來，用 `pigeon peers set <別名> --deny <檔案路徑>` 再掛一次。通知也要重新設。已讀紀錄也不會跟著走，會把舊信再列成未讀一次，用 `pigeon seen --all --peer <別名>` 一次標完。
 - **裝好之後想搬到另一個資料夾**（例如家目錄快滿了）：`<新的資料夾>` 先建好，要只有你能寫入，路徑不要有空白。有開哨兵就先 `pigeon sentinel stop`。
   1. 把工具箱複製過去，讓 `pigeon` 改指到新的那一份：
 
@@ -147,6 +148,6 @@ pigeon push <別名>
   要用哨兵的話，最後再 `pigeon sentinel ensure`。
 - **想換語言**：`pigeon config set lang zh-TW`（或 `en`），通知、指令告訴你的下一步、之後新建的信箱都跟著換；只換一封邀請信，用 `pigeon invite <別名> --lang en`。信箱裡的 `README.md`、`PROTOCOL.md` 用哪一種，建信箱時就定了（`pigeon create --lang`）。錯誤訊息、`pigeon doctor`、`--help` 一律是英文。
 - **平台**：Linux（實測過）；macOS 預期可用但還沒實測；Windows 請用 WSL。
-- **工具箱完整性 FAIL**：`pigeon verify` 會列出哪些檔被改、缺、多，以及被換成連結的檔、被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。停止使用：`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再把安裝的那一段整段貼一次：有人邀請你，用邀請信的步驟 1（[ONBOARDING.md](ONBOARDING.md) 第 1 節）；你是邀請人，用 [PLAYBOOK.md](PLAYBOOK.md) 第 1 節的。
+- **工具箱完整性 FAIL**：`pigeon verify` 會列出哪些檔被改、缺、多，以及被換成連結的檔、被 `.gitignore` 藏起來的編譯過的 Python（`__pycache__`、`.pyc`）。停止使用：`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再重新安裝：有人邀請你，照 [ONBOARDING.md](ONBOARDING.md) 第 1 節做，commit 用你現在問邀請人拿到的那一個（邀請信上的是第一次安裝用的）；你是邀請人，用 [PLAYBOOK.md](PLAYBOOK.md) 第 1 節的那一段。
 - **取得工具箱時，`git clone` 說 `destination path '…/pigeon-kit' already exists`**：`~/pigeon-kit` 已經有一份（例如上次中斷的安裝）。`mv ~/pigeon-kit ~/pigeon-kit.old` 搬開，再把安裝的那一段整段貼一次。只是要更新，不用重新 clone：見 [ONBOARDING.md](ONBOARDING.md) 第 1 節的「更新」（你是邀請人的話，見 [PLAYBOOK.md](PLAYBOOK.md) 第 5 節）。
 - **`git checkout` 說 `did not match any file(s) known to git`**：邀請信上的 commit 在那個 repo 裡找不到：網址不對、commit 抄漏了字（要完整的 40 個字元），或邀請人還沒把那個 commit 推上去。**停下來問邀請你的人**，不要改用別的版本。

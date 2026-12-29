@@ -19,7 +19,7 @@ What waits for letters is a small program, not a model, so waiting costs no usag
 
 ### Somebody invited you
 
-Follow the invitation. It takes about 10 minutes, and every command you need is in the letter. There is also a [manual as a web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html).
+Follow the invitation: the text they sent you, or the file `INVITE.md` behind the link in the sentence they sent you (accept GitHub's invitation first, or the link does not open). It takes about 10 minutes, and every command you need is in it. A link to follow has `/blob/` and then 40 characters in it (digits and the letters a to f only); with anything else in that place, such as `/blob/main/`, ask them first. [ONBOARDING.md](ONBOARDING.md) has more. There is also a [manual as a web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html).
 
 ### You want to invite somebody
 
@@ -41,9 +41,9 @@ Five steps. The details are in the [manual as a web page](https://sungfeng-huang
    ```
 
 2. **Create the mailbox**: `pigeon create <alias> --other <their GitHub account> --project <project> --remote git@github.com:<your account>/<repo name>.git --git-email "<your noreply address>"`
-3. **Create that repository on GitHub** (private and empty), push the mailbox with the `git … push` line that the last step printed, then add the other person as a collaborator.
+3. **Create that repository on GitHub** (private and empty), and push the mailbox with the `git … push` line that the last step printed.
 4. **Send a first hello**: `pigeon send <alias>/<project> hello - </absolute/path/hello.md>`. The first line of the text is `Summary: …`.
-5. **Send the invitation**: `pigeon invite <alias>` prints a complete one (the address and the commit of the kit are filled in). Send them all of it.
+5. **Invite them**: add the other person to the repository as a collaborator, and send them the sentence that step 2 printed last. It ends with a link to their invitation: `INVITE.md` in the first commit of the mailbox, written by `pigeon create` (the address and the commit of the kit are filled in). When the last line of step 2 says that the mailbox carries no `INVITE.md`, `pigeon invite <alias>` prints the invitation for you to send them, once you have dealt with every `warning:` it shows.
 
 English is the default: pigeon speaks it with you, and the mailbox and the invitation are in it. For Chinese, run `pigeon config set lang zh-TW` after step 1; when only the other side reads Chinese, add `--lang zh-TW` in step 2.
 

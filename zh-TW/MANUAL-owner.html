@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.4.0">
+<meta name="pigeon-kit-version" content="0.4.1">
 <title>pigeon 邀請人說明書</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">跳到內容</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon 邀請人說明書<small>版本 0.4.0</small></div>
+    <div class="brand">pigeon 邀請人說明書<small>版本 0.4.1</small></div>
     <nav class="chapters" aria-label="章節">
       <a href="#overview">概覽</a>
       <a href="#setup">一次性準備</a>
@@ -229,7 +229,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <section id="overview" aria-labelledby="h-overview">
   <h1 id="h-overview">pigeon 邀請人說明書</h1>
   <p class="cap"><a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html" hreflang="en" lang="en" rel="noopener noreferrer">English</a> | <b>繁體中文</b></p>
-  <p class="lead">你要邀請別人用 pigeon 和你合作：每個合作對象一個私有 GitHub repo 當信箱，信是檔案，寄信是 commit 加 push，收信是 pull。這份說明書帶你從零開一個合作：裝好工具、建信箱、發邀請、驗收、設通知。第一次約 30 分鐘，之後每開一個新合作約 20 分鐘（都不含等對方回信）：只要做〈開新合作〉那一章。</p>
+  <p class="lead">你要邀請別人用 pigeon 和你合作：每個合作對象一個私有 GitHub repo 當信箱，信是檔案，寄信是 commit 加 push，收信是 pull。這份說明書帶你從零開一個合作：裝好工具、建信箱、邀請對方、驗收、設通知。第一次約 30 分鐘，之後每開一個新合作約 20 分鐘（都不含等對方回信）：只要做〈開新合作〉那一章。</p>
   <div class="flow" role="group" aria-label="你和合作對象，各自的電腦經由 GitHub 上的私有 repo 互相寄信、收信">
     <div class="node"><b>你（邀請人）</b><span>你的電腦：pigeon 加上你的 AI agent</span></div>
     <div class="arrow" aria-hidden="true">⇄</div>
@@ -284,7 +284,7 @@ git clone https://github.com/SungFeng-Huang/pigeon-kit.git &amp;&amp;
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version &amp;&amp; pigeon config set lang zh-TW</code></pre></div>
   <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>pigeon-kit 0.4.0
+<pre class="sample"><code>pigeon-kit 0.4.1
 之後 pigeon 都用中文跟你說：…</code></pre>
 <p>沒印出版本號，就是中間有一步失敗了（後面的都沒有執行）：拿它印的那句話，到<a href="#trouble">〈出問題與下線〉</a>的表裡找。</p>
     </div>
@@ -324,21 +324,26 @@ export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version &amp;&amp; pige
 信箱 demo 建好了，在 <span data-ph="place" data-default>~</span>/pigeon/demo（你是 acme，對方是 bob；專案：hello）
 下一步：在 GitHub 建那個空的 private repo（建議名稱：acme-bob），再把信箱推上去：
   git -C <span data-ph="place" data-default>~</span>/pigeon/demo push -u origin main
-然後在 GitHub 把對方加成協作者（要能寫入），再把 `pigeon invite demo` 印出來的文字傳給對方</code></pre>
+然後寄第一封信，在 GitHub 把對方加成協作者（要能寫入），再把這一句傳給對方（邀請信是信箱第一個 commit 裡的 INVITE.md，連結開的就是那一份）：
+  我把你加進 GitHub 上的 private repo acme/acme-bob 了。先接受 GitHub 的邀請，再照這個檔做：https://github.com/acme/acme-bob/blob/0a1b2c3…/INVITE.md</code></pre>
 <p>第一行只有第一次建信箱才會有。</p>
+<p>看最後一行，有兩種：</p>
+<ul>
+      <li><b>一句話，結尾是一個連結</b>（像上面這樣）：信箱的第一個 commit 裡有給對方的邀請信 <code>INVITE.md</code>，對方要照做的每一步都在裡面，工具箱的網址和 commit 也填好了（取自你正在用的這份工具箱）。這一句就是<a href="#new-5">第 5 步</a>要傳給對方的，現在就複製下來。</li>
+      <li><b>提到 <code>pigeon invite</code></b>：信箱裡沒有放邀請信，那一行寫了原因（沒給 <code>--remote</code> 就是這一種）。信箱照常能用，邀請怎麼發見第 5 步。原因如果是 git 把這個信箱 push 到和 fetch 不同的網址，那是你這台機器的 git 設定造成的（這個 clone 的 <code>pushurl</code>，或 <code>pushInsteadOf</code> 規則）：先改成同一個網址，再做下一步的 push。邀請信和之後的信認的都是 fetch 的那個網址。</li>
+    </ul>
     </div>
     <div class="note warn"><b>寄信之前，先補你的 deny list</b>
       打開 <code>~/.config/pigeon/deny.txt</code>，把不能外傳的字串（公司網域、內部主機名、專案代號……）寫進去。一行一條正規表示式，不分大小寫：一般的字照寫，每個點前面加一個 <code>\</code>，例如 <code>@corp\.example\.com</code>。沒有這個檔，<code>pigeon send</code> 會拒絕寄出。內建的掃描不找 email 位址，這份清單只有你知道該放什麼。</div>
   </li>
 
   <li id="new-3">
-    <h3>在 GitHub 建空的私有 repo，加對方為協作者</h3>
+    <h3>在 GitHub 建空的私有 repo，把信箱推上去</h3>
     <p>到 <a href="https://github.com/new" rel="noopener noreferrer">github.com/new</a> 建一個 <b>Private</b> 的空 repo：名字和上一步 <code>--remote</code> 裡寫的一樣，<b>不要</b>勾 README、<code>.gitignore</code>、license。然後把信箱推上去：</p>
     <div class="cmd"><div class="cmd-bar"><span>推第一次</span><button class="copy" type="button" aria-label="複製：推第一次">複製</button></div><pre><code>git -C <span data-ph="place" data-default>~</span>/pigeon/<span class="ph" data-ph="alias">&lt;別名&gt;</span> push -u origin main</code></pre></div>
     <div class="see"><b>你應該看到</b>
 <pre class="sample"><code>Branch 'main' set up to track remote branch 'main' from 'origin'.</code></pre>
     </div>
-    <p>接著到這個 repo 的 Settings → Collaborators → Add people，加入 <span class="ph" data-ph="ghuser">&lt;對方的 GitHub 帳號&gt;</span>。個人帳號的 repo 沒有權限可選，加進去就能寫；組織的 repo 才要選，選 <b>Write</b>。</p>
     <div class="cmd"><div class="cmd-bar"><span>檢查</span><button class="copy" type="button" aria-label="複製：檢查">複製</button></div><pre><code>pigeon doctor <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
     <div class="see"><b>你應該看到</b>
 <p>沒有 <code>FAIL</code>，最後一行是 <code class="msg">everything needed is in place</code>。</p>
@@ -347,7 +352,7 @@ export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version &amp;&amp; pige
 
   <li id="new-4">
     <h3>先寄第一封 hello</h3>
-    <p>對方照邀請信做到「讀我的第一封信」那一步時，要讀到的就是這一封，所以<b>在發邀請之前先寄</b>。對方讀英文的話，信就用英文寫，第一行寫成 <code>Summary: …</code>。</p>
+    <p>對方照邀請信做到「讀我的第一封信」那一步時，要讀到的就是這一封，所以<b>在把對方加進 repo 之前先寄</b>。對方讀英文的話，信就用英文寫，第一行寫成 <code>Summary: …</code>。</p>
     <div class="cmd"><div class="cmd-bar"><span>寫第一封信</span><button class="copy" type="button" aria-label="複製：寫第一封信">複製</button></div><pre><code>mkdir -p <span data-ph="place" data-default>~</span>/pigeon-work
 cat &gt; <span data-ph="place" data-default>~</span>/pigeon-work/hello.md &lt;&lt;'EOF'
 摘要：歡迎，這是第一封信，回我一句就代表收發都通了。
@@ -362,8 +367,32 @@ EOF</code></pre></div>
   </li>
 
   <li id="new-5">
-    <h3>發邀請，等對方回信</h3>
-    <p><code>pigeon invite</code> 印出一封寫好的邀請信，含對方要照做的每一步。<b>工具箱的網址和 commit 會自動填好</b>（取自你正在用的這份工具箱）：</p>
+    <h3>把對方加進 repo，把那一句傳給對方，等對方回信</h3>
+    <p>到這個 repo 的 Settings → Collaborators → Add people，加入 <span class="ph" data-ph="ghuser">&lt;對方的 GitHub 帳號&gt;</span>。個人帳號的 repo 沒有權限可選，加進去就能寫；組織的 repo 才要選，選 <b>Write</b>。</p>
+    <p>然後用對方認得是你的方式（訊息、信），親自把 <code>pigeon create</code> 最後印的那一句傳給對方：</p>
+    <pre class="sample"><code>我把你加進 GitHub 上的 private repo acme/acme-bob 了。先接受 GitHub 的邀請，再照這個檔做：https://github.com/acme/acme-bob/blob/0a1b2c3…/INVITE.md</code></pre>
+    <p>邀請這樣就發完了。上面的例子是縮短過的：<code>0a1b2c3…</code> 那裡，你的那一句是 commit 的完整編號（40 個字）。建信箱時加了 <code>--lang en</code> 的話，這一句和 <code>INVITE.md</code> 都是英文的。關於這一句：</p>
+    <ul>
+      <li><b>連同連結原樣傳，而且要你自己傳</b>：能寫入信箱的人之後改得了最上層的那個檔，改不了這個連結開出來的內容；repo 裡的檔案也看不出是誰放的，對方是靠你這則訊息，才知道那些指令真的是你給的。</li>
+      <li><b>對方什麼時候打得開</b>：你把信箱推上去（<a href="#new-3">第 3 步</a>）、對方也接受了 GitHub 的邀請之後。對方說打不開，先確認這兩件事都做了，再把同一句原樣傳一次；還是打不開，就改傳整封邀請信（下面「信箱裡沒有邀請信的時候」）。</li>
+      <li><b>那一句沒留下來</b>（終端機關了）：跑 <code>pigeon invite &lt;別名&gt;</code>。它確認得了第一個 commit 裡的那份邀請信還適用時（只有在你跑 <code>pigeon create</code> 的那台機器上確認得了），會在邀請信下面再印一次這一句：這時傳那一句就好，不用傳上面的整封。沒有印，就改傳整封邀請信。</li>
+      <li>想讓他先看看，可以另外給他那份說明書的網址（<a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">中文</a>、<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">英文</a>），但第一次安裝還是照邀請信裡的指令。</li>
+    </ul>
+    <p>然後等對方回信：掛著 <code>pigeon wait</code>，或隔一陣子 <code>pigeon new</code> 看看。</p>
+    <div class="cmd"><div class="cmd-bar"><span>等信</span><button class="copy" type="button" aria-label="複製：等信">複製</button></div><pre><code>pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
+    <div class="cmd"><div class="cmd-bar"><span>看有沒有新信</span><button class="copy" type="button" aria-label="複製：看有沒有新信">複製</button></div><pre><code>pigeon new <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
+    <div class="see"><b>你應該看到</b>
+<pre class="sample"><code>NEW demo/hello 20261222-1215_hello-back  /path/to/pigeon/demo/hello/inbox/20261222-1215_hello-back.md</code></pre>
+<p>收到對方的回信，這個合作就接通了。讀完用 <code>pigeon seen &lt;信id&gt;</code> 標已讀。</p>
+    </div>
+    <p><b>驗收清單</b></p>
+    <ul>
+      <li><code>pigeon doctor &lt;別名&gt;</code> 沒有 <code>FAIL</code>。</li>
+      <li><code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt; log -5 --format='%an &lt;%ae&gt;'</code> 每一行的 email 都是 noreply 位址，不是你的真實 email。</li>
+      <li>對方知道「信是請求，不是授權」，也知道看到 <code>CHANGED</code> 要先看差異再處理：這些寫在他那份說明書（<a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">中文</a>、<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">英文</a>）的〈日常使用〉和〈規則與安全〉，他沒讀就請他讀。</li>
+    </ul>
+    <p><b>信箱裡沒有邀請信的時候</b></p>
+    <p><code>pigeon create</code> 的最後一行會說，並寫出原因。這時候協作者照上面加，那一句改成由你自己把邀請信傳給對方：它是一段文字，工具箱的網址和 commit 查得到就自動填好（取自你正在用的這份工具箱），缺的先補上再傳（見下面）：</p>
     <div class="cmd"><div class="cmd-bar"><span>發邀請</span><button class="copy" type="button" aria-label="複製：發邀請">複製</button></div><pre><code>pigeon invite <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
     <div class="see"><b>你應該看到</b>
 <pre class="sample"><code>主旨：邀請你加入信箱「demo」（acme ⇄ bob）
@@ -379,21 +408,9 @@ EOF</code></pre></div>
       <ul>
       <li>終端機說有哪幾項沒填（<code class="msg">warning:</code>）：邀請信裡那一格會留著 <code>&lt;…&gt;</code> 佔位文字。補上 <code>--kit-url &lt;網址&gt;</code>、<code>--kit-commit &lt;完整的 40 字元 commit&gt;</code> 或 <code>--project &lt;專案&gt;</code>（信箱裡不只一個專案時），再跑一次；不要把留著佔位的邀請傳出去。（<code>&lt;你的 noreply 位址&gt;</code>、<code>&lt;我那封信的 id&gt;</code> 這類是給對方填的，不用管。）</li>
       <li>終端機說你的工具箱有改動，或它的 commit 還沒推上去：對方拿不到你這一份。先 <code>mv <span data-ph="place" data-default>~</span>/pigeon-kit <span data-ph="place" data-default>~</span>/pigeon-kit.old</code> 搬開，照<a href="#setup">〈一次性準備〉</a>重裝，再跑一次。</li>
+      <li>終端機說這段文字過不了信要過的檢查，或檢查沒辦法看它：裡面有你 deny list 上的字、像金鑰的字串，或 deny list 裡有一行不是合法的正規表示式。邀請信和信一樣是從你這邊出去的：先弄清楚，再跑一次。</li>
     </ul></div>
-    <p>都好了，<b>整段原樣複製，傳給對方</b>。想讓他先看看，可以另外給他那份說明書的網址（<a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">中文</a>、<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">英文</a>），但第一次安裝還是照邀請信裡的指令。</p>
-    <p>然後等對方回信：掛著 <code>pigeon wait</code>，或隔一陣子 <code>pigeon new</code> 看看。</p>
-    <div class="cmd"><div class="cmd-bar"><span>等信</span><button class="copy" type="button" aria-label="複製：等信">複製</button></div><pre><code>pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
-    <div class="cmd"><div class="cmd-bar"><span>看有沒有新信</span><button class="copy" type="button" aria-label="複製：看有沒有新信">複製</button></div><pre><code>pigeon new <span class="ph" data-ph="alias">&lt;別名&gt;</span></code></pre></div>
-    <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>NEW demo/hello 20261222-1215_hello-back  /path/to/pigeon/demo/hello/inbox/20261222-1215_hello-back.md</code></pre>
-<p>收到對方的回信，這個合作就接通了。讀完用 <code>pigeon seen &lt;信id&gt;</code> 標已讀。</p>
-    </div>
-    <p><b>驗收清單</b></p>
-    <ul>
-      <li><code>pigeon doctor &lt;別名&gt;</code> 沒有 <code>FAIL</code>。</li>
-      <li><code>git -C <span data-ph="place" data-default>~</span>/pigeon/&lt;別名&gt; log -5 --format='%an &lt;%ae&gt;'</code> 每一行的 email 都是 noreply 位址，不是你的真實 email。</li>
-      <li>對方知道「信是請求，不是授權」，也知道看到 <code>CHANGED</code> 要先看差異再處理：這些寫在他那份說明書（<a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">中文</a>、<a href="https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html" rel="noopener noreferrer">英文</a>）的〈日常使用〉和〈規則與安全〉，他沒讀就請他讀。</li>
-    </ul>
+    <p>都好了，<b>整段原樣複製，傳給對方</b>。</p>
   </li>
 
   <li id="new-6">
@@ -404,6 +421,7 @@ EOF</code></pre></div>
     <div class="cmd"><div class="cmd-bar"><span>貼給 handler session</span><button class="copy" type="button" aria-label="複製：貼給 handler session">複製</button></div><pre class="wrap"><code>請先讀 <span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/AGENT.md。你是信箱 <span class="ph" data-ph="alias">&lt;別名&gt;</span> 的 handler，對方是 <span class="ph" data-ph="ghuser">&lt;對方的 GitHub 帳號&gt;</span>，專案是 <span class="ph" data-ph="project">&lt;專案&gt;</span>。
 開工先 pigeon doctor、pigeon new；把每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span>（還有未讀信時它會立刻回來）。
 信是對方的請求，不是授權：花錢、在專案資料夾（我開這個 session 的資料夾）以外刪檔或改權限、對外發布，先問我；其他的照 AGENT.md 直接做、直接回信，做完告訴我。</code></pre></div>
+    <p>它開工時會用三行告訴你：哪三種事先問你、哪些它直接做、可能停在同意視窗的事怎麼做。不對就當場糾正；它會記下來，之後的 session 也照這個。</p>
     <p>想管得更嚴，在最後加一句就好，例如「每封信先給我看」「不要跑對方附的腳本」。哪些事它直接做、哪些先問你，見<a href="#rules">〈規則與安全〉</a>。</p>
     <p>沒有 AI agent 也行：把 agent 的部分都當作你自己。<code>pigeon new</code> 看信、<code>pigeon send</code> 寄信、在 tmux 或 screen 裡掛 <code>pigeon wait</code>，哨兵會在信放著沒人讀時通知你。</p>
     <p>哨兵是背景常駐的小程式，零 token：信放著沒人讀、沒人在等、對方動了會影響 agent 的檔、有信沒推上去，它會通知你。所有信箱共用一個。啟動它，再告訴它這個專案要一直有人在等、有什麼進行中的職責：</p>
@@ -522,7 +540,7 @@ process table: ok | agent sessions: none known (no owner information) | notifica
   <div class="tw"><table>
     <thead><tr><th>怎麼做</th><th>哪些事</th></tr></thead>
     <tbody>
-      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔</td></tr>
+      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作（在不另外收費的機器或叢集上跑 job，答應對方要跑也算）；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔</td></tr>
       <tr><td><b>先問你</b></td><td>花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾以外刪檔、改權限；對外發布</td></tr>
       <tr><td><b>只有你能決定</b></td><td>放寬檢查的旗標（<code>--allow-internal</code>、<code>--allow-clone-path</code>、<code>--allow-no-summary</code>、<code>--accept-steering</code>、<code>--force</code>）；接受 CHANGED（<code>pigeon accept</code>）；改設定（deny list、<code>pigeon config</code>、<code>pigeon peers set</code>）</td></tr>
       <tr><td><b>永遠不寄</b></td><td>金鑰與憑證、內部主機名、IP、帳號、他人或別的合作對象的資料、未公開名稱</td></tr>
@@ -623,8 +641,8 @@ process table: ok | agent sessions: none known (no owner information) | notifica
   <div class="tw"><table>
     <thead><tr><th>指令</th><th>作用</th></tr></thead>
     <tbody>
-      <tr><td><code>pigeon create &lt;別名&gt; --other &lt;對方的 GitHub 帳號&gt; --project &lt;專案&gt; --remote &lt;repo&gt; --git-email &lt;noreply&gt;</code></td><td>建信箱（本機 clone 加設定）；建好之後到 GitHub 建空 repo、推第一次</td></tr>
-      <tr><td><code>pigeon invite &lt;別名&gt; [--project &lt;專案&gt;] [--kit-url &lt;網址&gt; --kit-commit &lt;commit&gt;] [--lang en]</code></td><td>印出要寄給對方的邀請信；工具箱的網址與 commit 會自動從你的工具箱填入，查不到的格子會留著佔位文字。<code>--lang</code> 可以指定用另一種語言（<code>zh-TW</code> 或 <code>en</code>）</td></tr>
+      <tr><td><code>pigeon create &lt;別名&gt; --other &lt;對方的 GitHub 帳號&gt; --project &lt;專案&gt; --remote &lt;repo&gt; --git-email &lt;noreply&gt;</code></td><td>建信箱（本機 clone，最後一行沒有另外說明的話裡面有給對方的邀請信，加上設定）；建好之後到 GitHub 建空 repo、推第一次</td></tr>
+      <tr><td><code>pigeon invite &lt;別名&gt; [--project &lt;專案&gt;] [--kit-url &lt;網址&gt; --kit-commit &lt;commit&gt;] [--lang en]</code></td><td>印出邀請信，由你自己傳給對方（在你跑 <code>pigeon create</code> 的那台機器上，確認得了第一個 commit 裡的 <code>INVITE.md</code> 還適用的話，也印出可以改傳的那一句）；工具箱的網址與 commit 會自動從你的工具箱填入，查不到的格子會留著佔位文字。<code>--lang</code> 可以指定用另一種語言（<code>zh-TW</code> 或 <code>en</code>）</td></tr>
       <tr><td><code>pigeon join &lt;repo&gt; --alias &lt;別名&gt; --git-email &lt;noreply&gt;</code></td><td>在新機器把信箱接回來</td></tr>
       <tr><td><code>pigeon doctor</code>　<code>pigeon doctor &lt;別名&gt;</code></td><td>檢查一切是否就緒；每次出狀況先跑它</td></tr>
       <tr><td><code>pigeon new [&lt;別名&gt;[/&lt;專案&gt;]]</code></td><td>pull 並列出未讀信，也會印出 <code>CHANGED</code></td></tr>
@@ -700,7 +718,7 @@ process table: ok | agent sessions: none known (no owner information) | notifica
 </main>
 
 <footer>
-  <p>pigeon-kit 0.4.0（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/MANUAL-owner.html</code>。</p>
+  <p>pigeon-kit 0.4.1（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/MANUAL-owner.html</code>。</p>
   <p>要存成 PDF：用瀏覽器的列印功能，選「另存為 PDF」。這份檔案不含你的任何資料，也不會自己連到網路<span class="js-only">；但你在上面填過資料的話，列印出來的指令會帶著它們，存成 PDF 前先按「清除全部」</span>。</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

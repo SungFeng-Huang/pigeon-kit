@@ -31,7 +31,7 @@ from .config import (ALIAS_RE, Config, ID_RE, LANGS, PROJECT_RE, Peer, UNNAMED_L
                      pigeon_home, project_name_problem)
 from .config import state_path_problem as clones_state_problem
 from .gitops import Repo, by_its_server, parse_host, rewritten
-from .guard import human_size, pdf_readers
+from .guard import human_size, load_deny, pdf_readers, scan_bytes
 from .letters import odd_letter_files, parse_tree, steering_files, unusable_folders
 from .mail import (accept_baseline, fetch_problem_note, github_account, identity_problem, is_seen, letter_file, mark_seen,
                    noreply_problem, push_address_problem, push_pending, repo_of, require_clone, review_diff, scan_files,
@@ -45,6 +45,9 @@ from .util import (PigeonError, SHORT_NAME_RE, SSH_SCHEMES, address_key, append_
 
 KIT_DIR = Path(__file__).resolve().parent.parent
 BOOT_STEERING = ('README.md', 'PROTOCOL.md', 'mailbox.json')   # what a freshly created mailbox contains
+INVITE_NAME = 'INVITE.md'               # the invitation, when the mailbox itself carries it: `create` puts it there
+INVITED_NAME = 'invitation'             # in the state of a mailbox: the commit that carries INVITE.md (made here),
+                                        # and the project that this invitation names
 
 
 def out(msg: str = '') -> None:
@@ -649,8 +652,10 @@ def nonstandard_boot_files(repo: Repo, paths: List[str], manifest: Any, ref: Opt
     return odd
 
 
-def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[str], offset: str) -> None:
-    """The new mailbox itself: its files, one commit, and the settings that know it."""
+def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[str],
+                 offset: str) -> Tuple[Optional['InMailbox'], 'NoInvitation']:
+    """The new mailbox itself: its files, one commit, and the settings that know it. Returns where its invitation is
+    (None: it carries none) and why it carries none."""
     clone = peer.clone
     r = subprocess.run(['git', '-C', str(clone), 'init', '-q', '-b', a.branch or 'main'], capture_output=True, text=True)
     if r.returncode != 0:
@@ -676,8 +681,21 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
     problem = noreply_problem(peer, repo, rerun='pigeon create')
     if problem:
         raise PigeonError('blocked: ' + problem, code=4)
+    letter, name, no_invitation = invitation_for_the_mailbox(cfg, peer, repo, lang, projects) if a.remote else \
+        (None, '', NoInvitation('no_invite_remote', []))
+    if letter is not None:
+        (clone / INVITE_NAME).write_text(letter, encoding='utf-8')
     repo.run('add', '-A')
     repo.run('commit', '-q', '-m', 'create mailbox %s' % a.alias)
+    where = None
+    if letter is not None:
+        # what was checked is the text; what the other side reads is what git put into the commit
+        if first_commit_carries(repo, letter):
+            where = InMailbox(name, repo.rev('HEAD') or '')
+        else:
+            without_invitation(repo, clone)
+            no_invitation = NoInvitation('no_invite_git', [])
+    only_what_was_written(repo, projects, carries=where is not None)
     cfg.add_peer(peer, replace=a.force)
     cfg.lang = cfg.language                                 # (`--lang` is for this mailbox: it does not choose what I read)
     ensure_deny(cfg)
@@ -691,6 +709,14 @@ def make_mailbox(cfg: Config, a: argparse.Namespace, peer: Peer, projects: List[
         '%s %s\n' % (repo.blob_sha256(p, 'HEAD'), p) for p in steering_files(paths)))
     write_text_atomic(base_dir / 'reviewed.commit', (repo.rev('HEAD') or '') + '\n')
     cfg.save()
+    try:                                                    # (after the settings: a mailbox that was not made leaves no note)
+        if where is not None:                               # so that `invite` can say the sentence again
+            write_text_atomic(peer.state_dir / INVITED_NAME, '%s %s\n' % (where.commit, projects[0]))
+        else:                                               # (a mailbox of this name that was here before)
+            (peer.state_dir / INVITED_NAME).unlink()
+    except OSError:                                         # no note: `invite` prints the text and no sentence
+        pass
+    return where, no_invitation
 
 
 def cmd_create(a: argparse.Namespace) -> int:
@@ -740,12 +766,17 @@ def cmd_create(a: argparse.Namespace) -> int:
     if why:
         raise PigeonError("refusing to keep pigeon's own state there: " + why)
     with filling(clone):
-        make_mailbox(cfg, a, peer, projects, offset)
+        where, no_invitation = make_mailbox(cfg, a, peer, projects, offset)
     lang = cfg.language
     out(text(lang, 'created', alias=a.alias, clone=clone, me=a.me, other=a.other, projects=', '.join(projects)))
     out(text(lang, 'create_next' if a.remote else 'create_next_no_remote', clone=for_shell(clone), branch=peer.branch,
              suggested=('%s-%s' % (a.me, a.other)).lower()))      # named after the two sides, owner first
-    out(text(lang, 'create_then', alias=a.alias))
+    if where is None:
+        out(text(lang, 'create_then_print', alias=a.alias, why=text(lang, no_invitation.why)))
+        for note in no_invitation.warnings:
+            warn('warning: ' + note)
+    else:                                # (what the other side is told is in the language of the mailbox: they read it)
+        out(text(lang, 'create_then', sentence=sentence_for(a.lang or lang, where)))
     return 0
 
 
@@ -826,10 +857,187 @@ def address_notes(what: str, given: str, used: str, url: str) -> List[str]:
     return notes
 
 
-def cmd_invite(a: argparse.Namespace) -> int:
-    cfg = cfg_of(a)
-    peer = cfg.peer(a.alias)
-    repo = repo_of(peer)
+class Invitation(NamedTuple):
+    text: str                       # the invitation; what is not known is a <placeholder> in it
+    left: List[str]                 # what the text still asks the sender to fill in
+    notes: List[str]                # what is worth a second look before it goes to the other side
+    lang: str                       # the language it is in
+
+
+class NoInvitation(NamedTuple):
+    why: str                        # why a new mailbox carries no invitation: the name of a text ('': it carries one)
+    warnings: List[str]             # what `invite` would say about it, to be said by `create`
+
+
+class InMailbox(NamedTuple):
+    repo: str                       # the repository as GitHub names it: owner/name
+    commit: str                     # the first commit of the mailbox, the one that carries INVITE.md
+
+
+class Seen(NamedTuple):
+    address: Tuple[str, str, str]   # the address of the mailbox as `mailbox_address` found it
+    kit: Optional['KitCheckout']    # this copy of the kit as `kit_checkout` found it
+
+
+GITHUB_SSH_RE = re.compile(r'\Agit@github\.com:([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})\Z')
+
+
+def github_name(url: str) -> Optional[str]:
+    """`owner/name` when `url` is the SSH address of a repository on GitHub, written the plain way
+    (git@github.com:owner/name.git); None for every other address. It is the one kind of address that the invitation
+    explains step by step, that reads the same to git and to a person (no `%`), and whose files have a page of their own."""
+    m = GITHUB_SSH_RE.match(url)
+    if not m:
+        return None
+    name = m.group(2)[:-4] if m.group(2).endswith('.git') else m.group(2)
+    return None if name in ('', '.', '..') else '%s/%s' % (m.group(1), name)
+
+
+# a name as servers on the internet have one: labels of letters, digits and hyphens, the last one starting with a letter
+# (so no address in numbers, however it is spelled: 127.0.0.1, 0x7f.0.0.1, 127.1)
+HOST_NAME_RE = re.compile(r'\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z')
+LOCAL_ENDINGS = ('localhost', 'local', 'localdomain', 'internal', 'lan', 'home', 'corp')
+
+
+def plain_address(url: str) -> bool:
+    """Whether a stranger's git reads this address the way it is written, and it leads to a server that has a name of its
+    own: no `%` (git would read another character there than the checks did), no address in numbers in any spelling,
+    no name without a dot (`localhost`, a name from ~/.ssh/config), none that ends the way the names of somebody's own
+    network do."""
+    host = parse_host(url) or ''                            # (without the one dot that names the root; a second one stays)
+    return (works_elsewhere(url) and '%' not in url and '[' not in url and bool(HOST_NAME_RE.match(host))
+            and host.rsplit('.', 1)[-1].lower() not in LOCAL_ENDINGS)
+
+
+def sentence_for(lang: str, where: InMailbox) -> str:
+    """What the one who invites passes on. The link names the commit, so what it shows is the file as `create` wrote it:
+    whoever can write to the mailbox can change the file later, and cannot change that."""
+    return text(lang, 'tell_them', repo=where.repo,
+                link='https://github.com/%s/blob/%s/%s' % (where.repo, where.commit, INVITE_NAME))
+
+
+def first_commit_carries(repo: Repo, letter: str) -> bool:
+    """Whether the commit holds the invitation exactly as it was checked: an ordinary file with these bytes. git decides
+    what goes into a commit (an ignore rule of this machine, a filter, a hook), and the commit is what the other side reads."""
+    listed = repo.run('ls-tree', 'HEAD', '--', INVITE_NAME, check=False)
+    if listed.returncode != 0 or not listed.stdout.startswith('100644 blob '):
+        return False
+    try:
+        return repo.show(INVITE_NAME, 'HEAD') == letter.encode('utf-8')
+    except PigeonError:
+        return False
+
+
+def without_invitation(repo: Repo, clone: Path) -> None:
+    """The first commit once more, without INVITE.md."""
+    try:
+        (clone / INVITE_NAME).unlink()
+    except FileNotFoundError:
+        pass
+    repo.run('rm', '-q', '--cached', '--ignore-unmatch', '--', INVITE_NAME)
+    repo.run('commit', '-q', '--amend', '--no-edit')
+
+
+def only_what_was_written(repo: Repo, projects: List[str], carries: bool) -> None:
+    """Refuses a new mailbox whose history is not what `create` made: one commit, on the branch that the first push sends
+    and that HEAD is at; and at its top level something called INVITE.md only when it is the invitation that was checked
+    (`carries`: a file) or a project of that name (a folder). The first push sends this history to the other side as it
+    is and nobody looks at it first; a hook of this machine can add a commit or a file to it, or move the branch."""
+    branch = 'refs/heads/' + repo.branch
+    tip = repo.rev(branch + '^{commit}')
+    count = repo.run('rev-list', '--count', branch, check=False).stdout.strip()
+    listed = repo.run('ls-tree', '-z', branch, check=False, names=True)        # the top level: `<mode> <kind> <id>\t<name>`
+    stray = []
+    for entry in listed.stdout.split('\0'):
+        about, _, name = entry.partition('\t')
+        if name.lower() != INVITE_NAME.lower():
+            continue
+        kind = about.split(' ')[1:2]
+        if not (kind == ['tree'] and name in projects) and not (kind == ['blob'] and carries and name == INVITE_NAME):
+            stray.append(name)
+    if tip is None or tip != repo.rev('HEAD^{commit}') or listed.returncode != 0 or count != '1' or stray:
+        raise PigeonError('git on this machine %s by itself (a hook), so `pigeon create` cannot make a first commit that '
+                          'holds only what it checked. Look at the hooks that git runs here (`git config --show-origin '
+                          '--get-all core.hooksPath`), then run the command again.'
+                          % ('puts a file called %s into the commits of this mailbox' % stray[0] if stray else
+                             'adds commits to this mailbox'))
+
+
+def linkable_on_github(repo: Repo, address: Tuple[str, str, str]) -> Optional[str]:
+    """`owner/name` when this mailbox is one repository on GitHub that can be linked to: its address is the plain SSH
+    one, and a push goes where a fetch comes from (a `pushurl` or a `pushInsteadOf` rule of this machine would send the
+    first commit somewhere else than the link says)."""
+    name = github_name(address[2])
+    return name if name is not None and repo.push_urls() == [address[1]] else None
+
+
+def invited_in_mailbox(peer: Peer, repo: Repo, address: Tuple[str, str, str]) -> Optional[Tuple[InMailbox, str]]:
+    """Where the invitation of this mailbox is and which project it names, when `create` put it there on this machine
+    and it can still be linked to: the commit is the one that `create` wrote down (never one that came from the remote),
+    it is still the start of the history here, the project it names is still there, and the mailbox is still that one
+    repository on GitHub."""
+    try:
+        commit, _, project = (peer.state_dir / INVITED_NAME).read_text(encoding='utf-8').strip().partition(' ')
+    except (OSError, ValueError):
+        return None
+    if not re.match(r'\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z', commit) or not PROJECT_RE.match(project):
+        return None
+    name = linkable_on_github(repo, address)
+    roots = repo.run('rev-list', '--max-parents=0', 'HEAD', check=False).stdout.split()
+    if name is None or commit not in roots or not repo.exists_in(INVITE_NAME, commit):
+        return None
+    if project not in parse_tree(repo.ls_tree('HEAD')):        # (the invitation tells the other side to answer there)
+        return None
+    return InMailbox(name, commit), project
+
+
+def invitation_for_the_mailbox(cfg: Config, peer: Peer, repo: Repo, lang: str,
+                               projects: List[str]) -> Tuple[Optional[str], str, NoInvitation]:
+    """The invitation as a new mailbox carries it (INVITE.md) with the name of the repository on GitHub, or why this
+    mailbox will not carry one. The other side reads that file as it is, and nobody looks at it first: it is written only
+    when nothing is left to fill in, when nothing about it deserves a second look, when both addresses in it are of the
+    plain kind (the mailbox over SSH on GitHub, which is what the invitation explains and where the file can be linked
+    to; the kit on a server with a name of its own), when the kit's commit is known to be on a branch of its `origin`, and
+    when the text passes what a letter passes before it leaves (the secret formats, the deny lists). Otherwise, and
+    whenever one of these cannot be found out, the invitation stays what it was: a text that `pigeon invite` prints for
+    the sender."""
+    def no(why: str, *said: str) -> Tuple[Optional[str], str, NoInvitation]:
+        return None, '', NoInvitation(why, list(said))
+
+    if any(p.lower() == INVITE_NAME.lower() for p in projects):     # (the folder of a project: no file of that name beside it)
+        return no('no_invite_name')
+    try:
+        ck = kit_checkout()
+        if ck is None:                                          # a copied folder: no address and no commit to name
+            return no('no_invite_kit')
+        seen = Seen(mailbox_address(repo, peer), ck)            # (what is checked below is what the text is made of)
+        made = invitation(cfg, peer, repo, lang, project=projects[0], seen=seen)
+        said = ['the invitation would still have <placeholders> for: %s (`pigeon invite` takes these options)'
+                % '; '.join(made.left)] if made.left else []
+        said += made.notes
+        if said:
+            return no('no_invite_warn', *said)
+        name = github_name(seen.address[2])
+        if name is None:
+            return no('no_invite_address')
+        if repo.push_urls() != [seen.address[1]]:               # (the link would name a repository that the push does not reach)
+            return no('no_invite_elsewhere')
+        if not plain_address(address_for_others(ck.given, ck.used)):
+            return no('no_invite_kit_address')
+        if ck.pushed is not True:                               # (not known is not yes)
+            return no('no_invite_pushed')
+        ensure_deny(cfg)
+        said = ['the outbound checks refuse the invitation: ' + one_line(f.msg) for f in
+                scan_bytes(INVITE_NAME, made.text.encode('utf-8'), load_deny(cfg.deny_paths(peer))) if f.kind != 'note']
+    except (PigeonError, OSError, ValueError) as e:             # what could not be checked is not put there unseen
+        # (ValueError: a template that is not UTF-8)
+        return no('no_invite_warn', one_line(e))
+    return no('no_invite_warn', *said) if said else (made.text, name, NoInvitation('', []))
+
+
+def mailbox_address(repo: Repo, peer: Peer) -> Tuple[str, str, str]:
+    """The address of this mailbox three times: as it was given to git, as git uses it here, and as it goes into an
+    invitation (`address_for_others`). Refuses the one that cannot go there."""
     given, used = repo.given_url(), repo.remote_url()
     remote = address_for_others(given, used, ssh_first=True)
     if remote and url_may_hold_secret(remote):
@@ -843,27 +1051,60 @@ def cmd_invite(a: argparse.Namespace) -> int:
                repo_url_problem(remote) if remote else None)
     if problem:
         raise PigeonError('the address of this mailbox\'s remote cannot go into an invitation: %s' % problem)
-    if a.project and not PROJECT_RE.match(a.project):
-        raise PigeonError('bad --project %r (English letters, digits, . _ - only)' % a.project, code=2)
-    problem = kit_url_problem(a.kit_url) if a.kit_url else None
-    if problem:
-        raise PigeonError('bad --kit-url: ' + problem, code=2)
-    if a.kit_commit and not re.match(r'^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})\Z', a.kit_commit):
-        raise PigeonError('--kit-commit must be the full hash of a commit (40 hexadecimal digits: `git -C <the kit> '
-                          'rev-parse HEAD`); a shortened hash is not accepted', code=2)
-    made_in = mailbox_lang(manifest_of(peer.clone))
-    lang = a.lang or made_in or cfg.language
+    return given, used, remote
+
+
+def beside_the_invitation(cfg: Config, peer: Peer, repo: Repo, letter: str, made_in: Optional[str],
+                          as_it_is: bool, seen: Seen) -> List[str]:
+    """What `invite` says below the text, to the sender: what the checks of a letter have against it, and the sentence to
+    send instead when the first commit of the mailbox carries this very invitation (`as_it_is`: no option asked for
+    another one; then a mailbox with several projects is compared with the project that `create` named) and that text
+    passes the same checks today. The text is printed by then, so nothing here fails the command, whatever goes wrong."""
+    said: List[str] = []
+    deny = None
+    checked = False
+    try:
+        deny = load_deny(cfg.deny_paths(peer))
+        said += ['warning: the outbound checks of a letter would refuse this text: ' + one_line(f.msg) for f in
+                 scan_bytes(INVITE_NAME, letter.encode('utf-8'), deny) if f.kind != 'note']
+        checked = True
+    except Exception as e:                                      # noqa: BLE001 (see the last sentence above)
+        said.append('warning: the outbound checks could not look at this text: ' + one_line(e))
+    try:
+        found = invited_in_mailbox(peer, repo, seen.address) if checked else None
+        if found is not None:
+            where, project = found
+            carried = repo.show(INVITE_NAME, where.commit)
+            same = carried == letter.encode('utf-8') or (as_it_is and carried == invitation(
+                cfg, peer, repo, made_in, project=project, seen=seen).text.encode('utf-8'))
+            if same and not any(f.kind != 'note' for f in scan_bytes(INVITE_NAME, carried, deny)):
+                said.append(text(cfg.language, 'invite_sentence', project=project,
+                                 sentence=sentence_for(made_in or cfg.language, where)))
+            elif as_it_is and not same:
+                said.append(text(cfg.language, 'invite_not_the_same'))
+    except Exception:                                           # noqa: BLE001
+        pass
+    return said
+
+
+def invitation(cfg: Config, peer: Peer, repo: Repo, made_in: Optional[str], lang: Optional[str] = None,
+               kit_url: Optional[str] = None, kit_commit: Optional[str] = None, project: Optional[str] = None,
+               seen: Optional[Seen] = None) -> Invitation:
+    """The invitation to this mailbox, with what is known filled in. `made_in`: the language of the mailbox; `lang`,
+    `kit_url`, `kit_commit` and `project` are what the sender asked for (checked by the caller); `seen`: the address of
+    the mailbox and this copy of the kit as the caller looked at them, so that what it checks is what the text says."""
+    given, used, remote = seen.address if seen is not None else mailbox_address(repo, peer)
+    lang = lang or made_in or cfg.language
     left: List[str] = []                                  # what the text still asks the sender to fill in
     notes = address_notes('the address of the mailbox', given, used, remote)        # what is worth a second look first
-    kit_url, kit_commit = a.kit_url, (a.kit_commit.lower() if a.kit_commit else None)
-    project = a.project
+    named_commit, kit_commit = kit_commit, (kit_commit.lower() if kit_commit else None)
     if project is None:                                   # the only one there is; with several the sender has to say
         try:
             projects = sorted(parse_tree(repo.ls_tree('HEAD')))
         except PigeonError:
             projects = []
         project = projects[0] if len(projects) == 1 else None
-    ck = kit_checkout()                                   # this copy of the kit, when it is a clone of its own
+    ck = seen.kit if seen is not None else kit_checkout()     # this copy of the kit, when it is a clone of its own
     if ck is not None:
         ck_url = address_for_others(ck.given, ck.used)
         if kit_url is None and ck_url:
@@ -873,8 +1114,8 @@ def cmd_invite(a: argparse.Namespace) -> int:
             else:
                 notes.append('this copy of the kit was cloned from %s, which cannot go into the invitation as it is (a '
                              'local path, one with credentials in it, or one with characters that do not belong in an '
-                             'address): pass --kit-url' % shown(redact_url(ck_url), 80))
-        if a.kit_commit is None:
+                             'address): pass --kit-url to `pigeon invite`' % shown(redact_url(ck_url), 80))
+        if named_commit is None:
             kit_commit = ck.commit
             if ck.changes:
                 notes.append('this copy of the kit differs from its commit (`pigeon verify` lists how): the other side '
@@ -904,6 +1145,25 @@ def cmd_invite(a: argparse.Namespace) -> int:
         kit_commit=filled(kit_commit, '<the kit commit: pass --kit-commit, or run pigeon from a clone of the kit>',
                           'the kit commit (--kit-commit)'),
         project=filled(project, '<the first project: pass --project>', 'the first project (--project)'))
+    return Invitation(letter, left, notes, lang)
+
+
+def cmd_invite(a: argparse.Namespace) -> int:
+    cfg = cfg_of(a)
+    peer = cfg.peer(a.alias)
+    repo = repo_of(peer)
+    address = mailbox_address(repo, peer)   # (what is wrong with the mailbox is said before what is wrong with an option)
+    if a.project and not PROJECT_RE.match(a.project):
+        raise PigeonError('bad --project %r (English letters, digits, . _ - only)' % a.project, code=2)
+    problem = kit_url_problem(a.kit_url) if a.kit_url else None
+    if problem:
+        raise PigeonError('bad --kit-url: ' + problem, code=2)
+    if a.kit_commit and not re.match(r'^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})\Z', a.kit_commit):
+        raise PigeonError('--kit-commit must be the full hash of a commit (40 hexadecimal digits: `git -C <the kit> '
+                          'rev-parse HEAD`); a shortened hash is not accepted', code=2)
+    made_in = mailbox_lang(manifest_of(peer.clone))
+    seen = Seen(address, kit_checkout())                    # (one look at each, for the text and for what is said below it)
+    letter, left, notes, lang = invitation(cfg, peer, repo, made_in, a.lang, a.kit_url, a.kit_commit, a.project, seen=seen)
     out(letter)
     if left:
         warn('warning: this invitation still has <placeholders> for: %s. Fill them in (or run the command again with the '
@@ -915,8 +1175,11 @@ def cmd_invite(a: argparse.Namespace) -> int:
     if not a.lang and lang != mine:
         warn(text(mine, 'invite_lang', its=text(mine, 'name_' + lang), own=text(mine, 'name_' + mine), alias=peer.alias,
                   code=mine))
-    if not repo.remote_url():
+    if not address[1]:
         warn('(the repository has no remote yet)')
+    for line in beside_the_invitation(cfg, peer, repo, letter, made_in,
+                                      as_it_is=not (a.lang or a.kit_url or a.kit_commit or a.project), seen=seen):
+        warn(line)
     return 0
 
 

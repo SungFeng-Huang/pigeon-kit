@@ -2,16 +2,16 @@
 
 **English** | [繁體中文](zh-TW/PLAYBOOK.md)
 
-The same steps for every new collaborator, about 20 minutes (not counting the time until they answer). On their side they only have to do [ONBOARDING.md](ONBOARDING.md).
+The same steps for every new collaborator, about 20 minutes (not counting the time until they answer). On their side they only have to follow their invitation; [ONBOARDING.md](ONBOARDING.md) has every step in detail.
 There is a [web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL-owner.html) of this too, for your own use, with buttons that copy the commands and fields for your own details. The one for your collaborator is [another page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html) (see section 5).
 
 | # | What | Who | Where |
 |---|---|---|---|
 | 1 | Prepare, once: install the kit, complete the deny list, set up notifications | you | sections 1 and 7 |
 | 2 | Decide the names, the projects, and how far your agent may go by itself | you | section 2 |
-| 3 | Create the mailbox (on your machine, an empty repository on GitHub, the invitation to it) | you | section 3 |
+| 3 | Create the mailbox (on your machine, as a rule with their invitation in it, and an empty repository on GitHub) | you | section 3 |
 | 4 | Send a first letter, `hello` | you | section 4 |
-| 5 | Send them the invitation (the address and the version of the kit are in it), and wait for their answer | both | section 5 |
+| 5 | Add them to the repository, send them the sentence with the link to their invitation (the address and the version of the kit are in it), and wait for their answer | both | section 5 |
 | 6 | Put a handler session in charge, turn on the sentinel | you | section 6 |
 | 7 | From day to day: act only when something happens | you / your agent | section 9 |
 | 8 | Working with several people at once: keeping them apart | you | **section 10** |
@@ -55,7 +55,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
    | How | What |
    |---|---|
-   | **does it, sends it, and tells you afterwards** | answering: progress, confirmations, answers to questions, arrangements, attachments too; work that costs nothing; running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup |
+   | **does it, sends it, and tells you afterwards** | answering: progress, confirmations, answers to questions, arrangements, attachments too; work that costs nothing (a job on a machine or a cluster that is not charged by use, and agreeing to run one); running a script the other side attached (it reads all of it first); changing permissions inside the project folder, and deleting files there that have a backup |
    | **asks you first** | spending money (a paid API, a command that calls a model and uses up tokens, machines charged by use); deleting files or changing permissions outside the project folder (the folder you open the session in); sharing anything beyond the two sides |
    | **never sends** | keys and credentials, internal host names, IP addresses and account names, data of others or of another collaborator, names that are not public |
 
@@ -77,20 +77,24 @@ pigeon create <alias> --other <their GitHub account> --project <first project> \
 - `--lang zh-TW`: the other side reads Chinese, so the `README.md` and the `PROTOCOL.md` in the mailbox, and the invitation, are in Chinese. Without it they are in your own language: English, or the one you chose with `pigeon config set lang`.
 - `--id-offset`: the UTC offset for the ids and times of letters, **shared by both sides** (it is written in `mailbox.json`). The default is that of this machine. You may well be in different time zones; you only agree on one.
 - It makes a local git repository in `~/pigeon/<alias>/` (with `mailbox.json`, `README.md`, `PROTOCOL.md` and a folder for each project) and records the baseline of "files a person has seen".
+- **Look at the last line it prints.** It is one of two:
+  - **A sentence that ends with a link**: the first commit of the mailbox carries `INVITE.md` (their invitation, with the address and the commit of the kit you are using). This sentence is what you send them in section 5: copy it now.
+  - **A line that names `pigeon invite`**: the mailbox carries no `INVITE.md`, and the line says why (without `--remote` it is always this one). The mailbox works as usual; the invitation goes out as "When the mailbox carries no invitation" in section 5 says, and the file is not added to the mailbox later.
+  - Only when that reason is that git pushes this mailbox to another address than it fetches from, there is one more thing to do: a git setting on your machine does that. Before you push below, make the two the same, as the row `fetches from … but pushes to …` in section 2 of [TROUBLESHOOTING.md](TROUBLESHOOTING.md) says (keep the address it fetches from: the invitation, and every letter after it, go by that one).
+- If `pigeon create` stops instead, saying that git on this machine puts a file or commits into the mailbox by itself, a hook did that and no mailbox was made: do what the message says, then run the command again.
 
 Then, on the GitHub website:
 
-1. New repository → the same name as in `--remote` → **Private** → do **not** tick README, .gitignore or license (it has to be empty).
-2. Back in the terminal, push for the first time:
+1. New repository → the same name as in `--remote` (you gave none: the name that `pigeon create` suggested) → **Private** → do **not** tick README, .gitignore or license (it has to be empty).
+2. Back in the terminal, push for the first time (without `--remote`, first tell git where the repository is, with `git -C ~/pigeon/<alias> remote add origin git@github.com:<your account>/<repo name>.git`; `pigeon create` printed both lines):
 
    ```bash
    git -C ~/pigeon/<alias> push -u origin main
    ```
-3. Repo → Settings → Collaborators → Add people → enter their GitHub account (you can also invite them by e-mail, when that is all you have). In a repository of a personal account there is no permission to choose: whoever is added can write. Only in an organization do you have to choose: take **Write**.
 
 ## 4. Send a first letter, hello
 
-Send it before the invitation: when they get to the step "read my first letter", this is the one they read. If they read Chinese, write it in Chinese; a first line `Summary: …` is right in every language.
+Send it before you add them to the repository: when they get to the step "read my first letter" of their invitation, this is the one they read. If they read Chinese, write it in Chinese; a first line `Summary: …` is right in every language.
 
 ```bash
 mkdir -p ~/pigeon-work
@@ -103,24 +107,21 @@ pigeon send <alias>/<project> hello - ~/pigeon-work/hello.md
 
 `~/pigeon-work` is a working folder of your own: drafts and attachments go there, not into the mailbox clone (`~/pigeon/<alias>`).
 
-## 5. Send the invitation, and wait for their answer
+## 5. Add them, send them the sentence, and wait for their answer
 
-```bash
-pigeon invite <alias>
-```
+1. On the GitHub website: Repo → Settings → Collaborators → Add people → enter their GitHub account (you can also invite them by e-mail, when that is all you have). In a repository of a personal account there is no permission to choose: whoever is added can write. Only in an organization do you have to choose: take **Write**.
+2. Send them **yourself**, in a way they know is you (a message, a mail), the sentence that `pigeon create` printed last, **as it is** (when its last line named `pigeon invite` instead: go to "When the mailbox carries no invitation" below). It is in the language of the mailbox, and it ends with a link to `INVITE.md` in the first commit of your mailbox, which has every step for them. The sample is shortened: where it has `0a1b2c3…`, yours has the full hash of the commit (40 characters).
 
-What it prints is the invitation to send them. **The address and the commit of the kit are filled in by themselves** (taken from the kit you are using; or name them with `--kit-url` and `--kit-commit`, the commit with all its 40 characters). Before you send it:
+   ```
+   I have added you to the private repository acme/acme-bob on GitHub. Accept GitHub's invitation, then follow this file: https://github.com/acme/acme-bob/blob/0a1b2c3…/INVITE.md
+   ```
 
-- When the terminal shows a `warning:`, deal with it first:
-  - Something could not be filled in: there is a `<…>` in its place in the invitation. Give the missing `--kit-url`, `--kit-commit` or `--project` (when the mailbox has more than one project) and run it again; do not send an invitation with a gap in it.
-  - Your copy of the kit was changed, or its commit has not been pushed yet: they could not get the version you have. Move `~/pigeon-kit` away, install it again as in section 1, and run it again.
-  - The host name has no dot in it (like `git@gitserver:…`): most likely only your machine or your network knows it. If it does not work for them, use the full host name before you send it.
-  - A git rule on your machine (`insteadOf`) turns the address into another one: the invitation has the one git really uses. If they should use the other one, change that first.
-- The repository of the kit is public, so they can simply `clone` it. When you use a copy of your own (`--kit-url`): tell them beforehand that the address in the invitation differs from the one in the manual, and make sure that they can read it (public, or in an organization where they have **Read** only). **Do not add them as a collaborator to a private repository of a personal account**: there are no read-only collaborators there; they would have write access, and could change the kit that everybody gets with the next update.
+That is the whole invitation. About that sentence:
 
-When all is well, copy the whole text as it is and send it to them. Do not turn it into "just follow the manual": **the manual is not the root of trust**, and the first installation follows the commands in the invitation. If they would like to have a look first, give them the manual on the web, in [English](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html) or in [Chinese](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html) (it has nothing of this invitation in it).
-
-**Updating the kit later**: bring your own copy to the latest version with `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main`, then `pigeon verify`, which prints the commit it is at. Then write to **every one of your collaborators** and ask them to update too (a fix is complete only when both sides have it); put that commit into the letter, and what they have to run: `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<the new commit>^0"`, then `pigeon verify`. On a machine with a sentinel, run `pigeon sentinel stop` and `pigeon sentinel ensure` after the update (what is running is still the old version).
+- **Why as it is, and from you**: whoever can write to the mailbox can change the file at its top level later, but not what this link shows; and a file in a repository does not say who put it there, so your message is what tells them that these commands are yours. Do not turn it into "just follow the manual" or "look for INVITE.md in the repository": **the manual is not the root of trust**, and the first installation follows the commands in the invitation.
+- **When they can open the link**: once you have pushed the mailbox (section 3) and they have accepted GitHub's invitation. If they say that it does not open, make sure of these two first and send the same sentence again as it is; if it still does not open, send them the whole invitation ("When the mailbox carries no invitation" below). What they can check on their side is in section 1 of [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+- **You no longer have the sentence** (the terminal is gone): run `pigeon invite <alias>`. It prints the sentence again below the text when it can confirm that the invitation in the first commit still holds (it can only on the machine where you ran `pigeon create`): then send that sentence, not the text above it. When it does not print it, send them the whole invitation.
+- If they would like to have a look first, give them the manual on the web, in [English](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html) or in [Chinese](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html) (it has nothing of this invitation in it).
 
 Then wait for their answer (in the background; it costs no tokens):
 
@@ -135,6 +136,26 @@ The mailbox is open for work when all of this is true:
 - [ ] the commits of both sides carry noreply addresses (look at the authors on the GitHub website)
 - [ ] they know what to do about `CHANGED`, and that a letter is a request, not an authorization (paste them the rules at the end of ONBOARDING)
 
+**When the mailbox carries no invitation** (the last line of `pigeon create` named `pigeon invite`, with the reason): add them as in point 1; instead of point 2, send them **the whole invitation** yourself. Everything else is the same. This prints it:
+
+```bash
+pigeon invite <alias>
+```
+
+**The address and the commit of the kit are filled in by themselves** (taken from the kit you are using; or name them with `--kit-url` and `--kit-commit`, the commit with all its 40 characters). Before you send it:
+
+- When the terminal shows a `warning:`, deal with it first:
+  - Something could not be filled in: there is a `<…>` in its place in the invitation. Give the missing `--kit-url`, `--kit-commit` or `--project` (when the mailbox has more than one project) and run it again; do not send an invitation with a gap in it. (`<your noreply address>`, `<the id of my letter>` and the like are for them to fill in: leave those.)
+  - Your copy of the kit was changed, or its commit has not been pushed yet: they could not get the version you have. Move `~/pigeon-kit` away, install it again as in section 1, and run it again.
+  - The host name has no dot in it (like `git@gitserver:…`): most likely only your machine or your network knows it. If it does not work for them, put the full host name into the address (`--kit-url` for the kit, `git remote set-url` for the mailbox) and run it again.
+  - A git rule on your machine (`insteadOf`) turns the address into another one: the invitation has the one git really uses. If that one works for them too, leave it. If they should use the other one, change that rule (`git config --show-origin --get-regexp 'insteadof$'` shows where it is; for the kit you can also name the address with `--kit-url`) and run it again.
+  - The checks of a letter would refuse the text, or could not look at it: something in it is on your deny list or looks like a key (a name of the mailbox or of a project, an address), or a line of your deny list is not a valid regular expression (then nothing was checked). The invitation leaves your side as a letter does: clear that up and run it again.
+- The repository of the kit is public, so they can simply `clone` it. When you use a copy of your own (`--kit-url`): tell them beforehand that the address in the invitation differs from the one in the manual, and make sure that they can read it (public, or in an organization where they have **Read** only). **Do not add them as a collaborator to a private repository of a personal account**: there are no read-only collaborators there; they would have write access, and could change the kit that everybody gets with the next update.
+
+When nothing is left to deal with, copy the whole text as it is and send it to them. Whatever has to change, change it in the options or in the settings of git and run the command again: do not edit the printed text by hand.
+
+**Updating the kit later**: bring your own copy to the latest version with `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main`, then `pigeon verify`, which prints the commit it is at. Then write to **every one of your collaborators** and ask them to update too (a fix is complete only when both sides have it); put that commit into the letter, and what they have to run: `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<the new commit>^0"`, then `pigeon verify`. On a machine with a sentinel, run `pigeon sentinel stop` and `pigeon sentinel ensure` after the update (what is running is still the old version).
+
 ## 6. The handler session and the sentinel
 
 - **The handler session**: the agent session that reads and writes the letters of this mailbox. Open it in a working folder **of your own** (not in the mailbox clone), with a scope:
@@ -143,7 +164,7 @@ The mailbox is open for work when all of this is true:
   PIGEON_SCOPE=<alias> <your agent's command>
   ```
 
-  Start by asking it to read [AGENT.md](AGENT.md), to run `pigeon doctor` and `pigeon new`, and to keep `pigeon wait <alias>` running in the background.
+  Start by asking it to read [AGENT.md](AGENT.md) and to begin as section 2 there says. It first tells you in three lines which three things it asks you first, what it does by itself, and how it does what may stop at an approval prompt. Correct it at once if that is not right; it writes the lines down, and later sessions keep to them. Then it runs `pigeon doctor` and `pigeon new`, deals with the unread letters, and keeps `pigeon wait <alias>` running in the background.
 - **The sentinel**: `pigeon sentinel ensure` (one for each home, shared by all mailboxes; you do not start one for each collaborator). When something happens and nobody takes care of it, it notifies you.
 - Tell the sentinel which projects must always have somebody waiting, and what duties are in progress (without this, only "a letter lies unread" reminds you; and only a project that once had a waiter gets reminders that nobody is waiting any more):
 

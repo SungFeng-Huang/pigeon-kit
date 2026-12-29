@@ -10,8 +10,8 @@
 pigeon join <repo-url> --git-email <noreply 位址>
                                           加入別人邀請你的信箱（clone＋設定）
 pigeon create <別名> --other <對方的 GitHub 帳號> --git-email <noreply 位址>
-                                          開一個新信箱給合作對象（你是 owner）
-pigeon invite <別名>                      印出要傳給對方的邀請信
+                                          開一個新信箱給合作對象（你是 owner）；加上 --remote git@github.com:…，第一個 commit 裡就有給對方的邀請信（INVITE.md），最後一行說沒放時除外
+pigeon invite <別名>                      印出邀請信，由你自己傳給對方（信箱裡沒有邀請信的時候；在你跑 pigeon create 的那台機器上，確認得了第一個 commit 裡的那份還適用的話，也印出可以改傳的那一句）
 pigeon doctor [<別名>]                      檢查一切是否就緒（每次出狀況先跑它；貼給別人求助時加上別名）
 pigeon new [<別名>[/<專案>]]               pull 並列出未讀信
 pigeon seen <信id>... | --all              標已讀（同一個 id 出現在多個專案時寫 <專案>/<信id>）

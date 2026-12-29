@@ -10,8 +10,8 @@ New here? Start with [README.md](README.md). Every command explains itself with 
 pigeon join <repo-url> --git-email <noreply address>
                                           join a mailbox you were invited to (clone and set up)
 pigeon create <alias> --other <their GitHub account> --git-email <noreply address>
-                                          start a new mailbox for a collaborator (you are the owner)
-pigeon invite <alias>                     print the invitation to send them
+                                          start a new mailbox for a collaborator (you are the owner); with --remote git@github.com:…, its first commit carries their invitation (INVITE.md), unless the last line it prints says why not
+pigeon invite <alias>                     print the invitation, to send it yourself (for a mailbox that carries none; on the machine where you ran pigeon create, when it can confirm that the one in the first commit still holds, also the sentence to send instead)
 pigeon doctor [<alias>]                   check that everything is in place (run it first when something is wrong; add the alias when others will read the output)
 pigeon new [<alias>[/<project>]]          pull, and list the unread letters
 pigeon seen <letter id>... | --all        mark as read (write <project>/<letter id> when several projects have that id)

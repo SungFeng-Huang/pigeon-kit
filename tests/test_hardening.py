@@ -763,6 +763,8 @@ class IdentityAndCredentialsTests(Case):
         self.assertNotIn(SECRET_URL_PART, o + e)
         self.assertIn('***', e)
         self.assertEqual(o, '')                                                         # no invitation text was printed
+        code, o, e = self.alice.run('invite', 'demo', '--project', 'two words')        # (what is wrong with the mailbox is said first)
+        self.assertEqual((code, o, '***' in e, 'bad --project' in e), (1, '', True, False))
         for ok in ('git@github.com:alice/box.git', 'ssh://git@github.com/alice/box.git'):
             repo.run('remote', 'set-url', 'origin', ok)
             self.assertIn(ok, self.alice.ok('invite', 'demo'))

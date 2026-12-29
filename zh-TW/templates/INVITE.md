@@ -5,7 +5,7 @@
 我們之後用一個**私有的 GitHub repo** 當信箱來收發信與檔案：不即時、留得下紀錄，也可以交給 AI agent 代勞。
 照下面做，大約 10 分鐘，做完你就能回我第一封信。
 
-這封信裡有要在你電腦上執行的指令，**先確定它真的是我寄的**：不確定，就用別的管道問我一聲，再往下做。
+這封信裡有要在你電腦上執行的指令，**先確定它真的是我寄的**：是我親自傳給你的，或你是從我親自傳給你的連結打開它的（連到 `INVITE.md` 的連結，`/blob/` 後面接著 40 個字、只有數字和 a 到 f，不是 `main` 這種名稱：那是我寫的那個 commit 的完整編號，所以照連結開出來的內容做，不要照 repo 裡之後可能被改過的那個檔）。只收到 GitHub 的通知不算：它只說有個帳號把你加進去了。不確定，就用你本來就知道的方式問我一聲，再往下做。這封信只管第一次安裝：之後要再裝（例如換一台機器），先問我該用哪一版。（信箱裡的程式一律不會被執行：下面的指令是從工具箱自己的 repo 取得工具箱。）
 
 **你需要的資料**
 - 信箱 repo：`{{repo_url}}`（private）
@@ -14,9 +14,9 @@
 - 工具箱（git repo）：`{{kit_url}}`，要用的版本（commit）：`{{kit_commit}}`
 
 **先準備好**
-- GitHub 帳號：我已經邀請你加入信箱 repo（write 權限）。請到 GitHub 的通知（或收到的 GitHub 邀請 email）**接受邀請**。
+- GitHub 帳號：我已經把你加進信箱 repo（write 權限）。請到 GitHub 的通知（或 GitHub 寄給你的 email）**接受 GitHub 的邀請**。（從我傳的連結打開這封信的話，你已經接受過了。）
 - `python3`（3.8 以上）、`git`，並且你的機器能用 SSH key 對 GitHub `git clone`（還沒有的話，照 GitHub 官方文件設好：搜尋「Connecting to GitHub with SSH」）。
-  自檢：`git ls-remote {{repo_url}}` 印出 hash（通常兩行）就對了。印出 `Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好；印出 `Repository not found`：還沒接受邀請（或你的 SSH key 是另一個帳號的）。先解決再往下。
+  自檢：`git ls-remote {{repo_url}}` 印出 hash（通常兩行）就對了。印出 `Permission denied (publickey)` 或要你輸入密碼：SSH key 沒設好；印出 `Repository not found`：還沒接受 GitHub 的邀請（或你的 SSH key 是另一個帳號的）。先解決再往下。
   第一次連 GitHub，ssh 會問 `Are you sure you want to continue connecting`：到 GitHub 官方文件（搜尋「GitHub's SSH key fingerprints」）核對指紋，一致才回 `yes`。
 - 你的 GitHub **noreply** 位址：到 <https://github.com/settings/emails> 複製，長得像 `<數字>+<帳號>@users.noreply.github.com`（頁面上的選項都不用勾）。
 

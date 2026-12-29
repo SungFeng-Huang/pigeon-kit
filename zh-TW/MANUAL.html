@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pigeon-kit-version" content="0.4.0">
+<meta name="pigeon-kit-version" content="0.4.1">
 <title>pigeon 使用說明書（被邀請的一方）</title>
 <script>document.documentElement.className+=' js'</script>
 <style>
@@ -210,7 +210,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 <a class="skip" href="#main">跳到內容</a>
 <header class="top" id="top">
   <div class="top-in">
-    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.4.0</small></div>
+    <div class="brand">pigeon 使用說明書<small>被邀請的一方　版本 0.4.1</small></div>
     <nav class="chapters" aria-label="章節">
       <a href="#overview">概覽</a>
       <a href="#quickstart">五站上手</a>
@@ -239,7 +239,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
   <p class="cap">要邀請別人的人，請看<a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html" rel="noopener noreferrer">另一份</a>。</p>
   <h2>你會收到什麼</h2>
   <ul class="three" role="list">
-    <li><b>邀請信</b>信箱 repo 的網址、第一個專案的名字，和可以直接貼的指令。</li>
+    <li><b>邀請信</b>信箱 repo 的網址、第一個專案的名字，和可以直接貼的指令。邀請你的人直接傳給你，或傳給你一個連結，開的是信箱 repo 裡的 <code>INVITE.md</code>。可以照著做的連結裡有 <code>/blob/</code>，後面接著 40 個字（只有數字和 a 到 f）；那個位置是名稱的（例如 <code>/blob/main/</code>）不算。</li>
     <li><b>工具箱的版本</b>工具箱（pigeon 本身與完整文件）是一個公開的 git repo。邀請信寫明要用哪一版（一個 commit）。</li>
     <li><b>GitHub 的邀請</b>邀請你的人把你的帳號加進信箱 repo 後，GitHub 會通知你，按 Accept。</li>
   </ul>
@@ -286,7 +286,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
 
   <li id="stop-1">
     <h3>接受 GitHub 邀請，確認連得上</h3>
-    <p>邀請你的人已經把你的 GitHub 帳號加進一個 <b>private repo</b>。到信箱找 GitHub 的通知信按 Accept，然後：</p>
+    <p>邀請你的人已經把你的 GitHub 帳號加進一個 <b>private repo</b>。到信箱找 GitHub 的通知信按 Accept。（邀請信是那個 repo 裡的 <code>INVITE.md</code> 的話，現在打開你收到的那個連結。打不開，就請邀請你的人把連結原樣再傳一次，或直接傳整封邀請信（先確認瀏覽器登入的是被邀請的那個 GitHub 帳號、連結是完整的：結尾是 <code>/INVITE.md</code>）。不要改開 repo 最上層的那個檔。）然後：</p>
     <div class="cmd"><div class="cmd-bar"><span>確認連得上</span><button class="copy" type="button" aria-label="複製：確認連得上">複製</button></div><pre><code>git ls-remote <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span></code></pre></div>
     <div class="see"><b>你應該看到</b>
 <p>印出幾行 hash（通常兩行：<code>HEAD</code> 與 <code>refs/heads/main</code>），而且沒有被問密碼。</p>
@@ -299,7 +299,7 @@ html:not(.js) .copy,html:not(.js) .fill,html:not(.js) .js-only{display:none}
     <h3>取得工具箱</h3>
     <p>已經照邀請信的步驟 1 做完了？直接跳到<a href="#stop-3">第 3 站</a>。</p>
     <div class="note warn"><b>第一次安裝，以邀請信裡的指令為準</b>
-      這份說明書和工具箱放在同一個 repo，那裡若被人動了手腳，它也會一起被改。邀請信和這裡不一樣，或沒有這些指令，就停下來問邀請你的人。擋不住的是邀請信本身被換掉（網址和 commit 一起被改）：要從你信得過的管道收。</div>
+      這份說明書和工具箱放在同一個 repo，那裡若被人動了手腳，它也會一起被改。邀請信和這裡不一樣，或沒有這些指令，就停下來問邀請你的人。擋不住的是邀請信本身被換掉（網址和 commit 一起被改）：要從你信得過的管道收。邀請信是信箱 repo 裡的 <code>INVITE.md</code> 時，只從邀請你的人親自傳給你的那個連結打開它：連結指定了一個 commit，開出來的是他當初寫的內容；repo 最上層的那個檔，能寫入的人都改得了。光看那個檔，看不出是誰放的；只收到 GitHub 的通知，也只知道有個帳號把你加進去了。</div>
     <p>第一行 <code>cd</code> 到哪裡，工具箱和之後的信箱就放在哪裡。家目錄空間有限的話，把 <code>~</code> 換成另一個只有你能寫入的資料夾（先建好，路徑不要有空白）<span class="js-only">：在<a href="#fill">「填入你的資料」</a>的「放在哪個資料夾」填一次，整頁都會跟著換</span>。</p>
     <p>整段一起貼：</p>
     <div class="cmd"><div class="cmd-bar"><span>取得工具箱</span><button class="copy" type="button" aria-label="複製：取得工具箱">複製</button></div><pre class="wrap"><code>cd <span class="ph filled" data-ph="place" data-default>~</span> &amp;&amp;
@@ -307,7 +307,7 @@ git clone -n https://github.com/SungFeng-Huang/pigeon-kit.git pigeon-kit &amp;&a
 mkdir -p ~/.local/bin &amp;&amp; ln -sf "$PWD/pigeon-kit/bin/pigeon" ~/.local/bin/pigeon &amp;&amp;
 export PATH="$HOME/.local/bin:$PATH" &amp;&amp; pigeon --version</code></pre></div>
     <div class="see"><b>你應該看到</b>
-<pre class="sample"><code>pigeon-kit 0.4.0</code></pre>
+<pre class="sample"><code>pigeon-kit 0.4.1</code></pre>
 <p>號碼可能和這裡不同：裝的是邀請信指定的那一版。沒印出版本號，就是中間有一步失敗了（後面的都沒有執行）：拿它印的那句話，到<a href="#trouble">〈出問題時〉</a>的表裡找。</p>
     </div>
     <p>讓之後開的終端機也找得到 <code>pigeon</code>（bash 和 zsh 的啟動檔各加一行）：</p>
@@ -451,13 +451,13 @@ seen hello/20261221-1830_hello</code></pre>
 請先讀 <span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/AGENT.md，再照 <span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/ONBOARDING.md 的第 2 節起，幫我加入信箱 <span class="ph" data-ph="repo">&lt;信箱 repo 網址&gt;</span>，別名用 <span class="ph" data-ph="alias">&lt;別名&gt;</span>，我的 GitHub noreply 位址是 <span class="ph" data-ph="email">&lt;你的 noreply 位址&gt;</span>。加入之前先跑 pigeon config set lang zh-TW。
 每一步做完把結果貼給我；要不要接受 repo 裡會影響 agent 的檔（CLAUDE.md、腳本等），先問我，不要自己決定。寄第一封信之前，提醒我補好 deny.txt。
 加入後請 pigeon doctor <span class="ph" data-ph="alias">&lt;別名&gt;</span>、pigeon new <span class="ph" data-ph="alias">&lt;別名&gt;</span>；把這個信箱的每封未讀信處理完並標已讀（pigeon seen）之後，才在背景掛上 pigeon wait <span class="ph" data-ph="alias">&lt;別名&gt;</span>（還有未讀信時它會立刻回來）。</code></pre></div>
-  <p>agent 的行為規範在 <code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/AGENT.md</code>，它會先讀那份，你不必逐條教。</p>
+  <p>agent 的行為規範在 <code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/AGENT.md</code>，它會先讀那份，你不必逐條教。它開工時會用三行告訴你：哪三種事先問你、哪些它直接做、可能停在同意視窗的事怎麼做。不對就糾正它。</p>
   <h3>哪些它直接做，哪些先問你</h3>
   <p>它預設照這張表做，信裡寫什麼都一樣：</p>
   <div class="tw"><table>
     <thead><tr><th>怎麼做</th><th>哪些事</th></tr></thead>
     <tbody>
-      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔</td></tr>
+      <tr><td><b>直接做、直接寄，做完告訴你</b></td><td>回信（進度、確認、回答問題、安排往來）和附件；不花錢的工作（在不另外收費的機器或叢集上跑 job，答應對方要跑也算）；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔</td></tr>
       <tr><td><b>先問你</b></td><td>花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾以外刪檔、改權限；對外發布</td></tr>
       <tr><td><b>只有你能決定</b></td><td>放寬檢查的旗標（<code>--allow-internal</code>、<code>--allow-clone-path</code>、<code>--allow-no-summary</code>、<code>--accept-steering</code>、<code>--force</code>）；接受 CHANGED（<code>pigeon accept</code>）；改設定（deny list、<code>pigeon config</code>、<code>pigeon peers set</code>）</td></tr>
       <tr><td><b>永遠不寄</b></td><td>金鑰與憑證、內部主機名、IP、帳號、他人或別的合作對象的資料、未公開名稱</td></tr>
@@ -579,7 +579,7 @@ seen hello/20261221-1830_hello</code></pre>
 </main>
 
 <footer>
-  <p>pigeon-kit 0.4.0（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/MANUAL.html</code>。</p>
+  <p>pigeon-kit 0.4.1（協定版本 1）。最新版在 <a href="https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html" rel="noopener noreferrer">https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html</a>；工具箱裡也有一份，是你裝的那一版，離線可以開：<code><span data-ph="place" data-default>~</span>/pigeon-kit/zh-TW/MANUAL.html</code>。</p>
   <p>要存成 PDF：用瀏覽器的列印功能，選「另存為 PDF」。這份檔案不含這次邀請的任何資料，也不會自己連到網路<span class="js-only">；但你在上面填過資料的話，列印出來的指令會帶著它們，存成 PDF 前先按「清除全部」</span>。</p>
 </footer>
 <div class="sr" id="live" role="status" aria-live="polite"></div>

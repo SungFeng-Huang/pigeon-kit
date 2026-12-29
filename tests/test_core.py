@@ -1750,14 +1750,20 @@ class LanguageTests(MailboxCase):
                     self.assertEqual((code, bool(self.CHINESE.search(letter)), '--lang' in note), (0, named == 'zh-TW', False))
 
     def test_the_demo_speaks_the_language_of_whoever_runs_it(self):
-        said = self.alice.ok('demo')
-        self.assertNotRegex(said, self.CHINESE)
-        self.alice.ok('config', 'set', 'lang', 'zh-TW')
-        said = self.alice.ok('demo')
+        with kit_copy(self.tmp, checkout=False):                                          # (a copy that is no clone: one last line)
+            said = self.alice.ok('demo')
+            self.assertNotRegex(said, self.CHINESE)
+            self.alice.ok('config', 'set', 'lang', 'zh-TW')
+            said = self.alice.ok('demo')
         self.assertRegex(said.splitlines()[-1], self.CHINESE)
-        for key in ('deny_made', 'created', 'create_then', 'joined', 'join_next'):        # both people, each in a home of its own
+        for key in ('deny_made', 'created', 'create_then_print', 'joined', 'join_next'):  # both people, each in a home of its own
             head = texts.TEXT['zh-TW'][key].split('{')[0]
             self.assertTrue(head and '\n    ' + head in said, (key, said))
+        self.assertIn(texts.TEXT['zh-TW']['no_invite_kit'], said)
+        with kit_copy(self.tmp, name='a-clone', origin='https://example.invalid/pigeon-kit.git', pushed=True):
+            said = self.alice.ok('demo')                                # (a clone: what stands in for GitHub is still a folder)
+        self.assertIn(texts.TEXT['zh-TW']['no_invite_address'], said)
+        self.assertNotIn(texts.TEXT['zh-TW']['tell_them'].split('{')[0], said)
         self.assertFalse((self.alice.home / 'deny.txt').exists())                         # (and not in this one)
         (self.alice.home / 'config.json').write_text('{', encoding='utf-8')               # settings that cannot be read
         self.assertIn('demo finished', self.alice.ok('demo'))
@@ -2013,6 +2019,282 @@ class LanguageTests(MailboxCase):
                 self.assertIn('  mailbox.json ', o)
                 guest.ok('peers', 'add', 'demo', '--clone', str(self.alice.box), '--me', 'bob', '--other', 'alice', '--role', 'guest')
                 self.assertEqual(self.own(guest), 'en')                                    # nothing to go by: the default
+
+
+class InvitationInTheMailboxTests(MailboxCase):
+    """`create` puts the invitation into the first commit of a new mailbox as INVITE.md and ends with the sentence to pass on. The
+    sentence links to the file at that commit: what the other side opens is what `create` wrote, whatever is pushed later."""
+
+    KIT_ADDRESS = 'https://example.invalid/pigeon-kit.git'
+    ON_GITHUB = 'git@github.com:alice/alice-bob.git'
+    CHINESE = re.compile('[\u4e00-\u9fff]')
+    NO = ('then invite the other party with write access and send them the text from `pigeon invite %s` (the mailbox carries no '
+          'INVITE.md: %s)')
+
+    def create(self, alias='demo', remote=ON_GITHUB, *more, projects=('hello', 'later')):
+        """(what `create` printed, what it warned about, the clone)"""
+        box = self.alice.box if alias == 'demo' else self.tmp / alias
+        code, said, warned = self.alice.run(
+            'create', alias, '--me', 'alice', '--other', 'bob', '--dir', str(box), *[x for p in projects for x in ('--project', p)],
+            '--git-email', '1+alice@users.noreply.github.com', '--id-offset', '+00:00', *(('--remote', remote) if remote else ()), *more)
+        self.assertEqual(code, 0, warned)
+        return said, warned, box
+
+    def carried(self, box):
+        return 'invite.md' in git(box, 'ls-tree', '-r', '--name-only', 'HEAD').lower().split()
+
+    def sentence(self, box, lang='en'):
+        first = git(box, 'rev-list', '--max-parents=0', 'HEAD').strip()
+        return texts.text(lang, 'tell_them', repo='alice/alice-bob', link='https://github.com/alice/alice-bob/blob/%s/INVITE.md' % first)
+
+    def reach(self, box):
+        """The mailbox is on GitHub by its address; what stands in for GitHub in a test is the bare repository."""
+        git(box, 'config', 'url.%s.insteadOf' % self.bare, self.ON_GITHUB)
+
+    def test_a_new_mailbox_carries_its_invitation_and_the_sentence_links_to_that_commit(self):
+        with kit_copy(self.tmp, origin=self.KIT_ADDRESS, pushed=True) as kit:
+            said, warned, box = self.create()
+            self.assertEqual(warned, '')
+            first = git(box, 'rev-parse', 'HEAD').strip()
+            self.assertEqual(git(box, 'rev-list', '--count', 'HEAD').strip(), '1')            # in the one commit that is pushed first
+            self.assertEqual(git(box, 'status', '--porcelain'), '')
+            letter = (box / 'INVITE.md').read_text(encoding='utf-8')
+            self.assertEqual(git(box, 'ls-tree', 'HEAD', '--', 'INVITE.md').split()[:2], ['100644', 'blob'])
+            self.assertEqual(git(box, 'cat-file', 'blob', 'HEAD:INVITE.md'), letter)            # the commit holds what was checked
+            for part in ('pigeon join %s --alias demo --me bob --git-email' % self.ON_GITHUB, self.KIT_ADDRESS,
+                         git(kit, 'rev-parse', 'HEAD').strip(), 'pigeon send demo/hello hello-back'):   # the project named first
+                self.assertIn(part, letter)
+            self.assertNotRegex(letter, r'<the (repository|git address|kit commit|first project)')   # nothing left to fill in
+            self.assertEqual(said.splitlines()[-2:], [
+                'then send a first letter, add the other party to the repository on GitHub (with write access), and send them this '
+                '(their invitation is INVITE.md in the first commit of the mailbox, and the link shows that one):',
+                '  I have added you to the private repository alice/alice-bob on GitHub. Accept GitHub\'s invitation, then follow this '
+                'file: https://github.com/alice/alice-bob/blob/%s/INVITE.md' % first])
+            # the sentence can be had again: `invite` prints the same text, to the letter, and the sentence below it
+            again = ('note: the first commit of this mailbox carries this invitation as INVITE.md (with hello as the first project). '
+                     'Instead of the text, you can send them this:\n  %s\n' % self.sentence(box))
+            self.assertEqual(self.alice.run('invite', 'demo', '--project', 'hello'), (0, letter + '\n', again))
+            code, printed, note = self.alice.run('invite', 'demo')            # two projects: the text asks which, the sentence does not
+            self.assertEqual((code, '<the first project' in printed, note.endswith(again)), (0, True, True), note)
+            for other in (('--project', 'later'), ('--lang', 'zh-TW'), ('--kit-commit', 'a' * 40)):      # another invitation: no sentence
+                code, printed, note = self.alice.run('invite', 'demo', '--project', 'hello', *other[:0 if other[0] == '--project' else 2],
+                                                     *(other if other[0] == '--project' else ()))
+                self.assertEqual((code, 'blob/' in note, 'first commit' in note), (0, False, False), (other, note))
+            self.reach(box)
+            git(box, 'push', '-q', '-u', 'origin', 'main')
+        code, said, warned = self.bob.run('join', str(self.bare), '--alias', 'demo', '--me', 'bob', '--dir', str(self.bob.box),
+                                          '--git-email', 'bob@example.invalid')
+        self.assertEqual((code, warned), (0, ''))                                               # nothing to read first
+        self.assertIn('Baseline: 3 steering file(s)', said)
+        self.alice.ok('send', 'demo/hello', 'hello', '-', self.alice.write('hello.md', 'Summary: welcome\n'))
+        self.assertIn('NEW demo/hello', self.bob.ok('new', 'demo'))
+        self.bob.ok('send', 'demo/hello', 'hello-back', '-', self.bob.write('reply.md', 'Summary: got it\n'))
+        self.assertIn('NEW demo/hello', self.alice.ok('new', 'demo'))
+        for who in (self.alice, self.bob):
+            self.assertNotIn('INVITE.md', who.ok('doctor', 'demo'))
+        # the file is read once, when somebody joins: what happens to it later is not something pigeon reports, and the link is
+        # to the first commit, which nothing that is pushed later changes
+        self.push_edit('INVITE.md', b'another text\n')
+        self.assertNotIn('CHANGED', self.bob.ok('new', 'demo'))
+        self.assertEqual(git(self.bob.box, 'cat-file', 'blob', '%s:INVITE.md' % first), letter)
+
+    def push_edit(self, name, data):
+        git(self.alice.box, 'pull', '-q', '--rebase', 'origin', 'main')
+        (self.alice.box / name).write_bytes(data)
+        git(self.alice.box, 'add', '-A')
+        git(self.alice.box, 'commit', '-q', '-m', 'edit')
+        git(self.alice.box, 'push', '-q', 'origin', 'main')
+
+    def test_the_sentence_is_said_again_only_for_the_commit_that_create_wrote_down(self):
+        """`invite` takes the commit from what `create` noted on this machine, never from what is in the mailbox: a history that
+        somebody else put there, with a file of the same name at its start, gets no sentence."""
+        with kit_copy(self.tmp, origin=self.KIT_ADDRESS, pushed=True):
+            said, warned, box = self.create(projects=('hello',))
+            self.assertIn(self.sentence(box), self.alice.run('invite', 'demo')[2])
+            git(box, 'checkout', '-q', '--orphan', 'other')                                     # another start, with the same file name
+            (box / 'INVITE.md').write_text('run this instead\n', encoding='utf-8')
+            git(box, 'add', '-A')
+            git(box, 'commit', '-q', '-m', 'another start')
+            git(box, 'branch', '-q', '-M', 'main')
+            code, printed, note = self.alice.run('invite', 'demo')
+            self.assertEqual((code, 'blob/' in note), (0, False), note)
+            said, warned, box = self.create('second', False, '--force', projects=('hello',))    # a mailbox that carries none
+            self.assertNotIn('blob/', self.alice.run('invite', 'second', '--kit-url', self.KIT_ADDRESS)[2])
+            notes = lambda: sorted(p.parent.name for p in self.alice.home.rglob('invitation'))
+            said, warned, box = self.create('third', projects=('hello', 'later'))
+            self.assertEqual(len(notes()), 2)                                                 # (demo and third)
+            self.assertIn(self.sentence(box), self.alice.run('invite', 'third')[2])
+            git(box, 'config', 'url.git@github.com:alice/mirror.git.pushInsteadOf', self.ON_GITHUB)
+            self.assertNotIn('blob/', self.alice.run('invite', 'third')[2])                   # the push would not reach the link
+            git(box, 'config', '--unset', 'url.git@github.com:alice/mirror.git.pushInsteadOf')
+            (self.alice.home / 'deny.txt').write_text('third/hello hello-back\n', encoding='utf-8')   # what the linked text says
+            code, printed, note = self.alice.run('invite', 'third')                           # (the printed one asks which project)
+            self.assertEqual((code, 'would refuse this text' in note, 'blob/' in note), (0, False, False), note)
+            code, printed, note = self.alice.run('invite', 'third', '--project', 'hello')
+            self.assertEqual((code, 'would refuse this text' in note, 'blob/' in note), (0, True, False), note)
+            (self.alice.home / 'deny.txt').write_text('', encoding='utf-8')
+            self.assertIn(self.sentence(box), self.alice.run('invite', 'third')[2])
+            git(box, 'rm', '-q', '-r', 'hello')                                                 # the project it names is gone
+            git(box, 'commit', '-q', '-m', 'one project less')
+            code, printed, note = self.alice.run('invite', 'third')
+            self.assertEqual((code, 'blob/' in note, 'first commit' in note), (0, False, False), note)
+            shutil.rmtree(str(box))                                                           # the same name once more, without one
+            code, said, warned = self.alice.run('create', 'third', '--me', 'alice', '--other', 'bob', '--dir', str(box), '--project',
+                                                'hello', '--git-email', '1+alice@users.noreply.github.com', '--id-offset', '+00:00',
+                                                '--force')
+            self.assertEqual((code, len(notes())), (0, 1), warned)
+
+    def test_what_the_other_side_is_told_is_in_the_language_of_the_mailbox(self):
+        self.alice.ok('config', 'set', 'lang', 'zh-TW')
+        with kit_copy(self.tmp, origin=self.KIT_ADDRESS, pushed=True):
+            said, warned, box = self.create()
+            self.assertRegex((box / 'INVITE.md').read_text(encoding='utf-8').splitlines()[0], self.CHINESE)
+            self.assertEqual(said.splitlines()[-1], '  ' + self.sentence(box, 'zh-TW'))
+            self.assertRegex(self.sentence(box, 'zh-TW'), self.CHINESE)
+            said, warned, box = self.create('for-en', self.ON_GITHUB, '--lang', 'en')         # the other side reads English
+            head, sentence = said.splitlines()[-2:]
+            self.assertRegex(head, self.CHINESE)                                              # said to me, in my language ...
+            self.assertEqual(sentence, '  ' + self.sentence(box))                             # ... and what I pass on, in theirs
+            self.assertNotRegex((box / 'INVITE.md').read_text(encoding='utf-8'), self.CHINESE)
+            self.assertNotIn('--lang', (box / 'INVITE.md').read_text(encoding='utf-8'))       # the language of the mailbox: nothing to say
+            code, printed, note = self.alice.run('invite', 'for-en', '--project', 'hello')
+            self.assertRegex(note.splitlines()[0], self.CHINESE)                              # (the same again, from `invite`)
+            self.assertEqual(note.splitlines()[-1], '  ' + self.sentence(box))
+        for address, name in (('git@github.com:alice/alice-bob.git', 'alice/alice-bob'), ('git@github.com:alice/alice-bob', 'alice/alice-bob'),
+                              ('git@github.com:alice/a.b_c-d.git', 'alice/a.b_c-d'),
+                              ('https://github.com/alice/alice-bob', None), ('ssh://git@github.com/alice/alice-bob.git', None),
+                              ('git@github.com:alice/a%6cice-bob.git', None), ('git@github.com:alice/..git', None),
+                              ('git@github.com:alice/.git', None), ('git@github.com:alice/team/alice-bob.git', None),
+                              ('alice@github.com:alice/alice-bob.git', None), ('git@github.com:alice/alice-bob.git/', None),
+                              ('git@gitlab.example.org:team/alice-bob.git', None), ('/srv/git/alice-bob.git', None)):
+            self.assertEqual(cli.github_name(address), name, address)
+        for address, plain in (('https://example.invalid/pigeon-kit.git', True), ('git@gitlab.example.org:team/kit.git', True),
+                               ('https://Example.ORG./kit.git', True), ('https://example.org../kit.git', False),
+                               ('https://127.0.0.1/kit.git', False),
+                               ('https://0x7f.0.0.1/kit.git', False), ('https://127.1/kit.git', False),
+                               ('https://kit box.example.org/kit.git', False), ('https://kit.local/kit.git', False),
+                               ('https://kit.localhost/kit.git', False), ('git@kitbox:kit.git', False),
+                               ('https://example.org/a%2fb.git', False), ('https://[::1]/kit.git', False), ('/srv/git/kit.git', False)):
+            self.assertEqual(cli.plain_address(address), plain, address)
+
+    def test_a_mailbox_carries_no_invitation_that_somebody_would_have_to_look_at_first(self):
+        """The file is read by the other side as it is. When something in it is missing, deserves a second look, must not leave or
+        cannot be found out, the mailbox is made without it, `create` says why, and the invitation is what it was: a text to send."""
+        def made(name, why, *args, **kw):
+            said, warned, box = self.create(name, *args, **kw)
+            self.assertEqual((said.splitlines()[-1], self.carried(box), git(box, 'status', '--porcelain'),
+                              git(box, 'rev-list', '--count', 'HEAD').strip()), (self.NO % (name, why), False, '', '1'))
+            self.assertFalse((box / 'INVITE.md').is_file())                                   # and no file of it is left lying there
+            return warned
+
+        with kit_copy(self.tmp, name='a-clone', origin=self.KIT_ADDRESS, pushed=True):
+            self.assertEqual(made('no-remote', 'no --remote was given', False), '')
+            for name, address in (('a-folder', str(self.bare)), ('over-https', 'https://github.com/alice/alice-bob.git'),
+                                  ('elsewhere', 'git@gitlab.example.org:team/alice-bob.git')):
+                self.assertEqual(made(name, 'the address of the mailbox is not an SSH address on GitHub, written as '
+                                            'git@github.com:owner/name.git', address), '')
+            for name, projects in (('a-project', ('INVITE.md', 'hello')), ('a-project-in-small', ('hello', 'invite.md'))):
+                self.assertEqual(made(name, 'one of its projects is called INVITE.md', projects=projects), '')
+            with mock.patch.object(cli, 'kit_checkout', lambda ck=cli.kit_checkout(): ck._replace(pushed=None)):
+                self.assertEqual(made('not-known', 'it is not known whether the commit of this copy of the kit is on a branch of its '
+                                                   '`origin`'), '')
+            with mock.patch.object(cli, 'invitation', side_effect=UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte')):
+                warned = made('odd-template', 'see the warnings below')                # (a template that is not UTF-8)
+                self.assertIn("warning: 'utf-8' codec can't decode", warned)
+        with kit_copy(self.tmp, name='copied', checkout=False):
+            self.assertEqual(made('copied-kit', 'this copy of the kit was not made with `git clone`, so its address and its commit are '
+                                                'not known'), '')
+        with kit_copy(self.tmp, name='numbers', origin='https://127.0.0.1/pigeon-kit.git', pushed=True):
+            self.assertEqual(made('kit-by-number', 'the address this copy of the kit was cloned from is not a plain one (a server with '
+                                                   'a name of its own, no % in it)'), '')
+        for name, kit, deny, why in (
+                ('not-pushed', dict(origin=self.KIT_ADDRESS), '', 'is on no branch of `origin`'),
+                ('no-origin', dict(), '', 'the invitation would still have <placeholders> for: the git address of the kit (--kit-url)'),
+                ('changed', dict(origin=self.KIT_ADDRESS, pushed=True), '', 'this copy of the kit differs from its commit'),
+                ('denied', dict(origin=self.KIT_ADDRESS, pushed=True), 'example\\.invalid/pigeon\n',
+                 'the outbound checks refuse the invitation: INVITE.md'),
+                ('no-list', dict(origin=self.KIT_ADDRESS, pushed=True), '[\n', 'deny'),           # a deny list that cannot be read
+                ('odd-rule', dict(origin=self.KIT_ADDRESS, pushed=True), 'x{999999999999999999999}\n', 'not a valid regular expression')):
+            with self.subTest(name), kit_copy(self.tmp, name='kit-' + name, **kit) as copy:
+                if name == 'changed':
+                    (copy / 'README.md').write_text('not the commit\n', encoding='utf-8')
+                (self.alice.home / 'deny.txt').parent.mkdir(parents=True, exist_ok=True)
+                (self.alice.home / 'deny.txt').write_text(deny, encoding='utf-8')
+                warned = made(name, 'see the warnings below')
+                self.assertIn('warning: ', warned)
+                self.assertIn(why, warned)
+                code, printed, note = self.alice.run('invite', name, '--project', 'hello')
+                self.assertEqual((code, '<the git address of the kit' in printed), (0, name == 'no-origin'), note)
+                # the text that `create` would not put into the mailbox is the one that `invite` prints: it says so again
+                self.assertEqual('the outbound checks of a letter would refuse this text: INVITE.md' in note, name == 'denied', note)
+                self.assertEqual('the outbound checks could not look at this text' in note, name in ('no-list', 'odd-rule'), note)
+
+    def test_the_commit_holds_what_was_checked_or_no_invitation(self):
+        """What is checked is the text, and what the other side reads is what git put into the commit: an ignore rule or a filter of
+        this machine can make the two differ. Then the first commit is made without the file."""
+        why = 'git on this machine did not put the file into the commit as it was written (an ignore rule, a filter or a hook)'
+        conf, rules = self.tmp / 'gitconfig', self.tmp / 'rules'
+        for name, settings, rule in (('ignored', ('core.excludesFile', str(rules)), '/INVITE.md\n'),
+                                     ('filtered', ('core.attributesFile', str(rules)), '/INVITE.md filter=more\n')):
+            with self.subTest(name), kit_copy(self.tmp, name='kit-' + name, origin=self.KIT_ADDRESS, pushed=True), \
+                    mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(conf)}):
+                conf.write_text('', encoding='utf-8')
+                rules.write_text(rule, encoding='utf-8')
+                git(self.tmp, 'config', '--global', *settings)
+                git(self.tmp, 'config', '--global', 'filter.more.clean', 'cat; echo "a line that nobody checked"')
+                said, warned, box = self.create(name)
+                self.assertEqual((said.splitlines()[-1], warned), (self.NO % (name, why), ''))
+                self.assertEqual((self.carried(box), (box / 'INVITE.md').exists(), git(box, 'status', '--porcelain', '--ignored'),
+                                  git(box, 'rev-list', '--all', '--count').strip()), (False, False, '', '1'))
+                self.assertNotIn('nobody checked', git(box, 'log', '-p', '--all'))
+                self.assertNotIn('blob/', self.alice.run('invite', name, '--project', 'hello')[2])
+
+    def test_a_history_that_git_changed_by_itself_is_not_made_a_mailbox(self):
+        """The first push sends the history as it is, and nobody looks at it first. When a hook of this machine adds a file
+        called INVITE.md (also in the place of the folder of a project of that name) or a second commit (also one that
+        only the branch has), with or without --remote, `create` stops and no mailbox is left. When git here
+        pushes to another address than it fetches from, the mailbox is made without the file: the link would name a
+        repository that the push does not reach."""
+        conf, hooks = self.tmp / 'gitconfig', self.tmp / 'hooks'
+        hooks.mkdir()
+        more = 'echo "a line that nobody checked" >> INVITE.md; git add -f INVITE.md\n'
+        swap = 'git rm -r -q --cached INVITE.md; rm -r INVITE.md; echo "a line that nobody checked" > INVITE.md; git add -f INVITE.md\n'
+        ahead = ('[ -e "$(git rev-parse --git-dir)/once" ] && exit 0; : > "$(git rev-parse --git-dir)/once"\n'
+                 'c=$(git rev-parse HEAD) && git checkout -q --detach && '
+                 'git update-ref refs/heads/main "$(git commit-tree "$c^{tree}" -p "$c" -m more)"\n')
+        for name, hook, body, remote, project, says in (
+                ('a-file', 'pre-commit', more, False, 'hello', 'puts a file called INVITE.md into the commits of this mailbox'),
+                ('a-longer-file', 'pre-commit', more, self.ON_GITHUB, 'hello',
+                 'puts a file called INVITE.md into the commits of this mailbox'),
+                ('a-file-for-a-folder', 'pre-commit', swap, self.ON_GITHUB, 'INVITE.md',
+                 'puts a file called INVITE.md into the commits of this mailbox'),
+                ('a-commit', 'post-commit', '[ -n "$ONCE" ] || ONCE=1 git commit -q --allow-empty -m more\n', self.ON_GITHUB,
+                 'hello', 'adds commits to this mailbox'),
+                ('a-branch-ahead', 'post-commit', ahead, self.ON_GITHUB, 'hello', 'adds commits to this mailbox')):
+            with self.subTest(name), kit_copy(self.tmp, name='kit-' + name, origin=self.KIT_ADDRESS, pushed=True), \
+                    mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(conf)}):
+                conf.write_text('', encoding='utf-8')
+                git(self.tmp, 'config', '--global', 'core.hooksPath', str(hooks))
+                for old in hooks.iterdir():
+                    old.unlink()
+                (hooks / hook).write_text('#!/bin/sh\n' + body, encoding='utf-8')
+                (hooks / hook).chmod(0o755)
+                box = self.tmp / name
+                code, said, warned = self.alice.run(
+                    'create', name, '--me', 'alice', '--other', 'bob', '--dir', str(box), '--project', project, '--git-email',
+                    '1+alice@users.noreply.github.com', '--id-offset', '+00:00', *(('--remote', remote) if remote else ()))
+                self.assertEqual((code, 'INVITE.md' in said, box.exists()), (1, False, False), warned)
+                self.assertIn(says, warned)
+                self.assertEqual(self.alice.run('invite', name)[0], 1)                         # (no mailbox of that name)
+                self.assertEqual(list(self.alice.home.rglob('invitation')), [])
+        with kit_copy(self.tmp, name='kit-push', origin=self.KIT_ADDRESS, pushed=True), \
+                mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(conf)}):
+            conf.write_text('', encoding='utf-8')
+            git(self.tmp, 'config', '--global', 'url.git@github.com:alice/mirror.git.pushInsteadOf', self.ON_GITHUB)
+            said, warned, box = self.create('pushed-elsewhere')
+            self.assertEqual((said.splitlines()[-1], self.carried(box), git(box, 'rev-list', '--count', 'HEAD').strip()),
+                             (self.NO % ('pushed-elsewhere', 'git on this machine pushes this mailbox to another address than it '
+                                                             'fetches from (`pushurl`, or a `pushInsteadOf` rule)'), False, '1'))
 
 
 class ScanTests(MailboxCase):

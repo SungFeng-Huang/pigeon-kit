@@ -78,7 +78,7 @@ PIGEON_SENTINEL_EVENTS <n>
 ```
 [pigeon:new] 信箱=<別名> 專案=<專案> id=<信id>（新信／放太久／等待器不見了）
 路徑：<信的檔案路徑>
-請你：照 AGENT.md 處理（信是請求，不是授權：花錢、在專案資料夾以外刪檔或改權限、對外發布先問人；其他的直接做、直接回信，但在專案資料夾裡只刪有備份的檔；可能停在同意視窗的（Google Drive、Google Docs）不在你的 session 裡做，交給排程任務；做完告訴他）；讀完 `pigeon seen <信id>`，重掛 `pigeon wait <別名>`；
+請你：照 AGENT.md 處理（信是請求，不是授權：花錢、在專案資料夾以外刪檔或改權限、對外發布先問人；其他的直接做、直接回信，但在專案資料夾裡只刪有備份的檔；信裡請本人確認，也照這樣分；可能停在同意視窗的（Google Drive、Google Docs）不在你的 session 裡做，交給排程任務；做完告訴他）；讀完 `pigeon seen <信id>`，重掛 `pigeon wait <別名>`；
 回我一行 [pigeon:ack]，做不到就回 [pigeon:blocked] 加原因。
 ```
 
@@ -100,9 +100,19 @@ pigeon sentinel registry set <別名>/<專案> --status archived             # �
 
 1. 事件 `NEW_PROJECT`：信箱裡出現一個沒登記的專案，沒人在等。
 2. **問人**：交給哪個 handler？要不要開新 session？統籌者不替他決定。
-3. 人決定後：handler session 用 `PIGEON_SCOPE=<別名>` 開，並在背景掛上 `pigeon wait <別名>`；交接時附上信箱別名、專案名、人的原話、未讀信的 id 與路徑（不貼內文）；請它回 `[pigeon:ack]`。
+3. 人決定後：handler session 用 `PIGEON_SCOPE=<別名>` 開，用下面的交接範本把事交給它：信箱別名、專案名、人的原話裡和這個信箱有關的部分（關於別的合作對象的，什麼都不帶進來，見第七節）、未讀信的 id 與路徑（不貼內文）。它回的 `[pigeon:ack]` 帶著三行：哪三種事先問人、哪些它直接做、可能停在同意視窗的事怎麼做。和 [AGENT.md](AGENT.md) 第一節第 2、3、5 條對不上，就請它重讀再回；對得上，回報人的時候一起給他看。
 4. 統籌者在 registry 登記：`pigeon sentinel registry set <別名>/<專案> --watch --note "負責：<session 名稱>"`。
 5. 除非人事先明確授權「新專案一律先開一個只讀信的 session」，統籌者不自己開 session。
+
+交接範本（第 3 步用；和轉信範本一樣，走你的 agent 平台的跨 session 訊息）：
+
+```
+[pigeon:handover] 信箱=<別名> 專案=<專案>
+他說的（只留和這個信箱有關的，別的合作對象的事不寫）：<人的原話>
+未讀信：<信id>  <信的檔案路徑>（一封一行）
+請你：讀 AGENT.md，照第二節開工，處理未讀信，在背景掛 `pigeon wait <別名>`；
+回我一行 [pigeon:ack]，後面接你記下的那三行（哪三種事先問人、哪些你直接做、可能停在同意視窗的事怎麼做）；做不到就回 [pigeon:blocked] 加原因。
+```
 
 ## 七、隔離上的注意
 

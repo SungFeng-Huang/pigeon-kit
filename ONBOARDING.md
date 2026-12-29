@@ -2,7 +2,12 @@
 
 **English** | [繁體中文](zh-TW/ONBOARDING.md)
 
-You have received an invitation with **the address of the mailbox repository**, and **the address of the kit's repository with the version (commit) to use**. Follow the steps below; at the end you have received and sent your first letter.
+You have received an invitation. It gives you **the address of the mailbox repository**, and **the address of the kit's repository with the version (commit) to use**. It reached you in one of two ways:
+
+- **as a text** that the person who invites you sent you; or
+- **as one sentence that ends with a link** to the file `INVITE.md` in the mailbox repository. The link has `/blob/` and then 40 characters in it (digits and the letters a to f only): it names one commit. A link with a name in that place, such as `/blob/main/`, is not one to follow: ask the person who invited you first. The link opens only after you have accepted GitHub's invitation, so do the first step of section 2 first and then come back here; section 2 also says what to do when it still does not open (do not look for the file in the repository instead).
+
+Follow the steps below; at the end you have received and sent your first letter.
 Please do section 1 (getting the kit) yourself. After that your own AI agent can take over (see "Paste this to your agent" at the end), but **let it show you the result of every step**.
 There is also a [web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html) with buttons that copy the commands and fields for your own details. It says the same things: read one of the two.
 
@@ -12,7 +17,7 @@ There is also a [web page](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.ht
 
 ## 1. Get the kit
 
-> **For the first installation, the commands in the invitation are the ones that count.** This document and the manual on the web come from the same repository as the kit, so whoever tampers with the kit can change them too. If the invitation differs from what is here, or has no such commands, stop and ask the person who invited you. Nothing here can catch a forged invitation (address and commit changed together): get it through a channel you trust.
+> **For the first installation, the commands in the invitation are the ones that count.** This document and the manual on the web come from the same repository as the kit, so whoever tampers with the kit can change them too. If the invitation differs from what is here, or has no such commands, stop and ask the person who invited you. Nothing here can catch a forged invitation (address and commit changed together): get it through a channel you trust. When the invitation is `INVITE.md` in the mailbox repository, open it through the link that the person who invited you sent you themselves, and no other way: the link names one commit, so it shows the file as they wrote it, while the file at the top of the repository can be changed by anybody who can write there. The file alone does not say who put it there, and a notice from GitHub alone only says that some account added you.
 
 The first line (`cd`) decides where the kit and all your mailboxes go. If space is tight in your home folder, replace `~` with another folder that only you can write to (make it first, no spaces in its path; `~/pigeon-kit` and `~/pigeon` further down in this document change with it).
 
@@ -40,7 +45,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
 ## 2. Accept the GitHub invitation, and check that you can connect
 
-The person who invited you has added your GitHub account to a **private repository**. Find the notification from GitHub in your mail (or open `https://github.com/<owner>/<repo>/invitations`) and press Accept. Then:
+The person who invited you has added your GitHub account to a **private repository**. Find the notification from GitHub in your mail (or open `https://github.com/<owner>/<repo>/invitations`) and press Accept. (When your invitation is the file `INVITE.md` in that repository, open the link you were sent now. If it does not open, ask the person who invited you to send the link again as it was printed, or the whole invitation; what you can check yourself first is in section 1 of [TROUBLESHOOTING.md](TROUBLESHOOTING.md). Do not open the file at the top of the repository instead.) Then:
 
 ```bash
 git ls-remote <mailbox repository address>
@@ -69,7 +74,7 @@ pigeon join <mailbox repository address> --alias <alias> --git-email "<your nore
 - `--alias` is the name of this mailbox on your machine (all later commands use it; the invitation suggests one, and without it the name comes from the repository).
 - Your letters are signed with the name of your GitHub account, which `join` takes from the noreply address, or with the one in `--me`.
 - It clones into `~/pigeon/<alias>/`, reads `mailbox.json` to see who is who, checks the noreply address, and makes your settings and the baseline of files that have been read.
-- Every new mailbox starts with three files: `README.md`, `PROTOCOL.md` and `mailbox.json`. When they are **exactly what this kit itself would write**, `join` records them as the baseline;
+- Every new mailbox starts with three files: `README.md`, `PROTOCOL.md` and `mailbox.json` (`INVITE.md`, when there is one, is your invitation and not one of them: `join` does nothing with it). When they are **exactly what this kit itself would write**, `join` records them as the baseline;
   when one of them is not (somebody changed it, or another version of the kit made it), `join` stops so that you can read it, as it does for the extra files below.
 - When it prints
   `This repository contains files that can steer an agent session or run code if somebody opens or runs things inside the clone:`

@@ -5,7 +5,7 @@ Hello,
 from now on we can use one **private GitHub repository** as a mailbox for letters and files: not instant, but everything stays on record, and an AI agent can do it for either of us.
 Follow the steps below. It takes about 10 minutes, and at the end you have answered my first letter.
 
-This letter has commands to run on your computer, so **first make sure that it really comes from me**: when in doubt, ask me through another channel before you go on.
+This letter has commands to run on your computer, so **first make sure that it really comes from me**: I sent it to you myself, or you opened it through a link that I sent you myself (a link to the file `INVITE.md` that has `/blob/` and then 40 characters in it, digits and the letters a to f only, not a name such as `main`: the full name of the commit I wrote, so follow what the link shows, not the file as it may stand in the repository later). A notice from GitHub alone does not count: it only says that some account added you. When in doubt, ask me in a way you already know before you go on. This letter is for your first installation only: for a later one (another machine, say), ask me first which version to use. (No program that is in the mailbox is ever run: the commands below get the kit from the kit's own repository.)
 
 **What you need to know**
 - The mailbox repository: `{{repo_url}}` (private)
@@ -14,9 +14,9 @@ This letter has commands to run on your computer, so **first make sure that it r
 - The kit (a git repository): `{{kit_url}}`, and the version of it to use (a commit): `{{kit_commit}}`
 
 **Before you start**
-- A GitHub account: I have invited you to the mailbox repository (write access). **Accept the invitation** in your GitHub notifications, or in the e-mail GitHub sent you.
+- A GitHub account: I have added you to the mailbox repository (write access). **Accept GitHub's invitation** in your GitHub notifications, or in the e-mail GitHub sent you. (You have done so already if you opened this letter through my link.)
 - `python3` (3.8 or newer), `git`, and a machine that can `git clone` from GitHub with an SSH key (if yours cannot yet, set it up as GitHub's documentation says: search for "Connecting to GitHub with SSH").
-  Check it: `git ls-remote {{repo_url}}` prints hashes (usually two lines) when all is well. `Permission denied (publickey)`, or a password prompt, means that the SSH key is not set up; `Repository not found` means that the invitation is not accepted yet (or that your SSH key belongs to another account). Solve that first.
+  Check it: `git ls-remote {{repo_url}}` prints hashes (usually two lines) when all is well. `Permission denied (publickey)`, or a password prompt, means that the SSH key is not set up; `Repository not found` means that GitHub's invitation is not accepted yet (or that your SSH key belongs to another account). Solve that first.
   The first time you connect to GitHub, ssh asks `Are you sure you want to continue connecting`: compare the fingerprint with GitHub's documentation (search for "GitHub's SSH key fingerprints"), and answer `yes` only if it is the same.
 - Your GitHub **noreply** address: copy it from <https://github.com/settings/emails>. It looks like `<number>+<account>@users.noreply.github.com` (you need not tick anything on that page).
 

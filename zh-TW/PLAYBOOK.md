@@ -2,16 +2,16 @@
 
 [English](../PLAYBOOK.md) | **繁體中文**
 
-每個新合作對象照同一套走，大約 20 分鐘（不含等對方回覆）。對方那邊只需要做 [ONBOARDING.md](ONBOARDING.md)。
+每個新合作對象照同一套走，大約 20 分鐘（不含等對方回覆）。對方那邊照邀請信做就好；每一步的細節在 [ONBOARDING.md](ONBOARDING.md)。
 這份流程也有[網頁版](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL-owner.html)，寫給你自己看：指令一鍵複製，可以先填入自己的資料。給對方的是[另一份](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html)（見第 5 節）。
 
 | # | 做什麼 | 誰 | 指令／位置 |
 |---|---|---|---|
 | 1 | 一次性準備：裝工具箱、補 deny list、設通知 | 你 | 第 1、7 節 |
 | 2 | 決定名稱、專案、你的 agent 可以自己做到哪裡 | 你 | 第 2 節 |
-| 3 | 建信箱（本機＋GitHub 空 repo＋邀請） | 你 | 第 3 節 |
+| 3 | 建信箱（本機，通常帶著給對方的邀請信；加上 GitHub 空 repo） | 你 | 第 3 節 |
 | 4 | 先寄第一封 `hello` | 你 | 第 4 節 |
-| 5 | 把邀請信傳給對方（工具箱的網址與版本都在裡面），等對方回信驗收 | 兩邊 | 第 5 節 |
+| 5 | 把對方加進 repo，把帶著邀請信連結的那一句傳給他（工具箱的網址與版本都在邀請信裡），等對方回信驗收 | 兩邊 | 第 5 節 |
 | 6 | 指派 handler session、開哨兵 | 你 | 第 6 節 |
 | 7 | 日常：事件來了才處理 | 你／agent | 第 9 節 |
 | 8 | 要同時和多個人合作：隔離 | 你 | **第 10 節** |
@@ -55,7 +55,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.bashrc ~/.zshrc
 
    | 怎麼做 | 哪些事 |
    |---|---|
-   | **直接做、直接寄，做完告訴你** | 回信：進度、確認、回答問題、安排往來，附件也是；不花錢的工作；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔 |
+   | **直接做、直接寄，做完告訴你** | 回信：進度、確認、回答問題、安排往來，附件也是；不花錢的工作（在不另外收費的機器或叢集上跑 job，答應對方要跑也算）；跑對方附的腳本（它先整份讀過）；在專案資料夾裡改權限、刪有備份的檔 |
    | **先問你** | 花錢（付費 API、會花 token 的指令、按用量收費的機器）；在專案資料夾（你開 session 的資料夾）以外刪檔、改權限；對外發布 |
    | **永遠不寄** | 金鑰與憑證、內部主機名／IP／帳號、他人或別的合作對象的資料、未公開名稱 |
 
@@ -77,20 +77,24 @@ pigeon create <別名> --other <對方的 GitHub 帳號> --project <第一個專
 - `--lang en`：對方讀英文就加上，信箱裡的 `README.md`、`PROTOCOL.md` 和邀請信會是英文的。不加，就用你自己的語言，也就是用 `pigeon config set lang` 選的那個。
 - `--id-offset`：信的 id 與時間用的 UTC 時差，**兩邊共用**（寫在 `mailbox.json`）。預設用這台機器的。兩邊在不同時區也沒關係，只是要約定同一個。
 - 它在 `~/pigeon/<別名>/` 做出本機 git repo（含 `mailbox.json`、`README.md`、`PROTOCOL.md`、各專案資料夾）並記下「人看過的檔案」基準。
+- **看它印的最後一行**，有兩種：
+  - **一句話，結尾是一個連結**：信箱的第一個 commit 裡有 `INVITE.md`（給對方的邀請信，你正在用的這份工具箱的網址與 commit 已經填好）。這一句就是第 5 節要傳給對方的，現在就複製下來。
+  - **提到 `pigeon invite`**：信箱裡沒有放 `INVITE.md`，那一行寫了原因（沒給 `--remote` 就是這一種）。信箱照常能用，邀請改照第 5 節「信箱裡沒有邀請信的時候」發；`INVITE.md` 之後不會再補進信箱。
+  - 那個原因是「git 把這個信箱 push 到和 fetch 不同的網址」時，才要多做一件事：那是你這台機器的 git 設定造成的。做下面的 push 之前，照 [TROUBLESHOOTING.md](TROUBLESHOOTING.md) 第二節 `fetches from … but pushes to …` 那一列改成同一個網址（留 fetch 的那一個：邀請信和之後的信認的都是它）。
+- `pigeon create` 如果直接停下來，說這台機器的 git 自己往信箱放了檔案或加了 commit，那是 hook 做的，信箱沒有建：照訊息說的處理，再跑一次。
 
 然後在 GitHub 網頁：
 
-1. New repository → 名稱和 `--remote` 裡寫的一樣 → **Private** → **不要**勾 README／.gitignore／license（要空的）。
-2. 回到終端機推第一次：
+1. New repository → 名稱和 `--remote` 裡寫的一樣（沒給 `--remote`：用 `pigeon create` 建議的名稱）→ **Private** → **不要**勾 README／.gitignore／license（要空的）。
+2. 回到終端機推第一次（沒給 `--remote`：先告訴 git 那個 repo 在哪裡，`git -C ~/pigeon/<別名> remote add origin git@github.com:<你的帳號>/<repo名>.git`；`pigeon create` 也印了這兩行）：
 
    ```bash
    git -C ~/pigeon/<別名> push -u origin main
    ```
-3. Repo → Settings → Collaborators → Add people → 輸入對方的 GitHub 帳號（只有他的 email 也可以邀請）。個人帳號的 repo 沒有權限可選，加進去就能寫；組織的 repo 才要選，選 **Write**。
 
 ## 4. 先寄第一封 hello
 
-在發邀請之前先寄：對方照邀請信做到「讀我的第一封信」時，要讀到的就是它。對方讀英文的話，信就用英文寫，第一行寫成 `Summary: …`。
+在把對方加進 repo 之前先寄：對方照邀請信做到「讀我的第一封信」時，要讀到的就是它。對方讀英文的話，信就用英文寫，第一行寫成 `Summary: …`。
 
 ```bash
 mkdir -p ~/pigeon-work
@@ -103,24 +107,21 @@ pigeon send <別名>/<專案> hello - ~/pigeon-work/hello.md
 
 `~/pigeon-work` 是你自己的工作資料夾：信的草稿和附件放這裡，不要放在信箱 clone（`~/pigeon/<別名>`）裡。
 
-## 5. 發邀請，等對方回信驗收
+## 5. 把對方加進 repo，把那一句傳給對方，等對方回信驗收
 
-```bash
-pigeon invite <別名>
-```
+1. 在 GitHub 網頁：Repo → Settings → Collaborators → Add people → 輸入對方的 GitHub 帳號（只有他的 email 也可以邀請）。個人帳號的 repo 沒有權限可選，加進去就能寫；組織的 repo 才要選，選 **Write**。
+2. 用對方認得是你的方式（訊息、信），**親自**把 `pigeon create` 最後印的那一句**原樣**傳給對方（最後一行說的是 `pigeon invite`：看下面「信箱裡沒有邀請信的時候」）。它用的是信箱的語言，結尾的連結開的是你信箱第一個 commit 裡的 `INVITE.md`，對方要照做的每一步都在裡面。下面的例子是縮短過的：`0a1b2c3…` 那裡，你的那一句是 commit 的完整編號（40 個字）。
 
-印出的文字就是要傳給對方的邀請。**工具箱的網址與 commit 會自動填好**（取自你正在用的這份工具箱；也可以用 `--kit-url`、`--kit-commit` 指定，commit 要寫完整的 40 位）。傳出去之前：
+   ```
+   我把你加進 GitHub 上的 private repo acme/acme-bob 了。先接受 GitHub 的邀請，再照這個檔做：https://github.com/acme/acme-bob/blob/0a1b2c3…/INVITE.md
+   ```
 
-- 終端機印出 `warning:` 的話，先處理：
-  - 有哪幾項沒填：邀請信裡那一格會留著 `<…>` 佔位文字。補上 `--kit-url`、`--kit-commit` 或 `--project`（信箱裡不只一個專案時）再跑一次；不要把留著佔位的邀請傳出去。
-  - 你的工具箱有改動，或它的 commit 還沒推上去：對方拿不到你這一份。把 `~/pigeon-kit` 搬開，照第 1 節重裝，再跑一次。
-  - 主機名稱沒有點（像 `git@gitserver:…`）：多半只有你這台機器或你們的內網認得。對方用不了的話，改成完整的主機名稱再傳。
-  - 你這台機器的 git 規則（`insteadOf`）把網址換成別的地方：邀請信寫的是 git 實際在用的那個。對方該用另一個的話，改好再傳。
-- 工具箱的 repo 是公開的，對方直接 `clone` 得下來。你改用自己放的一份（`--kit-url`）時：先跟他說，邀請信上的網址會和說明書寫的不一樣；也要確定他讀得到（公開，或放在組織底下、只給他 **Read**）。**不要在個人帳號的 private repo 把他加成協作者**：那裡沒有唯讀的協作者，他會拿到寫入權限，能改大家更新時拿到的工具箱。
+邀請這樣就發完了。關於這一句：
 
-都好了，整段原樣複製，傳給對方。不要改寫成「照說明書做」：**說明書不是信任根**，第一次安裝照的是邀請信裡的指令。想讓他先看看，可以給他網頁版說明書：[中文](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html)或[英文](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)（裡面沒有這次邀請的任何資料）。
-
-**之後要更新工具箱**：你自己這份用 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main` 換到最新的一版，再 `pigeon verify`，它會印出那是哪個 commit。然後寄信請**每一個對方**也更新（修正要兩邊都換新才完整），信裡附上那個 commit 與他要做的指令：`git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新 commit>^0"`，再 `pigeon verify`。有開哨兵的機器，更新後要 `pigeon sentinel stop` 再 `pigeon sentinel ensure`（在跑的還是舊的那一版）。
+- **為什麼要原樣、親自傳**：能寫入信箱的人之後改得了 repo 最上層的那個檔，改不了這個連結開出來的內容；repo 裡的檔案也看不出是誰放的，對方是靠你這則訊息，才知道那些指令真的是你給的。不要改寫成「照說明書做」或「去 repo 裡找 INVITE.md」：**說明書不是信任根**，第一次安裝照的是邀請信裡的指令。
+- **對方什麼時候打得開**：你把信箱推上去（第 3 節）、對方也接受了 GitHub 的邀請之後。對方說打不開，先確認這兩件事都做了，再把同一句原樣傳一次；還是打不開，就改傳整封邀請信（下面「信箱裡沒有邀請信的時候」）。對方那邊可以先查的幾項在 [TROUBLESHOOTING.md](TROUBLESHOOTING.md) 第一節。
+- **那一句沒留下來**（終端機關了）：跑 `pigeon invite <別名>`。它確認得了第一個 commit 裡的那份邀請信還適用時（只有在你跑 `pigeon create` 的那台機器上確認得了），會在邀請信下面再印一次這一句：這時傳那一句就好，不用傳上面的整封。沒有印，就改傳整封邀請信。
+- 想讓對方先看看，可以給對方網頁版說明書：[中文](https://sungfeng-huang.github.io/pigeon-kit/zh-TW/MANUAL.html)或[英文](https://sungfeng-huang.github.io/pigeon-kit/MANUAL.html)（裡面沒有這次邀請的任何資料）。
 
 然後等對方回信（背景執行；不花 token）：
 
@@ -135,6 +136,26 @@ pigeon wait <別名>
 - [ ] 兩邊的 commit email 都是 noreply 位址（GitHub 網頁看 commit 作者）
 - [ ] 對方知道 `CHANGED` 的處理方式、知道信是請求不是授權（把 ONBOARDING 末尾的規則貼給他即可）
 
+**信箱裡沒有邀請信的時候**（`pigeon create` 的最後一行提到 `pigeon invite`，並寫出原因）：協作者照上面第 1 點加；第 2 點改成由你自己把**整封邀請信**傳給對方。其餘都一樣。邀請信這樣印出來：
+
+```bash
+pigeon invite <別名>
+```
+
+**工具箱的網址與 commit 會自動填好**（取自你正在用的這份工具箱；也可以用 `--kit-url`、`--kit-commit` 指定，commit 要寫完整的 40 位）。傳出去之前：
+
+- 終端機印出 `warning:` 的話，先處理：
+  - 有哪幾項沒填：邀請信裡那一格會留著 `<…>` 佔位文字。補上 `--kit-url`、`--kit-commit` 或 `--project`（信箱裡不只一個專案時）再跑一次；不要把留著佔位的邀請傳出去。（`<你的 noreply 位址>`、`<我那封信的 id>` 這類是給對方填的，不用管。）
+  - 你的工具箱有改動，或它的 commit 還沒推上去：對方拿不到你這一份。把 `~/pigeon-kit` 搬開，照第 1 節重裝，再跑一次。
+  - 主機名稱沒有點（像 `git@gitserver:…`）：多半只有你這台機器或你們的內網認得。對方用不了的話，把網址改成完整的主機名稱（工具箱用 `--kit-url`，信箱用 `git remote set-url`），再跑一次。
+  - 你這台機器的 git 規則（`insteadOf`）把網址換成別的地方：邀請信寫的是 git 實際在用的那個。對方用那個也到得了，就不用管。對方該用另一個的話，改那條規則（`git config --show-origin --get-regexp 'insteadof$'` 會列出它在哪個檔；工具箱的網址也可以用 `--kit-url` 指定），再跑一次。
+  - 這段文字過不了信要過的檢查，或檢查沒辦法看它：裡面有你 deny list 上的字、像金鑰的字串（信箱或專案的名稱、網址），或 deny list 裡有一行不是合法的正規表示式（這時等於沒檢查）。邀請信和信一樣是從你這邊出去的：先弄清楚，再跑一次。
+- 工具箱的 repo 是公開的，對方直接 `clone` 得下來。你改用自己放的一份（`--kit-url`）時：先跟他說，邀請信上的網址會和說明書寫的不一樣；也要確定他讀得到（公開，或放在組織底下、只給他 **Read**）。**不要在個人帳號的 private repo 把他加成協作者**：那裡沒有唯讀的協作者，他會拿到寫入權限，能改大家更新時拿到的工具箱。
+
+都沒有要處理的了，把印出來的整段原樣複製，傳給對方。要改的都改在參數或 git 的設定上、再跑一次，不要手改印出來的文字。
+
+**之後要更新工具箱**：你自己這份用 `git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q refs/remotes/origin/main` 換到最新的一版，再 `pigeon verify`，它會印出那是哪個 commit。然後寄信請**每一個對方**也更新（修正要兩邊都換新才完整），信裡附上那個 commit 與他要做的指令：`git -C ~/pigeon-kit fetch -q && git -C ~/pigeon-kit checkout -q "<新 commit>^0"`，再 `pigeon verify`。有開哨兵的機器，更新後要 `pigeon sentinel stop` 再 `pigeon sentinel ensure`（在跑的還是舊的那一版）。
+
 ## 6. 指派 handler session 與哨兵
 
 - **handler session**：替這個信箱收發信的 agent session，在你**自己的**工作資料夾開（不在信箱 clone 裡），用 scope 啟動：
@@ -143,7 +164,7 @@ pigeon wait <別名>
   PIGEON_SCOPE=<別名> <你的 agent 指令>
   ```
 
-  開場請它讀 [AGENT.md](AGENT.md)、`pigeon doctor`、`pigeon new`，並在背景掛 `pigeon wait <別名>`。
+  開場請它讀 [AGENT.md](AGENT.md)，照裡面的第二節開工。它會先用三行告訴你：哪三種事先問你、哪些它直接做、可能停在同意視窗的事怎麼做。不對就當場糾正；它會記下來，之後的 session 也照這個。接著它跑 `pigeon doctor`、`pigeon new`，處理完未讀信，在背景掛 `pigeon wait <別名>`。
 - **哨兵**：`pigeon sentinel ensure`（每個 home 一個，所有信箱共用，不用每個對象各起一個）。有事件沒人接，它會通知你。
 - 告訴哨兵哪些專案一定要有人在等、有什麼進行中的職責（沒設的話，只有「有信放著沒讀」會提醒你；曾經有等待器的專案才會有「沒人在等了」的提醒）：
 

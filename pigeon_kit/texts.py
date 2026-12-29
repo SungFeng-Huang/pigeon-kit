@@ -53,7 +53,30 @@ TEXT: Dict[str, Dict[str, str]] = {
                        '  git -C {clone} push -u origin {branch}',
         'create_next_no_remote': 'next: create an empty PRIVATE repository on GitHub (suggested name: {suggested}), then:\n'
                                  '  git -C {clone} remote add origin <ssh url>\n  git -C {clone} push -u origin {branch}',
-        'create_then': 'then invite the other party with write access and send them the text from `pigeon invite {alias}`',
+        'create_then': 'then send a first letter, add the other party to the repository on GitHub (with write access), and '
+                       'send them this (their invitation is INVITE.md in the first commit of the mailbox, and the link '
+                       'shows that one):\n  {sentence}',
+        'create_then_print': 'then invite the other party with write access and send them the text from `pigeon invite '
+                             '{alias}` (the mailbox carries no INVITE.md: {why})',
+        'no_invite_remote': 'no --remote was given',
+        'no_invite_kit': 'this copy of the kit was not made with `git clone`, so its address and its commit are not known',
+        'no_invite_warn': 'see the warnings below',
+        'no_invite_address': 'the address of the mailbox is not an SSH address on GitHub, written as '
+                             'git@github.com:owner/name.git',
+        'no_invite_elsewhere': 'git on this machine pushes this mailbox to another address than it fetches from (`pushurl`, or '
+                          'a `pushInsteadOf` rule)',
+        'no_invite_kit_address': 'the address this copy of the kit was cloned from is not a plain one (a server with a '
+                                 'name of its own, no % in it)',
+        'no_invite_pushed': 'it is not known whether the commit of this copy of the kit is on a branch of its `origin`',
+        'no_invite_name': 'one of its projects is called INVITE.md',
+        'no_invite_git': 'git on this machine did not put the file into the commit as it was written (an ignore rule, a '
+                         'filter or a hook)',
+        'tell_them': 'I have added you to the private repository {repo} on GitHub. Accept GitHub\'s invitation, then follow '
+                     'this file: {link}',
+        'invite_sentence': 'note: the first commit of this mailbox carries this invitation as INVITE.md (with {project} as '
+                           'the first project). Instead of the text, you can send them this:\n  {sentence}',
+        'invite_not_the_same': 'note: the first commit of this mailbox carries an invitation as INVITE.md, but it is not '
+                               'the text above (it is the one from when the mailbox was made). Send the text above.',
         'invite_lang': 'note: this invitation is in {its}, the language of the mailbox. For one in {own}: `pigeon invite {alias} '
                        '--lang {code}`',
         'joined': 'joined {alias} as {me} (you write to {outgoing}/, you read {incoming}/). Baseline: {n} steering file(s) at '
@@ -108,7 +131,24 @@ TEXT: Dict[str, Dict[str, str]] = {
                        '  git -C {clone} push -u origin {branch}',
         'create_next_no_remote': '下一步：在 GitHub 建一個空的 private repo（建議名稱：{suggested}），再把信箱推上去：\n'
                                  '  git -C {clone} remote add origin <SSH 網址>\n  git -C {clone} push -u origin {branch}',
-        'create_then': '然後在 GitHub 把對方加成協作者（要能寫入），再把 `pigeon invite {alias}` 印出來的文字傳給對方',
+        'create_then': '然後寄第一封信，在 GitHub 把對方加成協作者（要能寫入），再把這一句傳給對方'
+                       '（邀請信是信箱第一個 commit 裡的 INVITE.md，連結開的就是那一份）：\n  {sentence}',
+        'create_then_print': '然後在 GitHub 把對方加成協作者（要能寫入），再把 `pigeon invite {alias}` 印出來的文字傳給對方'
+                             '（信箱裡沒有放 INVITE.md：{why}）',
+        'no_invite_remote': '沒有給 --remote',
+        'no_invite_kit': '這份工具箱不是用 `git clone` 取得的，查不到它的網址與 commit',
+        'no_invite_warn': '原因見下面的 warning',
+        'no_invite_address': '信箱的網址不是 GitHub 的 SSH 網址（寫成 git@github.com:owner/name.git 的那種）',
+        'no_invite_elsewhere': '這台機器的 git 把這個信箱 push 到和 fetch 不同的網址（`pushurl`，或 `pushInsteadOf` 規則）',
+        'no_invite_kit_address': '這份工具箱的來源網址不是單純的網址（伺服器要有自己的名稱、網址裡沒有 %）',
+        'no_invite_pushed': '查不到這份工具箱的 commit 在不在它 `origin` 的分支上',
+        'no_invite_name': '它有一個專案就叫 INVITE.md',
+        'no_invite_git': '這台機器的 git 沒有把這個檔原樣放進 commit（ignore 規則、filter 或 hook）',
+        'tell_them': '我把你加進 GitHub 上的 private repo {repo} 了。先接受 GitHub 的邀請，再照這個檔做：{link}',
+        'invite_sentence': '註：這個信箱的第一個 commit 裡就有這份邀請信（INVITE.md，第一個專案寫的是 {project}）。'
+                           '可以不傳整份，改傳這一句：\n  {sentence}',
+        'invite_not_the_same': '註：這個信箱第一個 commit 裡也有一份邀請信（INVITE.md），但和上面這份不一樣（那是建信箱當時寫的）。'
+                               '請傳上面這份。',
         'invite_lang': '註：這封邀請信是{its}的，跟著信箱的語言。要{own}的：`pigeon invite {alias} --lang {code}`',
         'joined': '已加入 {alias}，你的署名是 {me}（你寫到 {outgoing}/，讀 {incoming}/）。基準：{commit}，記下 {n} 個可能影響 agent 的檔。',
         'lang_stays': 'pigeon 還是用{own}跟你說話，那是你設好的語言。要改成{other}：`pigeon config set lang {code}`',
