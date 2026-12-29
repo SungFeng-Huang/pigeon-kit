@@ -79,6 +79,7 @@ Every command, flag, environment variable and exit code: [REFERENCE.md](REFERENC
 |---|---|
 | every step for the person who was invited (as text, also good for an agent to follow) | [ONBOARDING.md](ONBOARDING.md) |
 | the rules for an AI agent that handles your mail | [AGENT.md](AGENT.md) |
+| how an agent hands a thing over to the task that does it in its place (a file for your drive, for example) | [HANDOVER.md](HANDOVER.md) |
 | the format of a letter and the rules of the protocol | [PROTOCOL.md](PROTOCOL.md) |
 | what it protects against, and what it does not | [SECURITY.md](SECURITY.md) |
 | what to do when you are stuck | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |

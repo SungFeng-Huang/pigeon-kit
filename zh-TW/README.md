@@ -79,6 +79,7 @@
 |---|---|
 | 被邀請的一方的完整步驟（文字版，也適合讓 agent 照著做） | [ONBOARDING.md](ONBOARDING.md) |
 | 替你收發信的 AI agent 要守的規範 | [AGENT.md](AGENT.md) |
+| agent 怎麼把事交給替它做的任務（例如把檔放到雲端硬碟） | [HANDOVER.md](HANDOVER.md) |
 | 信的格式與協定規則 | [PROTOCOL.md](PROTOCOL.md) |
 | 擋得住什麼、擋不住什麼 | [SECURITY.md](SECURITY.md) |
 | 卡住了怎麼辦 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |

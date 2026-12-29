@@ -3,4 +3,4 @@
 Standard library only; Python 3.8+; Linux and macOS (Windows through WSL).
 """
 
-__version__ = "0.3.6"
+__version__ = "0.4.0"

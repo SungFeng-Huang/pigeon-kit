@@ -3411,8 +3411,8 @@ class MaskedStaysMaskedTests(unittest.TestCase):
             util.shown(text, 100)
             return time.perf_counter() - started
         seconds(1000)
-        small = min(seconds(20000) for _ in range(3))
-        large = min(seconds(160000) for _ in range(3))
+        small = min(seconds(80000) for _ in range(3))       # both texts are long: a short one can be several times faster for
+        large = min(seconds(640000) for _ in range(3))      # each character than a long one, which says nothing about the growth
         self.assertLess(large, max(small, 0.005) * 8 * 4, (small, large))       # 8 times as long: not 64 times the time
 
 
